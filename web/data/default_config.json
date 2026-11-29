@@ -62,6 +62,22 @@
     { "id": "volume", "params": { "ma": 20 } },
     { "id": "rsi", "params": { "length": 14 } },
     { "id": "drawdown", "params": {} }
+  ],
+    "불장단타왕": [
+    { "id": "sma", "params": { "length": 7 }, "color": "#ff4d4f", "width": 1 },
+    { "id": "sma", "params": { "length": 25 }, "color": "#ff8a3d", "width": 1 },
+    { "id": "sma", "params": { "length": 50 }, "color": "#f5c542", "width": 1 },
+    { "id": "sma", "params": { "length": 200 }, "color": "#00c853", "width": 1 },
+    { "id": "vwma", "params": { "length": 100 }, "color": "#ffffff", "width": 2 }
+  ],
+    "비트짱": [
+    { "id": "sma", "params": { "length": 7 }, "color": "#ff4d4f", "width": 1 },
+    { "id": "sma", "params": { "length": 21 }, "color": "#ff8a3d", "width": 1 },
+    { "id": "sma", "params": { "length": 60 }, "color": "#f5c542", "width": 1 },
+    { "id": "sma", "params": { "length": 120 }, "color": "#00c853", "width": 1 },
+    { "id": "sma", "params": { "length": 224 }, "color": "#3d8bff", "width": 1 },
+    { "id": "sma", "params": { "length": 365 }, "color": "#7c4dff", "width": 1 },
+    { "id": "vwma", "params": { "length": 100 }, "color": "#ffffff", "width": 2 }
   ]
   },
   "alerts": [],
