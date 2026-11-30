@@ -14,6 +14,7 @@ const KIND = { us: "미국", kr: "국내", index: "지수", yield: "금리", fx:
 
 const PERP_SRC = { binance: "Binance", hyperliquid: "Hyperliquid", okx: "OKX" };
 const PERP_TABS = new Set(["bn", "ok", "hl"]);
+const COIN_MAX = 15; // 전체 탭에 덧붙이는 코인 무기한선물 수 (BTC를 치면 거래소 셋 + BTCDOM 등)
 const TAB_OF = { binance: "bn", okx: "ok", hyperliquid: "hl" };
 const TF_KEYS = ["1m", "5m", "15m", "30m", "1h", "4h", "1D", "1W", "1M", "1Y"];
 const TF_LABEL = { "1m": "1분", "5m": "5분", "15m": "15분", "30m": "30분", "1h": "1시간", "4h": "4시간", "1D": "일", "1W": "주", "1M": "월", "1Y": "년" };
@@ -51,8 +52,13 @@ function catOf(it) {
 
 // 무기한선물 전체 목록 (Binance·Hyperliquid, 처음 한 번 받아 둔다)
 let perpCatalog = null;
-async function perps(names = new Map()) {
-  if (perpCatalog) return perpCatalog;
+let perpLoading = null; // 받는 중이면 같은 약속을 나눠 쓴다 (창을 열 때 미리 받기 + 검색이 겹쳐도 한 번만)
+function perps(names = new Map()) {
+  if (perpCatalog) return Promise.resolve(perpCatalog);
+  perpLoading ??= loadPerps(names).finally(() => (perpLoading = null));
+  return perpLoading;
+}
+async function loadPerps(names) {
   const [bn, xyz, main, ok] = await Promise.all([BN.symbols().catch(() => new Map()), HL.listAll("xyz"), HL.listAll(""), OK.symbols().catch(() => new Map())]);
   // Binance 선물 종류 (exchangeInfo underlyingType) → 한글, 보여 줄 순서
   const KIND_KO = { EQUITY: "미국 주식·ETF", KR_EQUITY: "한국 주식", HK_EQUITY: "홍콩 주식", CN_EQUITY: "중국 주식", COMMODITY: "원자재", FX: "환율", INDEX: "지수", PREMARKET: "상장 전 (프리마켓)" };
@@ -62,7 +68,7 @@ async function perps(names = new Map()) {
   const add = (id, base, kind) => {
     const ko = names.get(id) ?? describe(base).sub; // NVDA → 엔비디아, SAMSUNGUSDT → 삼성전자 (설정의 무기한선물 짝)
     const desc = `${ko && ko !== base ? `${ko} · ` : ""}${kind}`;
-    out.push({ id, desc, type: "perp", idx: indexOf(`${base} ${desc}`, id, "perp 24시간 무기한", base), coin: kind === "코인" });
+    out.push({ id, desc, type: "perp", idx: indexOf(`${base} ${desc}`, id, "perp 24시간 무기한", base), coin: kind === "코인", base });
   };
   const trad = [...bn].filter(([, x]) => x.type === "TRADIFI_PERPETUAL" || x.underlying === "INDEX").sort((a, b) => rank(a[1].underlying) - rank(b[1].underlying) || a[1].base.localeCompare(b[1].base));
   for (const [sym, x] of trad) add(`bn:${sym}`, x.base, KIND_KO[x.underlying] ?? "기타");
@@ -167,7 +173,7 @@ export function createPicker(root, { onPick, onAdd, isWatched, onTf = null, perp
 
   function render() {
     const perpTab = PERP_TABS.has(cat);
-    list.replaceChildren(...(perpTab && items.length ? [h("p.hint", `${items.length}개 · 위에서 이름을 치면 바로 찾아요`)] : []), ...items.slice(0, perpTab ? 1200 : 40).map(row));
+    list.replaceChildren(...(perpTab && items.length ? [h("p.hint", `${items.length}개 · 위에서 이름을 치면 바로 찾아요`)] : []), ...items.slice(0, perpTab ? 1200 : 60).map(row));
     if (!items.length) list.append(h("p.hint", input.value.trim() ? "이 탭에는 찾는 종목이 없어요 · '전체' 탭도 봐 주세요" : "받는 중…"));
     list.querySelector(".cur")?.scrollIntoView({ block: "nearest" });
   }
@@ -196,23 +202,25 @@ export function createPicker(root, { onPick, onAdd, isWatched, onTf = null, perp
     const perpTab = PERP_TABS.has(cat);
     const stocks = perpTab ? await perps(perpNames()) : await getStockList();
     if (my !== seq) return;
-    const out = [];
+    const out = []; // 목록에서 찾은 것
+    const extra = []; // 직접 입력 줄 + Yahoo에서 더 찾은 것 (맨 아래)
+    let coins = []; // 전체 탭: 코인 무기한선물 (0.34.1)
     const seen = new Set();
     const inTab = (it) => cat === "all" || it.perpFor || catOf(it) === cat;
-    const push = (it) => {
+    const push = (it, to = out) => {
       if (!it?.id || seen.has(it.id) || !inTab(it)) return;
       seen.add(it.id);
-      out.push(it);
+      to.push(it);
     };
-    if (text) {
-      const q = makeQuery(text);
+    const q = text ? makeQuery(text) : null;
+    if (q) {
       const hits = stocks.filter((s) => q.test(s.idx) && inTab(s)).sort((a, b) => q.score(a.idx) - q.score(b.idx));
       // 티커를 정확히 쳤으면 그게 맨 위
       const direct = normalizeInput(text, marketOf);
       const exact = hits.find((s) => s.id === direct);
       if (exact) push(exact);
       for (const s of hits.slice(0, perpTab ? 1200 : 30)) push(s);
-      if (!perpTab && direct && /^[A-Z0-9^=.\-:/]+$/i.test(text.replace(/\s/g, "")) && !seen.has(direct)) push({ id: direct, direct: true });
+      if (!perpTab && direct && /^[A-Z0-9^=.\-:/]+$/i.test(text.replace(/\s/g, "")) && !seen.has(direct)) push({ id: direct, direct: true }, extra);
     } else if (perpTab) {
       for (const s of stocks) push(s);
     } else if (SUGGEST[cat]) {
@@ -224,11 +232,42 @@ export function createPicker(root, { onPick, onAdd, isWatched, onTf = null, perp
       const list = stocks.filter((x) => x.builtin || x.desc).sort((a, b) => order.indexOf(catOf(a)) - order.indexOf(catOf(b)));
       for (const s of list) push(s);
     }
-    items = perpTab ? out : withPerps(out);
     // 숫자 하나(1~9, 0)만 쳤으면 맨 위에 "그 봉으로 바꾸기" (Alt+1~9, Alt+0과 같음. 9 = 월봉, 0 = 년봉)
-    if (onTf && cat === "all" && /^[0-9]$/.test(text)) items.unshift({ id: `tf:${text}`, tf: TF_KEYS[text === "0" ? 9 : +text - 1] });
+    const tfRow = onTf && cat === "all" && /^[0-9]$/.test(text) ? [{ id: `tf:${text}`, tf: TF_KEYS[text === "0" ? 9 : +text - 1] }] : [];
+    // 전체 탭에서 글자를 쳤으면 코인 무기한선물도 찾는다 (사용자 2026-11-30: 바이낸스·OKX 코인이 전체 탭에서 안 나왔다).
+    // 주식·지수 결과(+ 바로 밑 24시간 짝) 다음, 직접 입력·Yahoo 결과 앞. 주식·원자재 선물은 지금처럼 짝 줄로만 (주식 검색이 길어지지 않게)
+    const pickCoins = (list) => list.filter((x) => x.coin && !seen.has(x.id) && q.test(x.idx)).sort((a, b) => q.score(a.idx) - q.score(b.idx)).slice(0, COIN_MAX);
+    // 이름이 똑같은 코인(BTC를 치면 OKX BTC·Hyperliquid BTC)은 맨 위 "똑같은 이름" 줄들 바로 밑으로 (BTCS·BTCW 같은 ETF 30줄 뒤로 밀리지 않게)
+    const T = text.toUpperCase();
+    const bare = (s) => String(s ?? "").toUpperCase().replace(/ 24H$/, "").replace(/ \(OKX\)$/, "").replace(/^1000/, "");
+    const same = (it) => bare(describe(it.id).label) === T || bare(it.code) === T;
+    const compose = () => {
+      if (perpTab) return out;
+      const head = withPerps(out);
+      const have = new Set(head.map((x) => x.id));
+      const mid = coins.filter((x) => !have.has(x.id));
+      for (const x of mid) have.add(x.id);
+      let k = 0;
+      while (k < head.length && (head[k].perpFor || same(head[k]))) k++;
+      const top = mid.filter((x) => bare(x.base) === T);
+      const low = mid.filter((x) => bare(x.base) !== T);
+      return [...tfRow, ...head.slice(0, k), ...top, ...head.slice(k), ...low, ...withPerps(extra).filter((x) => !have.has(x.id))];
+    };
+    const wantCoins = cat === "all" && !!q;
+    if (wantCoins && perpCatalog) coins = pickCoins(perpCatalog);
+    items = compose();
     cursor = 0;
     render();
+    // 목록을 아직 못 받았으면 (앱을 켜고 처음 찾을 때) 받는 대로 덧붙인다
+    if (wantCoins && !perpCatalog)
+      perps(perpNames())
+        .then((list) => {
+          if (my !== seq) return;
+          coins = pickCoins(list);
+          items = compose();
+          render();
+        })
+        .catch(() => {});
     // 영어 이름은 Yahoo에도 물어본다 (목록에 없는 종목)
     clearTimeout(yahooTimer);
     if (!perpTab && text.length >= 2 && /[a-z]/i.test(text)) {
@@ -238,10 +277,9 @@ export function createPicker(root, { onPick, onAdd, isWatched, onTf = null, perp
           if (my !== seq) return;
           for (const y of ys) {
             const id = preferLive(y.symbol);
-            push(id === y.symbol ? { id, name: y.name, code: y.symbol, market: y.exchange, type: y.type } : { id });
+            push(id === y.symbol ? { id, name: y.name, code: y.symbol, market: y.exchange, type: y.type } : { id }, extra);
           }
-          const tfRow = items[0]?.tf ? [items[0]] : [];
-          items = [...tfRow, ...withPerps(out)];
+          items = compose();
           render();
         } catch {}
       }, 350);
@@ -282,6 +320,7 @@ export function createPicker(root, { onPick, onAdd, isWatched, onTf = null, perp
     input.value = text;
     input.focus();
     search();
+    perps(perpNames()).catch(() => {}); // 전체 탭 코인 검색용 목록을 미리 (하루 한 번 받아 둔 파일이라 보통 바로)
   }
 
   function close() {

@@ -158,6 +158,12 @@ Tauri 2 Windows app for paper trading on replayed charts. It is a clone of `POWE
   - `cell.js` `clockSlot`: live uses the PC clock; stocks only while open, stock 1D counts to the close, stock 1W and longer show nothing. 24h intraday slots follow the last bar's grid. Replay uses `replay.endT`: "마감" exactly at a bar end, hidden once past it (weekends, closed markets).
   - Tag order at one price: last-value tag, timer (nudge 0.5), KRW tag (nudge 0.75). The library stacks tags below the last-value tag in coordinate order.
   - Display only. It never touches fills, indicators or stored bars.
+- 0.34.1 symbol picker: the "전체" tab also searches coin perps (the user couldn't find Binance/OKX coins there).
+  - Only catalog rows with `coin: true` are added, at most `COIN_MAX` (15).
+  - Stock and commodity perps still appear only as the "↳ 24시간 실시간" twin row under their stock, so stock searches look the same.
+  - Order: stock and index hits (with twins), then coins, then the direct-input row and Yahoo results.
+  - Coins whose base equals the query (`bare()` drops `1000`, ` 24h` and ` (OKX)`) move up under the leading rows with the same name.
+  - `perps()` shares one in-flight promise (`perpLoading`), and `open()` warms it. If the catalog isn't ready, coins are appended when it arrives.
 - 0.19.1 ruler right-click (the user chose the plain rule): `measure.js` handles `contextmenu` in the capture phase on the cell body. While measuring (`dragging` or `waitingB`) it clears, otherwise with the ruler on it turns the ruler off (the result stays), and with the ruler off it passes through to the copy menu. `drawings/layer.js` returns early from its `contextmenu` while `measureOn()`, so a drawn line under the pointer doesn't take the click.
 - Old versions for downgrades: from 0.15.0, GitHub Releases keeps every version's EXE, so don't make versioned copies in `release\` any more (the user decided this on 2026-11-03). The older copies (`release\FAKE TRADING POWER CHART <ver>.exe`, 0.12.1 to 0.14.1) stay because they aren't on GitHub. The desktop shortcut points to the unversioned latest EXE.
 - Hooks added to original files are small and commented: `ui/cell.js` (1-minute replay stepping with partial bars, keep replay across timeframe changes, `onMain`/`onReplayStart` hooks, `setTradeMarkers`), `ui/replay.js` (🎲 random start, `onBegin`/`onStep`/`onStop`), `main.js`, `ui/toolbar.js`, `index.html`, `styles.css`.
