@@ -3,7 +3,8 @@
 // - 칸마다 종목·봉·지표·가격 기준·눈금이 따로 있다 (cc = 이 칸의 설정, 레이아웃에 저장됨)
 import { describe, sourcesOf } from "../core/symbols.js";
 import { FOMC_DAYS, earnings } from "../core/events.js";
-import { marketOpen } from "../core/session.js";
+import { marketOpen, tradingSpan } from "../core/session.js";
+import { intradaySlot, clockText, clockDone, everySecond } from "../core/barclock.js";
 import { loadSeries, liveTail, dataGaps } from "../core/series.js";
 import { TF_SEC, isDailyTf, isLongTf, periodOf, periodEnd, heikinAshi, mergeRows, bucketOf, applyLiveQuote } from "../core/bars.js";
 import { PC_TZ, DAY, tzOffset, localDay, parseYmd, ymd } from "../core/tz.js";
@@ -60,7 +61,10 @@ export function createCell(env, cc) {
   });
   const bellEl = h("span.ch-bell", { "data-tip-text": "이 종목에 켜 둔 알림이 있어요 (🔔 목록에서 보기)" });
   const closeEl = h("button.ch-close", { onclick: (e) => (e.stopPropagation(), env.onClearCell?.(api)), "data-tip-text": "이 칸 차트 지우기 (빈 칸으로)" }, "✕");
-  const head = h("div.cell-head", nameEl, subEl, priceEl, chgEl, tfEl, scaleEl, badgeEl, holeEl, bellEl, closeEl);
+  // 봉 마감 타이머 (0.34.0): 머리(시간봉 옆) 글자와 머리 아래 주황 막대 — ⚙ 설정에서 "이름 줄"·"이름 줄 + 막대"일 때만 (paintClock)
+  const clockEl = h("span.ch-clock", { hidden: true, "data-tip-text": "이 봉이 끝나기까지 남은 시간\n리플레이 중에는 리플레이 시각 기준이에요\n⚙ 설정 → 차트에서 자리를 바꾸거나 끌 수 있어요" });
+  const clockBar = h("i.ch-clockbar", { hidden: true });
+  const head = h("div.cell-head", nameEl, subEl, priceEl, chgEl, tfEl, clockEl, scaleEl, badgeEl, holeEl, bellEl, closeEl, clockBar);
   const legend = h("div.legend");
   // 지표 표 (0.28.0 나뇨띠 지표): handle.panel(i)가 주는 표를 차트 오른쪽 위에. 제목을 누르면 접힘 (칸마다 기억, cc.panel_fold)
   const panelEl = h("div.ind-panel", { hidden: true });
@@ -157,11 +161,13 @@ export function createCell(env, cc) {
   let markersApi = null;
   let estLine = null; // 24시간 추정가 점선
   let krw = null; // 국내 종목 선물의 원화 딱지 (0.30.0, syncKrw) {krx, tag, line, days, fxDays, at, loading, fx}
+  let clockTag = null; // 봉 마감 타이머 "가격 딱지 밑" 자리: 주 시리즈에 붙인 AxisTag (0.34.0, paintClock)
   const bands = new Bands(); // 세션 구분선·장 밖 시간 배경
   const holeMarks = new HoleMarks(); // 선물 빈 곳 띠 (0.31.0)
 
   function createMain() {
     dropKrw(); // 원화 딱지 시리즈는 늘 주 시리즈 뒤에 다시 만든다 (syncKrw 설명)
+    dropClockTag(); // 봉 마감 타이머 딱지도 새 주 시리즈에 다시 붙인다 (paintClock)
     if (main) {
       main.detachPrimitive(bands);
       main.detachPrimitive(holeMarks);
@@ -1197,7 +1203,7 @@ export function createCell(env, cc) {
     if (krw && krw.krx !== krx) dropKrw();
     if (!krx) return;
     if (!krw) {
-      krw = { krx, tag: new AxisTag(), closeTag: new AxisTag(), line: null, days: [], fxDays: [], at: 0, loading: false, fx: null };
+      krw = { krx, tag: new AxisTag(0.75), closeTag: new AxisTag(), line: null, days: [], fxDays: [], at: 0, loading: false, fx: null }; // 0.75: 봉 마감 타이머(0.5) 밑
       main.attachPrimitive(krw.tag);
       main.attachPrimitive(krw.closeTag);
       loadKrwRefs();
@@ -1258,7 +1264,116 @@ export function createCell(env, cc) {
     }
   }
 
+  // ── 봉 마감 타이머 (0.34.0, 사용자 요청 2026-11-30: OKX처럼 봉이 끝나기까지 남은 시간) ──
+  // 자리는 ⚙ 설정 → 차트 (cfg.chart.bar_timer, 사용자가 시안 4개 중 고른 3개):
+  //   "tag" = 오른쪽 현재가 딱지 바로 밑 (기본) · "head" = 칸 머리 시간봉 옆 · "bar" = 머리 + 그 아래 주황 막대 · "off"
+  // 실시간 = 컴퓨터 시계, 리플레이 = 리플레이 시각 (봉이 딱 끝난 순간은 "마감", 그보다 지나면 숨김).
+  // 안 보이는 때: 지난 구간 보기 · 비교·심리 차트 · 주식 장 밖(리플레이도) · 주식 주봉 이상 (휴장일 따라 끝이 달라서).
+  // 화면 표시만 (체결·지표·저장과 상관없음). 앱 전체 시계 하나(everySecond)가 1초마다 부른다
+  const clockMode = () => cfg.chart.bar_timer ?? "tag";
+  /** 장이 정해진 시장 (주식·지수·금리): 일봉은 장 마감까지, 주봉 이상은 타이머 없음 */
+  const sessionKind = () => info.kind === "us" || info.kind === "kr" || info.kind === "index" || info.kind === "yield";
+
+  function dropClockTag() {
+    if (!clockTag) return;
+    try {
+      main?.detachPrimitive(clockTag);
+    } catch {} // 주 시리즈를 새로 만들었으면 이미 없다
+    clockTag = null;
+  }
+
+  /** 주식 일봉 날짜 값 → 그날 장 시간 (낮 12시 현지로 물어본다) */
+  function daySpan(day) {
+    const noon = day + 12 * 3600;
+    return tradingSpan(info, noon - tzOffset(info.tz, noon), ext());
+  }
+
+  /** 지금 만들어지는 봉 {start, end, now} (UTC 초) 또는 null (타이머 없음) */
+  function clockSlot() {
+    if (!cc.symbol || !bars.length || (windowed && !replay)) return null;
+    const sec = TF_SEC[tf];
+    const last = bars[bars.length - 1];
+    if (replay) {
+      // 보이는 마지막 봉(자라는 중이거나 막 끝난 봉)이 끝나는 시각. 주식은 그날 장 마감에서 끊는다
+      if (info.kind === "ratio" || info.kind === "sentiment") return null;
+      const now = replay.endT;
+      if (!daily()) {
+        const s = sessionKind() ? tradingSpan(info, last.t, ext()) : null;
+        return { start: last.t, end: Math.min(last.t + sec, s?.close ?? Infinity), now };
+      }
+      if (sessionKind()) {
+        const s = tf === "1D" ? daySpan(last.t) : null;
+        return s ? { start: s.open, end: s.close, now } : null;
+      }
+      return { start: last.t - tzOffset(info.dayTz, last.t), end: barEnd(last), now };
+    }
+    const now = Date.now() / 1000;
+    const s = tradingSpan(info, now, ext());
+    if (!s) return null; // 장 밖·주말·휴장, 비교·심리 차트
+    if (!daily()) {
+      const slot = intradaySlot(sec, now, s, last.t);
+      return slot && { ...slot, now };
+    }
+    if (Number.isFinite(s.close)) return tf === "1D" ? { start: s.open, end: s.close, now } : null; // 주식 일봉 = 오늘 장 마감까지
+    // 24시간 시장 일·주·월·년봉: 지금이 들어가는 봉 (마지막 봉이 아직 안 왔어도)
+    const p = periodOf(tf, localDay(info.dayTz, now));
+    return { start: p - tzOffset(info.dayTz, p), end: barEnd({ t: p }), now };
+  }
+
+  /** 현재가 딱지와 같은 색 [바탕, 글자] (라이브러리가 그리는 현재가 딱지 = 마지막 봉 색 · 선 차트는 선 색) */
+  function clockColors() {
+    const type = chartType();
+    if (type === "line") return [info.line ? "#ffb020" : "#e8eaed", "#0b0d10"];
+    if (type === "area") return ["#5ec8d8", "#0b0d10"];
+    const p = mainLast();
+    return [p && p.close < p.open ? downColor() : upColor(), "#ffffff"];
+  }
+  /** 주 시리즈의 마지막 점 (하이킨아시면 그 값 → 현재가 딱지도 그 값이라 같은 높이) */
+  function mainLast() {
+    const b = bars[bars.length - 1];
+    if (!b) return null;
+    if (chartType() === "heikin") {
+      try {
+        const p = main?.dataByIndex(bars.length - 1);
+        if (p && p.close != null) return p;
+      } catch {}
+    }
+    return { open: b.o, close: b.c };
+  }
+
+  function paintClock() {
+    const mode = clockMode();
+    let slot = null;
+    try {
+      slot = mode === "off" ? null : clockSlot();
+    } catch (e) {
+      console.warn("[clock]", e);
+    }
+    // 리플레이: 봉이 딱 끝난 순간(⏭ 한 칸 뒤 등)은 "마감", 그보다 지났으면(주말·장 밖·빈 곳) 실시간처럼 숨긴다
+    if (slot && slot.end - slot.now < 0) slot = null;
+    const left = slot ? slot.end - slot.now : null;
+    const text = slot ? clockText(left) : "";
+    // 가격 딱지 밑: 주 시리즈에 딱지 하나 (현재가 딱지와 같은 색이라 한 덩어리로 보인다)
+    if (mode === "tag" && text && main) {
+      if (!clockTag) {
+        clockTag = new AxisTag(0.5);
+        main.attachPrimitive(clockTag);
+      }
+      const [back, fore] = clockColors();
+      clockTag.set(mainLast()?.close ?? null, text, { back, fore });
+    } else clockTag?.set(null, "");
+    // 이름 줄 · 이름 줄 + 막대
+    const inHead = (mode === "head" || mode === "bar") && !!text;
+    clockEl.hidden = !inHead;
+    if (inHead) setText(clockEl, `⏱ ${text}`);
+    const withBar = mode === "bar" && !!text;
+    clockBar.hidden = !withBar;
+    if (withBar) clockBar.style.width = `${(clockDone(slot, slot.now) * 100).toFixed(2)}%`;
+  }
+  const offClock = everySecond(paintClock);
+
   function paintHead() {
+    paintClock();
     if (!cc.symbol) {
       setText(nameEl, "빈 칸");
       for (const el of [subEl, priceEl, chgEl, tfEl, scaleEl, badgeEl, bellEl]) setText(el, "");
@@ -2233,6 +2348,7 @@ export function createCell(env, cc) {
       offHoles();
       clearTimeout(holeTimer);
       offEst?.();
+      offClock();
       drawings.destroy();
       chart.remove();
       root.remove();

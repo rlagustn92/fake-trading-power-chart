@@ -1056,10 +1056,44 @@ section("국내 종목 선물 원화 딱지");
   check("리플레이 환율: 그날이 끝나야 그날 환율 (미래를 안 본다) · 주말 지나 월요일엔 금요일 값", [K.lastBefore(fx, day + 12 * 3600, 86400)?.c, K.lastBefore(fx, day + 86400, 86400)?.c, K.lastBefore(fx, day - 12 * 3600, 86400)?.c], [1340, 1344.2, 1340]);
 }
 
+// ── 봉 마감 타이머 (0.34.0) ──
+section("봉 마감 타이머");
+{
+  const C = await import("../core/barclock.js");
+  const { tradingSpan } = await import("../core/session.js");
+  const same = (got, want) => got.map((x, i) => Number(x === want[i]));
+  const texts = ["02:10", "00:00", "1:02:05", "14:37:11", "3일 14시간", "마감", "마감", ""];
+  check("남은 시간 글자: 1시간 안 02:10 · 하루 안 1:02:05 · 그 위 3일 14시간 · 0 이하 마감", same([130, 0.5, 3725, 14 * 3600 + 37 * 60 + 11, 3 * 86400 + 14 * 3600 + 5, 0, -5, null].map(C.clockText), texts), texts.map(() => 1));
+  // 2026-11-23(월) 미국 겨울 시간 (ET = UTC−5)
+  const mon = Date.UTC(2026, 10, 23) / 1000;
+  const nvda = describe("NVDA");
+  const s = tradingSpan(nvda, mon + 15 * 3600); // 10:00 ET
+  check("미국 주식 정규장 09:30~16:00 ET (14:30~21:00 UTC)", [s.open - mon, s.close - mon, s.anchor - mon], [14.5 * 3600, 21 * 3600, 14.5 * 3600]);
+  const sx = tradingSpan(nvda, mon + 21.5 * 3600, true); // 16:30 ET, 프리·애프터 포함
+  check("프리·애프터 포함이면 04:00~20:00 ET · 묶기 기준 04:00", [sx.open - mon, sx.close - mon, sx.anchor - mon], [9 * 3600, 25 * 3600, 9 * 3600]);
+  check(
+    "장 밖(16:30 ET)·토요일·비교 차트·심리 지표는 타이머 없음 · 선물은 늘 있음",
+    [tradingSpan(nvda, mon + 21.5 * 3600), tradingSpan(nvda, mon - 2 * 86400 + 15 * 3600), tradingSpan(describe("ratio:QQQ/SPY"), mon + 15 * 3600), tradingSpan(describe("cboe:VIX"), mon + 15 * 3600)].map((x) => Number(x === null)).concat([Number(tradingSpan(describe("bn:BTCUSDT"), mon - 2 * 86400).close === Infinity)]),
+    [1, 1, 1, 1, 1]
+  );
+  const ks = tradingSpan(describe("005930.KS"), mon + 3600); // 10:00 KST
+  check("국내 주식 09:00~15:30 KST (00:00~06:30 UTC)", [ks.open - mon, ks.close - mon], [0, 6.5 * 3600]);
+  const now5 = mon + 15 * 3600 + 3 * 60 + 50; // 10:03:50 ET
+  const a = C.intradaySlot(300, now5, s, null);
+  check("NVDA 5분봉 10:03:50 → 10:00~10:05 봉, 남은 01:10", [a.start - mon, a.end - mon, Number(C.clockText(a.end - now5) === "01:10")], [15 * 3600, 15 * 3600 + 300, 1]);
+  const now1h = mon + 20.75 * 3600; // 15:45 ET
+  const b = C.intradaySlot(3600, now1h, tradingSpan(nvda, now1h), null);
+  check("NVDA 1시간봉 15:45 → 15:30 봉이 장 마감 16:00에 끝남 (남은 15:00)", [b.start - mon, b.end - mon, Number(C.clockText(b.end - now1h) === "15:00")], [20.5 * 3600, 21 * 3600, 1]);
+  const last = mon + 3600 * 7 + 300 * 4; // 선물 5분봉 마지막 봉 07:20 UTC
+  const p = C.intradaySlot(300, last + 300 * 2 + 170, { open: -Infinity, close: Infinity }, last);
+  check("24시간 선물: 마지막 봉 칸에 맞춰 다음 봉들 (07:30~07:35, 남은 02:10)", [p.start - last, p.end - last, Number(C.clockText(p.end - (last + 770)) === "02:10")], [600, 900, 1]);
+  check("막대: 5분봉에 3분 50초 지나면 77% · 범위 밖은 0~1", [C.clockDone(a, now5), C.clockDone(a, a.start - 9), C.clockDone(a, a.end + 9)], [230 / 300, 0, 1], 1e-9);
+}
+
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {
-  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/series", "core/session", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "ui/welcome"];
+  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/series", "core/session", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "ui/welcome"];
   const broken = [];
   for (const m of MODULES) {
     try {

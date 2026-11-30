@@ -116,8 +116,14 @@ button.icon.on { background: var(--primary); border-color: var(--primary); }
   white-space: nowrap;
   overflow: hidden;
   font-size: 16px;
+  position: relative; /* 봉 마감 막대(.ch-clockbar) 자리 */
 }
 .ch-name { font-weight: 800; font-size: 18px; }
+/* 0.34.0 봉 마감 타이머: 머리 글자(시간봉 옆) · 머리 아래 주황 막대 (차면 봉 마감) */
+.ch-clock { font-size: 14px; line-height: 1.4; padding: 0 7px; border-radius: 6px; background: #262c36; color: #e8eaed; font-variant-numeric: tabular-nums; }
+.ch-clock[hidden] { display: none; }
+.ch-clockbar { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: #ffb020; pointer-events: none; }
+.ch-clockbar[hidden] { display: none; }
 .ch-sub { color: var(--muted); font-size: 14px; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 0 1 auto; }
 .ch-price { font-weight: 800; font-size: 20px; margin-left: auto; }
 .ch-chg { font-weight: 700; font-size: 17px; }

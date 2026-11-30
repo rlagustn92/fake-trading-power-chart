@@ -51,7 +51,8 @@
     "magnet": true,
     "keep_draw_tool": true,
     "show_fomc": false,
-    "show_earn": true
+    "show_earn": true,
+    "bar_timer": "tag"
   },
   "indicators": [],
   "indicator_presets": {

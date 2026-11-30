@@ -73,6 +73,12 @@ export function createSettings(root, app) {
       row("실적 발표일 표시", toggle(() => c.show_earn ?? true, set("show_earn")), note("차트 아래에 주황색 실적 표시 + 범례에 다음 실적일")),
       // 0.30.0 (사용자 요청 2026-11-25: 거슬리면 바로 끌 수 있게)
       row("국내 종목 선물 원화", toggle(() => c.krw_tag ?? true, set("krw_tag")), note("하이닉스·삼성·현대차·네이버 선물(바이낸스·OKX·하이퍼리퀴드) 차트에 주황 원화 딱지(현재가 × 원달러)와 국장 종가 점선")),
+      // 0.34.0 (사용자 요청 2026-11-30: 시안 4개 중 3개를 골라 쓰게)
+      row(
+        "봉 마감 타이머",
+        segment([["tag", "가격 딱지 밑"], ["head", "이름 줄"], ["bar", "이름 줄 + 막대"], ["off", "끄기"]], () => c.bar_timer ?? "tag", set("bar_timer")),
+        note("지금 봉이 끝나기까지 남은 시간 (예: 02:10). 리플레이 중에는 리플레이 시각 기준이에요. 주식은 장이 열려 있을 때만, 주봉 이상은 선물·코인만 보여요")
+      ),
       row("주요 지표 알림", toggle(() => c.show_events ?? true, set("show_events")), note("FOMC·CPI·고용 같은 미국 주요 지표 발표 30분 전에 알려 줘요")),
     ];
   }

@@ -35,6 +35,26 @@ export function marketOpen(info, t = Date.now() / 1000) {
   return sec >= a && sec <= b;
 }
 
+/**
+ * 봉 마감 타이머 (0.34.0): t에 열려 있는 거래 시간 {open, close, anchor} (UTC 초). 닫혀 있으면 null.
+ * - 24시간 시장(무기한선물·야후 코인 -USD): open·close 무한, anchor 없음
+ * - 환율·선물: 주말만 쉼 (marketOpen) → 무한
+ * - 주식·지수: 정확한 정규장 (미국 09:30~16:00 ET, 프리·애프터 포함이면 04:00~20:00, 국내 09:00~15:30). anchor = 분봉 묶기 기준 시각
+ * - 비교 차트·심리 지표: null (타이머 없음)
+ */
+export function tradingSpan(info, t = Date.now() / 1000, ext = false) {
+  if (info.kind === "perp" || info.id?.endsWith("-USD")) return { open: -Infinity, close: Infinity };
+  if (info.kind === "fx" || info.kind === "future") return marketOpen(info, t) ? { open: -Infinity, close: Infinity } : null;
+  if (info.kind !== "us" && info.kind !== "kr" && info.kind !== "index" && info.kind !== "yield") return null;
+  const { day, wd, sec } = localParts(info.tz, t);
+  if (wd === 0 || wd === 6 || closed.has(`${info.id}|${day}`)) return null;
+  const full = ext && info.kind === "us";
+  const [a, b] = info.tz === "Asia/Seoul" ? [9 * H, 15.5 * H] : info.kind === "yield" ? [8 * H, 15 * H] : full ? [4 * H, 20 * H] : [9.5 * H, 16 * H];
+  if (sec < a || sec >= b) return null;
+  const midnight = t - sec;
+  return { open: midnight + a, close: midnight + b, anchor: midnight + ((full ? info.extAnchor : info.anchor) ?? a) };
+}
+
 /** 받은 뒤: 장 시작 20분이 지났는데 오늘 봉이 없으면 오늘은 쉬는 날 */
 export function noteLastBar(info, lastT, t = Date.now() / 1000) {
   if (info.kind === "fx" || info.kind === "future" || info.kind === "perp" || lastT == null) return;

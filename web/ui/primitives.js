@@ -26,10 +26,12 @@ class Base {
  * 시리즈의 이름표는 눈금의 숫자 모양(달러)을 따라서 다른 글자를 못 쓴다 → 직접 그린다.
  * 라이브러리가 다른 이름표와 안 겹치게 비켜 놓는다 (fixedCoordinate가 없으면). 높이를 0.5px 낮게 둬서 같은 높이의 현재가 딱지 아래로 간다.
  * pane = 차트 오른쪽 끝, 그 높이 바로 위에 쓰는 작은 글자 (가격선 title은 눈금 이름표를 켜야만 보여서 따로 그린다)
+ * nudge (0.34.0): 같은 가격의 딱지가 여럿이면 덜 내린 것이 위 → 현재가 · 봉 마감 타이머(0.5) · 원화(0.75) 순서로 쌓인다
+ *   (라이브러리는 현재가 딱지보다 아래 좌표의 딱지를 좌표 순서대로 그 밑에 붙인다)
  */
 const NO_VIEWS = [];
 export class AxisTag extends Base {
-  constructor() {
+  constructor(nudge = 0.5) {
     super();
     this.price = null;
     this.text = "";
@@ -38,7 +40,7 @@ export class AxisTag extends Base {
     const me = this;
     this._views = [
       {
-        coordinate: () => (me.y ?? -1000) + 0.5,
+        coordinate: () => (me.y ?? -1000) + nudge,
         text: () => me.text,
         textColor: () => me.opt.fore,
         backColor: () => me.opt.back,
