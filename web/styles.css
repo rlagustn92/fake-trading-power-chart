@@ -613,6 +613,17 @@ table.keys td { padding: 6px 12px 6px 0; font-size: 16px; }
 .tr-head { display: flex; align-items: center; gap: 8px; }
 .tr-title { font-size: 19px; }
 .tr-sub { color: var(--muted); font-size: 13px; }
+/* 💰 프로필 탭 (0.35.0): 📡 실시간 · ⏪ 리플레이 — 잔고·일지·하던 판이 따로 */
+.tr-tabs { display: flex; gap: 6px; }
+button.tr-tab { flex: 1 1 0; min-width: 0; min-height: 52px; padding: 4px 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; line-height: 1.15; }
+.tr-tabname { font-size: 17px; font-weight: 800; white-space: nowrap; }
+.tr-tabsub { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.tr-tabsub:empty { display: none; }
+button.tr-tab.on { background: #e8eaed; color: #0b0d10; border-color: #e8eaed; }
+button.tr-tab[data-pnl="up"]:not(.on) { color: var(--up); }
+button.tr-tab[data-pnl="down"]:not(.on) { color: var(--down); }
+.tr-card.tr-paused { border-color: #5a4bb0; }
+.tr-card.tr-paused[hidden] { display: none; }
 .tr-ses { font-weight: 700; color: #c9b8ff; line-height: 1.4; }
 .tr-ses[hidden], .tr-start[hidden] { display: none; }
 .tr-hole { margin: 6px 0; padding: 6px 10px; border-radius: 6px; border: 1px solid #6b5a1e; background: rgba(255, 176, 32, 0.12); color: #ffb020; line-height: 1.4; }

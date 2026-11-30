@@ -3,17 +3,23 @@
 // - 체결은 그 종목의 1분봉으로 판단한다 (칸이 5·15분·일봉이어도). 1분봉이 없는 종목만 칸의 봉으로
 // - 레버리지(격리 증거금, 청산가선), 분할 매수(같은 방향으로 더), 원하는 양만 정리 (사용자 요청 2026-10-30)
 // - 계좌·거래 기록은 이 PC에만: %APPDATA%\fake-trading-power-chart\trades.json
+// - 프로필 두 개 (0.35.0, 사용자 결정 2026-11-30 "게임 세이브처럼"): 📡 실시간 · ⏪ 리플레이. 잔고·일지·하던 판이 따로 (books.js).
+//   📡 실시간 판은 칸과 상관없이 그 종목 1분봉으로 판단해서 앱을 끄거나 리플레이를 하거나 다른 차트를 봐도 이어 간다.
+//   ⏪ 리플레이 판은 끝내거나 앱을 끄면 그 자리에서 멈춰 저장되고 ⏯ 이어하기로 다시 불러온다
 import { h, stepper, toggle as onOff } from "../ui/dom.js";
 import { confirmBox } from "../ui/dialog.js";
 import { num, signed, duration } from "../ui/format.js";
 import * as E from "./engine.js";
+import * as BK from "./books.js";
 import * as HIS from "./history.js";
 import { createOrderLines } from "./orderlines.js";
 import { createJournal, statTiles, tradeRow, whenText } from "./journal.js";
-import { loadSeries } from "../core/series.js";
+import { loadSeries, liveTail } from "../core/series.js";
 import { TF_NAME } from "../core/data.js";
+import { describe } from "../core/symbols.js";
+import { marketOpen } from "../core/session.js";
 import { ymd, DAY } from "../core/tz.js";
-import { TF_SEC, isDailyTf } from "../core/bars.js";
+import { TF_SEC, isDailyTf, mergeRows, applyLiveQuote } from "../core/bars.js";
 import { loadFile, saveFile } from "../platform.js";
 import { upColor, downColor, tpColor } from "../core/colors.js";
 
@@ -29,24 +35,72 @@ const M1_LIMIT = 20000;
 const HOLE = 30 * 60; // 24시간 종목에서 1분봉 사이가 이만큼 벌어지면 받아 둔 게 끊긴 것
 const KEYS = { KeyB: 1, KeyS: -1, KeyX: 0 }; // 한글 입력 상태여도 같은 자리 키로
 
-export async function createTrading(root, { cfg, grid, replay, toast, onToggle, journalRoot }) {
+export async function createTrading(root, { cfg, grid, replay, data, toast, onToggle, journalRoot, onLiveSym }) {
   cfg.trade = { ...E.DEFAULTS, ...(cfg.trade ?? {}) };
   const T = cfg.trade;
-  const saved = (await loadFile(FILE)) ?? {};
-  let acct = { start: saved.start ?? T.start_cash, cash: saved.cash ?? T.start_cash, trades: Array.isArray(saved.trades) ? saved.trades : [] };
-  const orphan = saved.livePos?.pos ? saved.livePos : null; // 📡 실시간으로 들고 있다가 앱을 끈 포지션 (아래에서 정리)
-  let isOpen = false;
-  let ses = null; // 리플레이 한 판: {cell, info, endT, m1, m1More, i(다음에 볼 1분봉), lastBarT, marks}
+  const got = BK.readBooks(await loadFile(FILE), T.start_cash);
+  if (got.profile) T.profile = got.profile; // 옛 파일에서 옮겼다: 📡로 들고 있던 게 있으면 실시간부터 보여 준다
+  // 프로필 두 개. 모듈 변수 acct·ses·pos·pend = 지금 보이는 프로필 (다른 프로필은 books에 넣어 둔다)
+  // ses: 리플레이 = {cell, info, endT, m1, m1More, i(다음에 볼 1분봉), lastBarT, marks} · 실시간 = {live, info, tf, d, cell(그 종목을 보여 주는 칸|null), snap, price, …}
+  const books = {
+    replay: { acct: got.replay, ses: null, pos: null, pend: null, paused: got.paused },
+    live: { acct: got.live, ses: null, pos: null, pend: null },
+  };
+  // 지난 실시간 판 되살리기. 무엇이 잘못돼도 앱이 안 뜨면 안 되므로 실패하면 판만 버리고 기록에 남긴다
+  if (got.liveSes)
+    try {
+      Object.assign(books.live, { ses: restoreLive(got.liveSes), pos: got.liveSes.pos ?? null, pend: got.liveSes.pend ?? null });
+    } catch (e) {
+      console.warn("[trade] 지난 실시간 판을 되살리지 못했어요", e);
+    }
+  let book = T.profile === "live" ? "live" : "replay";
+  let acct = null;
+  let ses = null;
   let pos = null;
+  let pend = null; // 미리 깔아 둔 진입선 {side, price, type: "limit"|"stop", tp, sl, add(들고 있는 쪽으로 더)}
+  loadBook(book);
+  let bg = 0; // 보이지 않는 프로필(📡 실시간)을 잠깐 꺼내 계산하는 중 → 화면은 그리지 않는다
+  let isOpen = false;
   let dl = null; // 과거 봉 받는 중 {stop}
   const R = () => E.rules(T);
 
+  /** 지금 보이는 프로필의 값을 books에 넣어 둔다 */
+  function stash() {
+    Object.assign(books[book], { acct, ses, pos, pend });
+  }
+  function loadBook(name) {
+    book = name;
+    ({ acct, ses, pos, pend } = books[name]);
+  }
+  /** 그 프로필의 최신 값 (보이는 프로필이면 모듈 변수에서) */
+  function bookOf(name) {
+    if (name === book) stash();
+    return books[name];
+  }
+  /** 다른 프로필을 잠깐 꺼내 fn을 돌린다 (동기 함수만). 그동안은 화면을 그리지 않고, 알림 앞에 "📡 실시간 ·"을 붙인다 */
+  function inBook(name, fn) {
+    if (name === book) return fn();
+    stash();
+    const back = book;
+    loadBook(name);
+    bg++;
+    try {
+      return fn();
+    } finally {
+      stash();
+      loadBook(back);
+      bg--;
+    }
+  }
+  /** 체결 알림: 실시간이 뒤에서 체결되면 어느 판인지 붙인다 */
+  const say = (msg, ms) => toast(bg ? `📡 실시간 · ${msg}` : msg, ms);
+
   const lines = createOrderLines({ list: lineList, onDrag: (key, price) => setLevel(key, price), onToggle: (key) => toggleLine(key) });
-  const journal = createJournal(journalRoot, { getTrades: () => acct.trades, onReview: (tr) => review(tr), onChange: () => (save(), (listKey = ""), paint()), toast });
+  const journal = createJournal(journalRoot, { getTrades: () => acct.trades, getTitle: () => (book === "live" ? "📡 실시간" : "⏪ 리플레이"), onReview: (tr) => review(tr), onChange: () => (save(), (listKey = ""), paint()), toast });
   let reviewCell = null; // 복기 표시(들어간 곳·나온 곳)를 붙인 칸
 
   // ── 계산 도우미 ──
-  const decimals = () => ses?.cell.decimals ?? 2;
+  const decimals = () => ses?.cell?.decimals ?? ses?.d ?? 2;
   const tick = () => 1 / 10 ** decimals();
   const px = (v) => num(v, decimals());
   const usd = (n) => `${n >= 0 ? "+" : "−"}$${num(Math.abs(n), 2)}`;
@@ -100,7 +154,6 @@ export async function createTrading(root, { cfg, grid, replay, toast, onToggle, 
     const want = E.sizeForRisk(risk, dist, r) / lev;
     return { margin: Math.min(want, room), risk, capped: want > room };
   }
-  let pend = null; // 미리 깔아 둔 진입선 {side, price, type: "limit"|"stop", tp, sl, add(들고 있는 쪽으로 더)}
 
   // ── 리플레이에 붙기 (ui/replay.js가 부른다) ──
   /** 시작 전 (replay가 기다린다): Binance 종목은 그 시각 앞 하루 ~ 뒤 사흘 1분봉이 없으면 받아 온다 → 차트를 뒤로 밀어 고른 옛날 구간도 1분봉으로 체결 */
@@ -116,16 +169,28 @@ export async function createTrading(root, { cfg, grid, replay, toast, onToggle, 
     }
   }
 
+  /** 리플레이가 시작됐다 → ⏪ 리플레이 프로필로. ⏯ 이어하기면 멈춘 판을 되살리고, 새로 시작이면 멈춘 판은 그 가격으로 정리 */
   function onBegin(cell, endT) {
+    if (book !== "replay") showBook("replay", true);
     if (ses) onStop(ses.cell, ses.endT);
     if (reviewCell === cell) reviewCell = null; // 복기 표시는 이 판의 표시로 바뀐다
+    const p = resuming && resuming.sym === cell.info.id ? resuming : null;
+    resuming = null;
+    const old = books.replay.paused;
+    books.replay.paused = null;
+    if (old && old !== p) settlePaused(old);
     const bars = cell.bars;
-    // id·이름 = 일지의 "연습 판" (🎲·📍 시작 한 번이 한 판)
+    // id·이름 = 일지의 "연습 판" (🎲·📍 시작 한 번이 한 판, 이어하기는 같은 판)
     const d = new Date();
     const p2 = (n) => String(n).padStart(2, "0");
-    ses = { id: Date.now(), label: `${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())} · ${cell.info.label.replace(/ 24h$/, "")} ${TF_NAME[cell.tf]}봉`, cell, info: cell.info, endT, m1: null, m1More: false, i: 0, lastBarT: bars.length ? bars[bars.length - 1].t : -Infinity, marks: [], loading: false };
+    ses = { id: p?.ses ?? Date.now(), label: p?.sesLabel ?? `${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())} · ${cell.info.label.replace(/ 24h$/, "")} ${TF_NAME[cell.tf]}봉`, cell, info: cell.info, endT, m1: null, m1More: false, i: 0, lastBarT: bars.length ? bars[bars.length - 1].t : -Infinity, marks: p?.marks ?? [], loading: false };
+    pos = p?.pos ?? null;
+    pend = p?.pend ?? null;
+    if (!pos && !pend) memoIn.value = "";
     lines.attach(cell);
     loadM1(ses);
+    if (p) toast(`⏯ 지난 리플레이 판을 이어서 해요${pos ? ` · ${pos.side > 0 ? "롱" : "숏"} ${pos.qty}주 들고 있음` : ""}${pend ? " · 대기선 있음" : ""}`, 4000);
+    save();
     paint();
   }
 
@@ -135,6 +200,8 @@ export async function createTrading(root, { cfg, grid, replay, toast, onToggle, 
     for (const b of newBars(endT)) if (judge(b, endT)) break;
     lines.resumeScale();
     paint();
+    // 앱을 꺼도 이어할 수 있게 지금 판을 가끔 저장 (들고 있으면 5초, 아니면 30초마다)
+    if (Date.now() - lastFlush > (pos || pend ? 5000 : 30000)) save();
   }
 
   /** 봉 하나로 체결 판단 (리플레이 1분봉 · 실시간 움직임). 다 나갔으면 true */
@@ -166,121 +233,348 @@ export async function createTrading(root, { cfg, grid, replay, toast, onToggle, 
     return false;
   }
 
+  /**
+   * 리플레이가 끝났다 (✕·Esc·새로 시작·📡 탭·칸이 없어짐). 0.35.0부터 정리하지 않고 그 자리에서 멈춰 저장한다
+   * (사용자: "끄면 그냥 끄고 다음번에 불러오고 싶으면 불러오는 거") → ⏪ 리플레이의 ⏯ 이어하기
+   */
   function onStop(cell, endT) {
-    if (!ses) return;
-    if (ses.live) {
-      clearInterval(liveTimer);
-      liveTimer = 0;
-    }
-    if (pend) pend = null; // 대기선은 이 판에서만
-    if (pos) exit(E.marketExit(pos, cur(), R()), ses.live ? "live" : "end", endT, endT);
-    try {
-      ses.cell.setTradeMarkers([]);
-    } catch {}
-    lines.detach();
-    ses = null;
+    inBook("replay", () => {
+      if (!ses) return;
+      ses.endT = endT ?? ses.endT;
+      books.replay.paused = pauseSnap();
+      if (pos || pend) toast(`⏸ 리플레이 판을 저장했어요${pos ? ` (${pos.side > 0 ? "롱" : "숏"} 들고 있음)` : " (대기선 있음)"}\n💰 ⏪ 리플레이에서 ⏯ 이어하기로 그대로 이어서 해요`, 6000);
+      try {
+        ses.cell.setTradeMarkers([]);
+      } catch {}
+      ses = null;
+      pos = null;
+      pend = null;
+    });
+    if (book === "replay") lines.detach();
+    save();
+    paint();
+  }
+
+  /** 지금 리플레이 판 → 저장할 멈춘 판 (replay 프로필 안에서 부른다) */
+  function pauseSnap() {
+    const c = cur();
+    return { sym: ses.info.id, label: ses.info.label, tf: ses.cell.tf, endT: ses.endT, pos: pos && structuredClone(pos), pend: pend && structuredClone(pend), ses: ses.id, sesLabel: ses.label, marks: ses.marks.slice(-200), d: decimals(), price: c ?? pos?.entry ?? null, at: Date.now() };
+  }
+
+  /** 멈춘 판을 멈춘 시각 가격으로 정리 → 일지 (새 리플레이를 시작하거나 ■ 정리). 대기선은 없어진다 */
+  function settlePaused(p) {
+    if (!p?.pos) return;
+    inBook("replay", () => {
+      try {
+        const r = R();
+        const price = E.marketExit(p.pos, p.price ?? p.pos.entry, r);
+        const tr = E.close(p.pos, { price, why: "end", t: p.endT, sym: p.sym, r });
+        acct.cash += tr.last;
+        delete tr.last;
+        Object.assign(tr, { label: p.label, tf: p.tf, d: p.d ?? 2, ses: p.ses, sesLabel: p.sesLabel, at: Date.now() });
+        if (p.pos.memo) tr.memo = p.pos.memo;
+        acct.trades.unshift(tr);
+        if (acct.trades.length > 3000) acct.trades.length = 3000;
+        toast(`지난 리플레이 판 정리 · ${num(price, p.d ?? 2)} · ${usd(tr.net)}`, 4000);
+      } catch (e) {
+        console.warn("[trade] 멈춘 판 정리 실패", e);
+      }
+    });
+    save();
+  }
+
+  // ── ⏯ 멈춘 리플레이 판 이어하기 ──
+  let resuming = null; // 이어하기로 시작하는 중인 멈춘 판 (onBegin이 받아 간다)
+  async function resumePaused() {
+    const p = books.replay.paused;
+    if (!p) return;
+    if (book !== "replay") showBook("replay");
+    if (replay.active) replay.stop(); // 시작점 고르는 중이었으면 그만
+    if (!grid.current) return toast("칸을 먼저 골라 주세요");
+    if (grid.current.cc.symbol !== p.sym) grid.setSymbol(p.sym, true);
+    const c = grid.current;
+    if (!c?.info) return;
+    if (p.tf && c.tf !== p.tf && c.info.tfs.includes(p.tf)) c.setTimeframe(p.tf);
+    toast("⏯ 지난 리플레이 판을 불러오는 중…", 2500);
+    await Promise.race([c.whenReady?.() ?? null, new Promise((r) => setTimeout(r, 15000))]);
+    if (books.replay.paused !== p || grid.current !== c) return;
+    resuming = p;
+    const ok = await replay.resumeAt(c, p.endT);
+    if (resuming === p) resuming = null; // 시작하지 못했다 (멈춘 판은 그대로 남는다)
+    if (!ok) toast("그 시각의 봉을 읽지 못했어요 · 다시 눌러 주세요");
+  }
+
+  async function discardPaused() {
+    const p = books.replay.paused;
+    if (!p) return;
+    if (p.pos && !(await confirmBox("멈춘 판을 정리할까요?", `들고 있는 ${p.label.replace(/ 24h$/, "")} ${p.pos.side > 0 ? "롱" : "숏"}을 멈춘 시각 가격(${num(p.price ?? p.pos.entry, p.d ?? 2)})으로 정리해서 일지에 남겨요.${p.pend ? " 깔아 둔 대기선은 없어져요." : ""}`, { ok: "정리" }))) return;
+    if (books.replay.paused !== p) return;
+    books.replay.paused = null;
+    settlePaused(p);
+    save();
     paint();
   }
 
   // ── 📡 실시간 모의매매 (사용자 요청 2026-10-30, 기획서 5단계를 얇게) ──
-  // 지금 보고 있는 칸의 실시간 시세로 사고판다. 진짜 주문은 없다. 0.5초마다 칸의 마지막 봉을 보고
-  // "지난번 확인 뒤 움직인 범위"(지난 종가 → 지금 고가·저가·종가)를 한 봉처럼 만들어 리플레이와 같은 규칙으로 체결한다.
-  // 시세가 오는 종목: 바이낸스·하이퍼리퀴드(24시간), 장중 국내(토스)·미국(알파카) 주식. 장이 닫히면 가격이 안 움직인다
+  // 지금 가격으로 사고판다. 진짜 주문은 없다.
+  // 0.35.0: 칸이 아니라 그 종목의 1분봉(거래소 웹소켓·저장소·알파카 꼬리·현재가)을 1초마다 보고, 지난번 본 뒤 움직인 만큼을
+  // 봉 하나씩 리플레이와 같은 규칙(judge)으로 체결한다 (books.stepsFrom). 그래서 다른 차트를 보거나 리플레이를 해도 계속 지켜보고,
+  // 앱을 끄면 판(포지션·대기선·지난번 본 봉)을 저장했다가 다음에 켤 때 비운 동안의 1분봉으로 따진 뒤 이어 간다 (진짜 거래소처럼).
+  // 시세가 오는 종목: 바이낸스·OKX·하이퍼리퀴드(24시간), 장중 국내(토스)·미국(알파카) 주식. 장이 닫히면 가격이 안 움직인다
   let liveTimer = 0;
+  let liveSub = null; // {id, off} 그 종목 1분봉 실시간 받기 (data.subscribeLive)
+  let liveFeed = new Map(); // 선물: 웹소켓으로 막 온 1분봉 (t → 봉, 저장소에 쓰이기 전일 수 있다)
+
+  /** 저장해 둔 실시간 판 → 판 (앱을 켤 때) */
+  function restoreLive(o) {
+    return { id: o.id ?? Date.now(), live: true, label: o.sesLabel ?? `${String(o.label ?? o.sym).replace(/ 24h$/, "")} 실시간`, info: describe(o.sym), tf: o.tf ?? "1m", d: o.d ?? 2, cell: null, endT: Date.now() / 1000, m1: null, i: 0, lastBarT: Infinity, marks: Array.isArray(o.marks) ? o.marks : [], price: o.price ?? null, snap: o.snap ?? null, movedAt: Date.now(), restored: true };
+  }
 
   async function startLive(force = false) {
-    const cell = grid.current;
+    const L = bookOf("live");
+    let cell = grid.current;
     if (!cell?.cc.symbol) return toast("먼저 차트에서 종목을 고르세요");
-    // 지금 판에서 들고 있거나 대기선을 깔아 뒀으면 먼저 묻는다 (0.13.0, main.js guardTrading과 같은 말)
-    if (!force && ses && (pos || pend)) {
-      const what = [`지금 ${ses.live ? "실시간 모의매매" : "리플레이"}가 끝나요.`, pos ? `들고 있는 ${ses.info.label.replace(/ 24h$/, "")} ${pos.side > 0 ? "롱" : "숏"}은 지금 가격으로 정리돼서 일지에 남아요.` : "", pend ? "깔아 둔 대기선은 없어져요." : ""];
-      if (!(await confirmBox("⚠ 모의매매 중이에요", `📡 실시간으로 새로 시작하면 ${what.filter(Boolean).join(" ")}`, { ok: "그래도 할게요", danger: true }))) return;
+    if (!cell.info.tfs.includes("1m")) return toast("이 종목은 1분봉이 없어서 실시간 모의매매를 못 해요 (지수·심리 지표 등)", 5000);
+    if (L.ses && L.ses.info.id === cell.info.id) {
+      showBook("live");
+      return toast("이미 이 종목으로 📡 실시간 모의매매 중이에요");
     }
-    if (replay.active) replay.stop();
-    if (ses) onStop(ses.cell, ses.endT);
+    // 다른 종목 실시간 판에 들고 있거나 대기선을 깔아 뒀으면 먼저 묻는다
+    if (!force && L.ses && (L.pos || L.pend)) {
+      const what = [L.pos ? `들고 있는 ${L.ses.info.label.replace(/ 24h$/, "")} ${L.pos.side > 0 ? "롱" : "숏"}은 지금 가격으로 정리돼서 일지에 남아요.` : "", L.pend ? "깔아 둔 대기선은 없어져요." : ""];
+      if (!(await confirmBox("⚠ 실시간 판이 있어요", `${cell.info.label.replace(/ 24h$/, "")}(으)로 새로 시작하면 지금 📡 실시간 판이 끝나요. ${what.filter(Boolean).join(" ")}`, { ok: "그래도 할게요", danger: true }))) return;
+    }
+    showBook("live"); // 리플레이가 돌고 있었으면 그 판은 멈춰서 저장된다
+    if (L.ses) endLive();
+    cell = grid.current;
+    if (!cell?.cc.symbol) return;
     if (cell.windowed) cell.goNow(); // 과거 구간을 보고 있었으면 지금으로 (실시간 갱신이 멈춰 있다)
     const bars = cell.bars;
-    if (!bars.length) return toast("이 칸에 아직 봉이 없어요");
     if (reviewCell === cell) reviewCell = null;
     const d = new Date();
     const p2 = (n) => String(n).padStart(2, "0");
-    const now = Date.now() / 1000;
-    ses = { id: Date.now(), live: true, label: `${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())} · ${cell.info.label.replace(/ 24h$/, "")} 실시간`, cell, info: cell.info, endT: now, m1: null, i: 0, lastBarT: Infinity, marks: [], price: bars[bars.length - 1].c, snap: null, movedAt: Date.now(), savedAt: 0 };
-    lines.attach(cell);
-    clearInterval(liveTimer);
-    liveTimer = setInterval(liveTick, 500);
-    liveTick();
-    toast("📡 실시간 모의매매 시작 · 지금 가격으로 사고팔아요 (진짜 주문 없음)\n끝내려면 💰 창 위 ■ 끝내기", 5000);
+    ses = { id: Date.now(), live: true, label: `${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())} · ${cell.info.label.replace(/ 24h$/, "")} 실시간`, info: cell.info, tf: cell.tf, d: cell.decimals ?? 2, cell: null, endT: Date.now() / 1000, m1: null, i: 0, lastBarT: Infinity, marks: [], price: bars.length ? bars[bars.length - 1].c : null, snap: null, movedAt: Date.now() };
+    pos = null;
+    pend = null;
+    memoIn.value = "";
+    syncLiveSub();
+    bindLiveCell(true);
+    save();
+    paint();
+    toast("📡 실시간 모의매매 시작 · 지금 가격으로 사고팔아요 (진짜 주문 없음)\n앱을 꺼도, 리플레이를 해도, 다른 차트를 봐도 그대로 이어져요 · 끝내려면 💰 창 위 ■ 끝내기", 6000);
   }
 
-  function stopLive(msg) {
-    if (!ses?.live) return;
-    onStop(ses.cell, Date.now() / 1000);
+  /** 실시간 판 끝내기 (■ 끝내기): 들고 있던 것은 지금 가격으로 정리, 대기선은 없어진다 */
+  function endLive(msg) {
+    inBook("live", () => {
+      if (!ses) return;
+      pend = null;
+      if (pos) exit(E.marketExit(pos, cur() ?? pos.entry, R()), "live", ses.endT, ses.endT);
+      try {
+        ses.cell?.setTradeMarkers([]);
+      } catch {}
+      ses = null;
+    });
+    if (book === "live") lines.detach();
+    syncLiveSub();
+    save();
+    paint();
     if (msg) toast(msg, 5000);
   }
+  const stopLive = (msg) => endLive(msg);
 
-  function liveTick() {
-    const s = ses;
-    if (!s?.live) return;
-    const c = s.cell;
-    // 종목을 바꾸거나 칸이 없어지면 끝낸다 (들고 있던 것은 마지막으로 본 가격으로 정리)
-    if (!grid.cells.includes(c) || c.info?.id !== s.info.id) return stopLive("종목이 바뀌어서 실시간 모의매매를 끝냈어요");
-    const bars = c.bars;
-    if (!bars.length) return;
-    const b = bars[bars.length - 1];
-    const now = Date.now() / 1000;
-    s.endT = now;
-    const prev = s.snap;
-    s.snap = { t: b.t, tf: c.tf, h: b.h, l: b.l, c: b.c };
-    const quiet = Date.now() - (s.movedAt ?? Date.now()); // 마지막으로 가격이 움직인 뒤 지난 시간 (장이 닫혀 있었나)
-    const moved = b.c !== s.price;
-    if (moved) s.movedAt = Date.now();
-    s.price = b.c;
-    // 처음·봉을 바꿨을 때·봉이 다시 읽혔을 때는 기준만 잡는다 (그 전 움직임으로 체결하지 않게)
-    if (!prev || prev.tf !== c.tf || b.t < prev.t) return paint();
-    // 30분 넘게 멈춰 있다가 새 봉으로 움직였다 = 장이 다시 열렸다 (미국 주식 9:30 등, 0.16.0 갭 체결).
-    // 어제 종가와 오늘 시가 사이는 거래가 없었으니 그 사이 선은 안 지나간 것 → 새 봉들의 움직임만, 시가는 첫 새 봉의 시가
-    const fresh = bars.filter((x) => x.t > prev.t);
-    const brk = moved && quiet > HOLE * 1000 && fresh.length > 0;
-    let hi = brk ? b.c : Math.max(prev.c, b.c);
-    let lo = brk ? b.c : Math.min(prev.c, b.c);
-    for (let i = bars.length - 1; i >= 0 && bars[i].t >= prev.t; i--) {
-      const x = bars[i];
-      // 지난번에 보던 봉은 그때보다 더 높아지거나 낮아진 것만, 그 뒤에 생긴 봉은 전부 지난 확인 뒤의 움직임
-      if (x.t === prev.t) {
-        if (brk) continue;
-        if (x.h > prev.h) hi = Math.max(hi, x.h);
-        if (x.l < prev.l) lo = Math.min(lo, x.l);
-      } else {
-        hi = Math.max(hi, x.h);
-        lo = Math.min(lo, x.l);
-      }
+  /** 실시간 판이 있으면 그 종목 1분봉을 받고(구독) 1초 확인을 돌린다. 없으면 끊는다. 종목은 현재가 목록에도 넣는다 (main.js updateWatch) */
+  function syncLiveSub() {
+    const s = bookOf("live").ses;
+    const id = s?.info.id ?? null;
+    if (liveSub?.id !== id) {
+      try {
+        liveSub?.off?.();
+      } catch {}
+      liveSub = null;
+      liveFeed = new Map();
+      if (s && data) liveSub = { id, off: data.subscribeLive(s.info, "1m", onFeed) };
+      onLiveSym?.();
     }
-    if (pos || pend) judge(brk ? { t: b.t, o: fresh[0].o, h: hi, l: lo, c: b.c, brk: true } : { t: b.t, o: prev.c, h: hi, l: lo, c: b.c }, now);
-    // 들고 있는 동안은 5초마다 계좌 파일에도 적어 둔다 (앱을 꺼도 기록이 사라지지 않게 → 다음에 켤 때 정리)
-    if (pos && Date.now() - s.savedAt > 5000) {
-      s.savedAt = Date.now();
-      acct.livePos = { pos, sym: s.info.id, label: s.info.label, tf: c.tf, d: decimals(), ses: s.id, sesLabel: s.label, price: s.price, at: now };
-      save();
-    }
-    lines.resumeScale();
-    paint();
+    if (s && !liveTimer) liveTimer = setTimeout(liveLoop, s.restored ? 2500 : 300); // 켤 때는 화면이 뜬 뒤에 (알림이 보이게)
+  }
+  function onFeed(ev) {
+    if (ev?.type !== "bar" || !ev.row) return;
+    liveFeed.set(ev.row.t, ev.row);
+    if (liveFeed.size > 30) liveFeed.delete(Math.min(...liveFeed.keys()));
   }
 
-  /** 지난번에 실시간으로 들고 있다가 앱을 꺼 버린 포지션 → 마지막으로 본 가격으로 정리해 기록 */
-  function settleOrphan(o) {
+  /** 1초마다 (setTimeout으로 이어 걸어서 받는 동안 겹치지 않게) */
+  async function liveLoop() {
+    liveTimer = 0;
+    const s = bookOf("live").ses;
+    if (!s) return;
     try {
-      const r = R();
-      const tr = E.close(o.pos, { price: E.marketExit(o.pos, o.price, r), why: "live", t: o.at, sym: o.sym, r });
-      acct.cash += tr.last;
-      delete tr.last;
-      Object.assign(tr, { label: o.label, tf: o.tf, d: o.d, ses: o.ses, sesLabel: o.sesLabel, live: true, at: Date.now(), memo: [o.pos.memo, "앱을 꺼서 마지막으로 본 가격으로 정리"].filter(Boolean).join(" · ") });
-      acct.trades.unshift(tr);
-      save();
-      setTimeout(() => toast(`지난번 📡 실시간 포지션은 앱을 끌 때 마지막으로 본 가격(${num(o.price, o.d ?? 2)})으로 정리했어요 · ${usd(tr.net)}`, 9000), 3000);
+      await liveStep(s);
     } catch (e) {
-      console.warn("[trade] 지난 실시간 포지션 정리 실패", e);
+      console.warn("[trade] 실시간 확인 실패", e);
     }
+    if (bookOf("live").ses === s && !liveTimer) liveTimer = setTimeout(liveLoop, 1000);
+  }
+
+  const liveOpts = () => ({ basis: cfg.chart.price_basis ?? "split", ext: !(cfg.chart.regular_hours_only ?? true) });
+
+  /**
+   * 그 종목 1분봉 from(초)부터 지금까지: 저장소 + 선물 웹소켓 봉 + 알파카 실시간 꼬리 + 현재가(지금 만들어지는 봉).
+   * 현재가 덧씌우기는 cell.js withLiveIntraday와 같은 규칙 (실시간 시세만, 정규장만 볼 때 장 밖 시세는 빼고, 선물은 새 칸이면 거래소 봉을 기다림)
+   */
+  async function liveBars(s, from) {
+    const info = s.info;
+    const { basis, ext } = liveOpts();
+    const res = await loadSeries(info, "1m", { basis, ext, after: from, limit: M1_LIMIT });
+    let bars = res.bars.filter((b) => b.t >= from);
+    const feed = [...liveFeed.values()].filter((r) => r.t >= from).sort((a, b) => a.t - b.t);
+    if (feed.length && liveSub?.id === info.id) bars = mergeRows(bars, feed);
+    const tail = info.intraday === "alpaca" ? data?.tail(info.id) : null;
+    if (tail?.length) {
+      const extra = await liveTail(info, "1m", tail, { basis, ext, splits: res.splits ?? [], fromT: bars.length ? bars[bars.length - 1].t : from });
+      bars = mergeRows(bars, extra.filter((b) => b.t >= from));
+    }
+    const q = data?.quote(info.id);
+    if (bars.length && q?.live && q.ts && (ext || marketOpen(info, q.ts)) && !(info.kind === "perp" && q.ts >= bars[bars.length - 1].t + 60)) bars = applyLiveQuote(bars, q, 60, info.tz, (ext ? info.extAnchor : info.anchor) ?? 0);
+    return bars;
+  }
+
+  async function liveStep(s) {
+    const now = Date.now() / 1000;
+    const slept = s.loopAt && Date.now() - s.loopAt > 60e3; // 절전에서 깨어났다
+    s.loopAt = Date.now();
+    if (!s.snap) {
+      // 처음: 기준만 잡는다 (그 전 움직임으로 체결하지 않게)
+      const bars = await liveBars(s, now - 3600);
+      if (bookOf("live").ses !== s || !bars.length) return;
+      const b = bars[bars.length - 1];
+      s.restored = false;
+      return runLive(s, [], { t: b.t, h: b.h, l: b.l, c: b.c }, now);
+    }
+    if (s.restored || slept) return catchUp(s, now);
+    const bars = await liveBars(s, s.snap.t);
+    if (bookOf("live").ses !== s) return;
+    const perp = s.info.kind === "perp";
+    if (perp) {
+      // 24시간 종목인데 1분봉이 2개 넘게 빠졌다 (연결 끊김 등) → 받아서 채운 뒤에 판단 (30초 안에 못 채우면 그냥 지나간다).
+      // 1개는 거래가 없던 1분일 수 있다 (하이퍼리퀴드 한산한 코인은 거래 없는 분에 봉을 안 준다)
+      const next = bars.find((b) => b.t > s.snap.t);
+      if (next && next.t - (s.snap.t + 60) >= 120) {
+        s.holeAt ??= Date.now();
+        if (Date.now() - s.holeAt < 30e3) {
+          if (Date.now() > (s.fillAt ?? 0)) {
+            s.fillAt = Date.now() + 10e3;
+            await fetchMinutes(s.info, s.snap.t, now);
+          }
+          return;
+        }
+      }
+      s.holeAt = null;
+    }
+    const r = BK.stepsFrom(s.snap, bars, 60, perp);
+    runLive(s, r.steps, r.snap, now);
+  }
+
+  /** 그 사이 1분봉을 거래소에서 받아 저장소에 (바이낸스·OKX는 그 구간을, 나머지는 이어 받기) */
+  async function fetchMinutes(info, from, to) {
+    try {
+      if (HIS.canBackfill(info)) await HIS.ensureMinutes(info, from, to);
+      else await data?.ensure(info, "1m", { force: true });
+    } catch (e) {
+      console.warn("[trade] 실시간 1분봉 받기 실패", e);
+    }
+  }
+
+  /**
+   * 켤 때·절전에서 깨어났을 때: 지난번 본 봉 뒤 ~ 지금을 1분봉으로 하나씩 따진다 (익절·손절·청산·대기선).
+   * 1분봉이 30분 넘게 빈 구간(거래소가 며칠치만 주는 종목 등)은 그 구간을 덮는 더 큰 봉(5분 → 15분 → 1시간 → 4시간 → 일봉)으로 먼저
+   */
+  async function catchUp(s, now) {
+    s.restored = false;
+    const info = s.info;
+    const from = s.snap.t;
+    const away = now - (from + 60);
+    const L0 = bookOf("live");
+    const had = !!(L0.pos || L0.pend);
+    if (had && away > 120) toast(`📡 지난 실시간 판을 이어서 해요 · ${info.label.replace(/ 24h$/, "")}\n비운 ${duration(away)} 동안의 1분봉으로 익절·손절·대기선을 확인하는 중…`, 6000);
+    if (away > 120) await fetchMinutes(info, from, now);
+    if (bookOf("live").ses !== s) return;
+    const bars = await liveBars(s, from);
+    const perp = info.kind === "perp";
+    const steps = [];
+    let snap = s.snap;
+    const next = bars.find((b) => b.t > from);
+    const upto = next?.t ?? now;
+    if (upto - (from + 60) > HOLE) {
+      const { basis, ext } = liveOpts();
+      for (const tf of ["5m", "15m", "1h", "4h", "1D"]) {
+        if (!info.tfs.includes(tf)) continue;
+        const sec = TF_SEC[tf];
+        if (perp && data) await data.ensure(info, tf, { force: true }).catch(() => {});
+        const res = await loadSeries(info, tf, { basis, ext, after: from - sec, limit: M1_LIMIT }).catch(() => null);
+        const cover = BK.pickCover(res?.bars ?? [], sec, from + 60, upto);
+        if (!cover.length || cover[0].t > from + 60 + Math.max(HOLE, sec)) continue; // 멈춘 곳까지 닿지 않는다
+        const c = BK.coverSteps(snap, cover, sec, perp);
+        steps.push(...c.steps);
+        snap = c.snap;
+        break;
+      }
+    }
+    if (bookOf("live").ses !== s) return;
+    const r = BK.stepsFrom(snap, bars, 60, perp);
+    runLive(s, [...steps, ...r.steps], r.snap ?? snap, now);
+    const L = bookOf("live");
+    if (had && away > 120 && L.ses === s && L.pos) toast(`📡 비운 동안 확인했어요 · ${L.pos.side > 0 ? "롱" : "숏"} 그대로 들고 있어요${L.pend ? " · 대기선도 그대로" : ""}`, 5000);
+  }
+
+  /** 판단할 봉들로 체결 → 새 기준 · 화면 · 저장 */
+  function runLive(s, steps, snap, now) {
+    if (steps.length)
+      inBook("live", () => {
+        for (const b of steps) {
+          if (!pos && !pend) break;
+          judge(b, Math.min(now, b.end));
+        }
+      });
+    if (snap) {
+      if (s.price != null && snap.c !== s.price) s.movedAt = Date.now();
+      s.snap = snap;
+      s.price = snap.c;
+    }
+    s.endT = now;
+    bindLiveCell();
+    if (book === "live") {
+      lines.resumeScale();
+      paint();
+    } else paintTabs();
+    const L = bookOf("live");
+    if ((L.pos || L.pend) && Date.now() - lastFlush > 5000) save(); // 들고 있는 동안은 5초마다 저장 (앱을 꺼도 이어지게)
+  }
+
+  /** 실시간 종목을 보여 주는 칸 (리플레이 중이 아닌, 복기 칸이 아닌 칸. 고른 칸 먼저) → 선·표시를 그 칸에 */
+  function liveCellFor(s) {
+    const ok = (c) => !!c && c.info?.id === s.info.id && !c.replaying && c !== reviewCell;
+    return ok(grid.current) ? grid.current : grid.cells.find(ok) ?? null;
+  }
+  function bindLiveCell(force = false) {
+    const s = bookOf("live").ses;
+    if (!s) return;
+    const c = liveCellFor(s);
+    if (c?.bars?.length && c.decimals != null) s.d = c.decimals; // 소수 자리 (칸이 없을 때·저장용). 봉을 읽는 중이면 옛 종목 값일 수 있어 봉이 있을 때만
+    if (c === s.cell && !force) return;
+    if (s.cell && s.cell !== c && book === "live")
+      try {
+        s.cell.setTradeMarkers([]);
+      } catch {}
+    s.cell = c;
+    if (book === "live") (c ? lines.attach(c) : lines.detach(), paint());
+  }
+  /** 📡 판인데 지금 칸이 다른 종목 → 새로 들어가기·대기선은 그 종목 차트에서 (정리는 어디서든) */
+  function liveElsewhere() {
+    if (!ses?.live || grid.current?.info?.id === ses.info.id) return false;
+    toast(`지금 차트는 ${grid.current?.info?.label ?? "다른 종목"}이에요 · 📡 실시간 판은 ${ses.info.label.replace(/ 24h$/, "")}이라서 그 차트에서 주문해요\n(정리·전부 종료는 여기서도 돼요)`, 5000);
+    return true;
   }
 
   /** 칸의 차트 시리즈가 새로 만들어졌다 (봉·차트 종류 바꿈) → 선을 새 시리즈에 */
@@ -289,6 +583,8 @@ export async function createTrading(root, { cfg, grid, replay, toast, onToggle, 
       reviewCell = null; // 종목·봉을 바꾸면 복기 표시는 지운다 (그 시각의 봉이 없을 수 있다)
       cell.setTradeMarkers([]);
     }
+    // 📡 실시간: 그 칸이 다른 종목으로 바뀌었거나 그 종목이 새로 떴을 수 있다 → 선을 붙일 칸을 다시 고른다
+    if (bookOf("live").ses) bindLiveCell(ses?.live && ses.cell === cell);
     if (ses?.cell !== cell) return;
     cell.setTradeMarkers([]);
     lines.attach(cell);
@@ -399,7 +695,8 @@ export async function createTrading(root, { cfg, grid, replay, toast, onToggle, 
   // ── 매매 ──
   /** 매수·매도: 포지션이 없으면 새로, 같은 방향이면 분할 매수(더 들어가기) */
   function enter(side) {
-    if (!ses) return toast("리플레이나 실시간을 켜야 매매할 수 있어요\n💰 창의 🎲 아무 때나 시작 · 📍 시작점 고르기 · 📡 지금 실시간으로", 5000);
+    if (!ses) return toast(book === "live" ? "📡 실시간을 켜야 매매할 수 있어요\n💰 창의 📡 지금 차트로 시작" : "리플레이를 켜야 매매할 수 있어요\n💰 창의 🎲 아무 때나 시작 · 📍 시작점 고르기 (지금 가격으로는 📡 실시간 탭)", 5000);
+    if (liveElsewhere()) return;
     if (pos && pos.side !== side) return toast(`${pos.side > 0 ? "롱" : "숏"}을 들고 있어요 · 줄이려면 아래 정리 버튼 (X = 전부)`, 4000);
     const price = cur();
     if (price == null) return;
@@ -427,6 +724,7 @@ export async function createTrading(root, { cfg, grid, replay, toast, onToggle, 
 
   function closeNow() {
     if (!pos || !ses) return;
+    if (cur() == null) return toast("아직 가격을 받는 중이에요 · 잠깐 뒤에 다시 눌러 주세요");
     exit(E.marketExit(pos, cur(), R()), "close", ses.endT, ses.endT - 1);
   }
 
@@ -437,6 +735,7 @@ export async function createTrading(root, { cfg, grid, replay, toast, onToggle, 
    */
   function placePending(side) {
     if (!ses) return toast("리플레이나 📡 실시간을 켜야 선을 깔 수 있어요");
+    if (liveElsewhere()) return;
     if (pos && pos.side !== side) return toast(`${pos.side > 0 ? "롱" : "숏"}을 들고 있어서 반대쪽 대기선은 못 깔아요`);
     const c = cur();
     if (c == null) return;
@@ -459,6 +758,7 @@ export async function createTrading(root, { cfg, grid, replay, toast, onToggle, 
    */
   function placePlan(pl) {
     if (!ses) return toast("리플레이나 📡 실시간을 켜야 선을 깔 수 있어요");
+    if (liveElsewhere()) return;
     const side = pl.side > 0 ? 1 : -1;
     if (pos) return toast(`${pos.side > 0 ? "롱" : "숏"}을 들고 있어서 새 신호 주문선은 못 깔아요 · 정리한 뒤에 다시 눌러 주세요`, 4000);
     const c = cur();
@@ -490,20 +790,20 @@ export async function createTrading(root, { cfg, grid, replay, toast, onToggle, 
     const lev = pos ? pos.lev : T.lev;
     const dist = Math.abs(o.price - (pos ? pos.sl : o.sl)) / o.price;
     const { margin } = plannedMargin(lev, dist);
-    if (margin < 1) return toast("대기선에 닿았지만 넣을 돈이 없어서 취소했어요", 4000);
+    if (margin < 1) return say("대기선에 닿았지만 넣을 돈이 없어서 취소했어요", 4000);
     const name = o.type === "limit" ? "지정가" : "돌파";
     if (pos) {
       const q = E.add(pos, { price: f.price, exact: true, maker: f.maker, margin, lev, tick: tick(), r });
       if (!q) return;
       ses.marks.push({ t: b.t, kind: "add", side: pos.side });
-      toast(`${name} 추가 체결 ${px(f.price)} · ${q}주 · 평단 ${px(pos.entry)}`, 3500);
+      say(`${name} 추가 체결 ${px(f.price)} · ${q}주 · 평단 ${px(pos.entry)}`, 3500);
     } else {
       pos = E.open({ side: o.side, price: f.price, exact: true, maker: f.maker, margin, lev, t: b.t, tick: tick(), r, tp: o.tp, sl: o.sl });
       if (!pos) return;
       pos.tpOn = o.tpOn; // 대기선에서 켜 둔 것은 켜진 채로
       pos.slOn = o.slOn;
       ses.marks.push({ t: b.t, kind: "in", side: o.side });
-      toast(`${name} ${o.side > 0 ? "롱" : "숏"} 체결 ${px(f.price)} · ${pos.qty}주`, 3500);
+      say(`${name} ${o.side > 0 ? "롱" : "숏"} 체결 ${px(f.price)} · ${pos.qty}주`, 3500);
     }
   }
 
@@ -513,6 +813,7 @@ export async function createTrading(root, { cfg, grid, replay, toast, onToggle, 
     q = Math.floor(q * 1000) / 1000;
     if (!(q > 0)) return toast("정리할 수량을 넣어 주세요");
     if (q >= pos.qty - 0.0005) return closeNow();
+    if (cur() == null) return toast("아직 가격을 받는 중이에요 · 잠깐 뒤에 다시 눌러 주세요");
     const r = R();
     const price = E.marketExit(pos, cur(), r);
     const net = E.reduce(pos, q, price, "close", r);
@@ -530,22 +831,21 @@ export async function createTrading(root, { cfg, grid, replay, toast, onToggle, 
     acct.cash += tr.last; // 앞서 일부 정리한 몫은 그때 이미 넣었다
     delete tr.last;
     tr.label = ses.info.label;
-    tr.tf = ses.cell.tf;
+    tr.tf = ses.cell?.tf ?? ses.tf;
     tr.d = decimals();
     tr.ses = ses.id; // 일지의 연습 판
     tr.sesLabel = ses.label;
     if (ses.live) tr.live = true;
     tr.at = Date.now();
-    delete acct.livePos;
-    if (pos.memo) tr.memo = pos.memo; // 들고 있는 동안 적은 메모 (왜 들어갔나)
+   if (pos.memo) tr.memo = pos.memo; // 들고 있는 동안 적은 메모 (왜 들어갔나)
     acct.trades.unshift(tr);
     if (acct.trades.length > 3000) acct.trades.length = 3000;
     ses.marks.push({ t: markT, kind: "out", side: pos.side, why });
     pos = null;
     if (pend?.add) pend = null; // 추가 대기선은 포지션과 같이 없어진다
-    memoIn.value = "";
+    if (!bg) memoIn.value = ""; // 메모 칸은 보이는 프로필 것
     save();
-    toast(`${WHY[why]} ${px(price)} · ${usd(tr.net)}${tr.lev > 1.001 && tr.roe != null ? ` (증거금 대비 ${signed(tr.roe, 1)}%)` : ` (${signed(tr.pct, 2)}%)`}`, why === "liq" ? 6000 : 3500);
+    say(`${WHY[why]} ${px(price)} · ${usd(tr.net)}${tr.lev > 1.001 && tr.roe != null ? ` (증거금 대비 ${signed(tr.roe, 1)}%)` : ` (${signed(tr.pct, 2)}%)`}`, why === "liq" ? 6000 : 3500);
     paint();
   }
 
@@ -574,11 +874,29 @@ export async function createTrading(root, { cfg, grid, replay, toast, onToggle, 
     paint();
   }
 
+  // 저장: 300ms 안에 한 번, 파일 하나(trades.json)에 두 프로필을 통째로. 쓸 때 두 프로필의 지금 판(포지션·대기선·멈춘 시각)을
+  // 같이 찍어서 잔고·기록·포지션이 늘 같은 순간의 것이 된다 (앱이 언제 꺼져도 두 번 세거나 빠지지 않게)
   let saveTimer = 0;
+  let lastFlush = 0;
   const save = () => {
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => saveFile(FILE, acct), 300);
+    if (!saveTimer) saveTimer = setTimeout(flush, 300);
   };
+  function flush() {
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+    lastFlush = Date.now();
+    stash();
+    const RB = books.replay;
+    const paused = RB.ses ? inBook("replay", pauseSnap) : RB.paused;
+    saveFile(FILE, BK.writeBooks({ replay: RB.acct, live: books.live.acct, paused, liveSes: liveSnap() }));
+  }
+  /** 저장할 실시간 판 */
+  function liveSnap() {
+    const L = books.live;
+    const s = L.ses;
+    if (!s) return null;
+    return { sym: s.info.id, label: s.info.label, tf: s.tf, d: s.d, id: s.id, sesLabel: s.label, pos: L.pos, pend: L.pend, price: s.price, snap: s.snap, marks: s.marks.slice(-200), at: s.endT };
+  }
 
   // ── 차트 위 선·표시 ──
   function lineList() {
@@ -660,8 +978,12 @@ export async function createTrading(root, { cfg, grid, replay, toast, onToggle, 
   });
   const row = (label, ...v) => h("div.tr-row", h("span.tr-label", label), ...v);
 
+  // 프로필 탭 (0.35.0): 📡 실시간 · ⏪ 리플레이 — 잔고·일지·하던 판이 따로
+  const tabLive = h("button.tr-tab", { onclick: () => showBook("live"), "data-tip-text": "📡 지금 가격으로 연습하는 계좌\n앱을 꺼도, 리플레이를 해도, 다른 차트를 봐도 들고 있는 건 그대로 이어져요" });
+  const tabReplay = h("button.tr-tab", { onclick: () => showBook("replay"), "data-tip-text": "⏪ 과거 차트를 다시 틀어 놓고 연습하는 계좌\n끝내거나 앱을 끄면 판이 그 자리에서 멈춰 저장돼요 (⏯ 이어하기)" });
+  const tabs = h("div.tr-tabs", tabLive, tabReplay);
   const sesText = h("span");
-  const liveStopBtn = h("button.tr-mini", { onclick: () => stopLive(), "data-tip-text": "실시간 모의매매 끝내기\n들고 있는 것은 지금 가격으로 정리돼요" }, "■ 끝내기");
+  const liveStopBtn = h("button.tr-mini", { onclick: () => stopLive(), "data-tip-text": "실시간 모의매매 끝내기\n들고 있는 것은 지금 가격으로 정리되고 대기선은 없어져요" }, "■ 끝내기");
   const sesLine = h("div.tr-ses", sesText, " ", liveStopBtn);
   // 0.31.0: 매매하는 칸(없으면 고른 칸)의 선물 차트에 빈 곳이 남아 있으면 경고만 (주문은 막지 않는다)
   const holeWarn = h("div.tr-hole", { hidden: true });
@@ -670,14 +992,22 @@ export async function createTrading(root, { cfg, grid, replay, toast, onToggle, 
   const covText = h("div.tr-cov");
   const dlProg = h("div.tr-prog");
   const dlBtns = h("div.tr-btns");
+  // ⏸ 멈춘 리플레이 판 (⏯ 이어하기 · ■ 정리)
+  const pausedCard = h("div.tr-card.tr-paused", { hidden: true });
   const startBox = h(
     "div.tr-start",
+    pausedCard,
     h("p.tr-hint", "과거 차트를 다시 틀어 놓고 연습해요. 미래 봉은 가려져 있어요."),
     h("button.primary.tr-go", { onclick: () => replay.startRandom() }, "🎲 아무 때나 시작"),
     h("button.tr-go2", { onclick: () => replay.start() }, "📍 차트에서 시작점 고르기"),
-    h("button.tr-go2", { onclick: () => startLive(), "data-tip-text": "지금 보고 있는 차트의 실시간 가격으로 연습해요 (진짜 주문 없음)\n바이낸스·OKX·하이퍼리퀴드 종목은 24시간, 국내·미국 주식은 장중에만 가격이 움직여요" }, "📡 지금 실시간으로"),
     h("div.tr-data", h("b", "차트 봉 (5분·15분·30분·1시간·4시간)"), chartText, chartBtns, h("b", "과거 1분봉"), covText, dlBtns, dlProg)
   );
+  const liveBox = h(
+    "div.tr-start",
+    h("p.tr-hint", "지금 보고 있는 차트의 실시간 가격으로 연습해요 (진짜 주문 없음). 앱을 꺼도, 리플레이를 해도, 다른 차트를 봐도 들고 있는 것과 대기선은 그대로 이어져요. 다시 켜면 비운 동안의 1분봉으로 익절·손절을 따져요."),
+    h("button.primary.tr-go", { onclick: () => startLive(), "data-tip-text": "바이낸스·OKX·하이퍼리퀴드 종목은 24시간, 국내·미국 주식은 장중에만 가격이 움직여요" }, "📡 지금 차트로 시작")
+  );
+  const acctCap = h("span");
 
   const cashEl = h("span.tr-num");
   const usedEl = h("span.tr-num");
@@ -771,10 +1101,12 @@ export async function createTrading(root, { cfg, grid, replay, toast, onToggle, 
 
   root.replaceChildren(
     h("div.tr-head", h("b.tr-title", "💰 모의매매"), h("span.tr-sub", "가상 돈 · 진짜 주문 없음"), h("div.grow"), h("button.icon", { onclick: () => toggle(false), "data-tip-text": "모의매매 창 닫기" }, "✕")),
+    tabs,
     sesLine,
     holeWarn,
     startBox,
-    h("div.tr-card", h("div.tr-cap", "계좌 ", h("button.tr-mini", { onclick: () => resetAccount(), "data-tip-text": "잔고와 거래 기록을 처음으로" }, "↺ 처음부터")), row("잔고", cashEl), row("묶인 증거금", usedEl), row("평가 손익", upnlEl), row("합계", eqEl)),
+    liveBox,
+    h("div.tr-card", h("div.tr-cap", acctCap, " ", h("button.tr-mini", { onclick: () => resetAccount(), "data-tip-text": "이 계좌(지금 탭)의 잔고와 거래 기록만 처음으로\n다른 탭 계좌는 그대로예요" }, "↺ 처음부터")), row("잔고", cashEl), row("묶인 증거금", usedEl), row("평가 손익", upnlEl), row("합계", eqEl)),
     h("div.tr-lev", h("span.tr-label", "레버리지"), levSeg, h("span.tr-levc", levIn, "배")),
     h("div.tr-lev", h("span.tr-label", "수량 정하기"), modeSeg),
     amtRow,
@@ -826,33 +1158,121 @@ export async function createTrading(root, { cfg, grid, replay, toast, onToggle, 
   }
 
   async function resetAccount() {
-    if (!(await confirmBox("계좌를 처음부터 할까요?", `잔고가 $${num(T.start_cash, 0)}로 돌아가고 거래 기록 ${acct.trades.length}개가 지워져요.`, { ok: "처음부터", danger: true }))) return;
+    const name = book === "live" ? "📡 실시간" : "⏪ 리플레이";
+    const paused = book === "replay" && books.replay.paused;
+    if (!(await confirmBox(`${name} 계좌를 처음부터 할까요?`, `잔고가 $${num(T.start_cash, 0)}로 돌아가고 거래 기록 ${acct.trades.length}개가 지워져요.${paused ? " 멈춘 리플레이 판도 지워져요." : ""} 다른 탭 계좌는 그대로예요.`, { ok: "처음부터", danger: true }))) return;
     pos = null;
     if (ses) ses.marks = [];
+    if (book === "replay") books.replay.paused = null;
     acct = { start: T.start_cash, cash: T.start_cash, trades: [] };
+    listKey = "";
     save();
     paint();
     journal.render();
   }
 
+  /**
+   * 보이는 프로필 바꾸기 (탭). 📡로 가면 돌던 리플레이는 멈춰서 저장된다 (리플레이가 돌면 늘 ⏪가 보인다).
+   * fromReplay = 리플레이가 막 시작돼서 ⏪로 오는 길 (onBegin)
+   */
+  function showBook(name, fromReplay = false) {
+    if (name === book) return paint();
+    if (name === "live" && replay.active) replay.stop(); // → onStop: 판을 멈춰 저장
+    stash();
+    try {
+      ses?.cell?.setTradeMarkers([]);
+    } catch {}
+    lines.detach();
+    loadBook(name);
+    T.profile = name;
+    cfg.save();
+    if (ses?.live) bindLiveCell(true);
+    else if (ses?.cell) lines.attach(ses.cell);
+    listKey = "";
+    if (!fromReplay) paint();
+    paintData();
+  }
+
+  /** 탭 글자: 📡 들고 있으면 ● 방향·평가 손익 · ⏪ 도는 판 ▶ / 멈춘 판에 걸린 것 ⏸ */
+  function paintTabs() {
+    if (bg) return;
+    const L = bookOf("live");
+    const RB = bookOf("replay");
+    tabLive.classList.toggle("on", book === "live");
+    tabReplay.classList.toggle("on", book === "replay");
+    // 이름은 크게, 상태는 그 아래 작게 (창 폭 360px에 한 줄로는 넘친다)
+    let ls = "";
+    if (L.pos) {
+      const u = inBook("live", openNet);
+      ls = `● ${L.pos.side > 0 ? "롱" : "숏"} ${usd(u)}`;
+      tabLive.dataset.pnl = u > 0 ? "up" : u < 0 ? "down" : "";
+    } else {
+      ls = L.ses ? (L.pend ? "● 대기선" : `● ${L.ses.info.label.replace(/ 24h$/, "")}`) : "";
+      tabLive.dataset.pnl = "";
+    }
+    const P = RB.paused;
+    const rs = RB.ses ? "▶ 하는 중" : P && (P.pos || P.pend) ? "⏸ 멈춘 판" : P ? "⏸" : "";
+    const key = `${book}|${ls}|${rs}`;
+    if (tabs.dataset.k === key) return;
+    tabs.dataset.k = key;
+    tabLive.replaceChildren(h("span.tr-tabname", "📡 실시간"), h("small.tr-tabsub", ls));
+    tabReplay.replaceChildren(h("span.tr-tabname", "⏪ 리플레이"), h("small.tr-tabsub", rs));
+  }
+
+  /** ⏸ 멈춘 리플레이 판 카드 (바뀔 때만 다시 만든다) */
+  let pausedKey = "";
+  function paintPaused() {
+    const p = book === "replay" && !ses ? books.replay.paused : null;
+    pausedCard.hidden = !p;
+    const key = p ? `${p.at}|${p.pos?.qty ?? 0}|${!!p.pend}|${T.slip}|${T.fee_taker}` : "";
+    if (key === pausedKey) return;
+    pausedKey = key;
+    if (!p) return pausedCard.replaceChildren();
+    const d = new Date(p.endT * 1000);
+    const p2 = (n) => String(n).padStart(2, "0");
+    const when = isDailyTf(p.tf) ? `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}` : `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+    let held = "들고 있는 것 없음";
+    let heldCls = "";
+    if (p.pos) {
+      const r = R();
+      const u = E.netAt(p.pos, E.marketExit(p.pos, p.price ?? p.pos.entry, r), "close", r);
+      held = `${p.pos.side > 0 ? "롱" : "숏"} ${levText(p.pos.lev)} · ${p.pos.qty}주 · 평가 ${usd(u)}${p.pend ? " · 대기선 있음" : ""}`;
+      heldCls = cls(u);
+    } else if (p.pend) held = `${p.pend.side > 0 ? "롱" : "숏"} 대기선 ${num(p.pend.price, p.d ?? 2)}`;
+    pausedCard.replaceChildren(
+      h("div.tr-cap", "⏸ 멈춘 판"),
+      h("div.tr-row", h("span.tr-label", "판"), h("span.tr-num", p.sesLabel ?? p.label)),
+      h("div.tr-row", h("span.tr-label", "멈춘 시각"), h("span.tr-num", `${when} (${TF_NAME[p.tf] ?? p.tf}봉)`)),
+      h("div.tr-row", h("span.tr-label", "포지션"), h(`span.tr-num${heldCls ? `.${heldCls}` : ""}`, held)),
+      h("div.tr-btns", h("button.primary", { onclick: () => resumePaused(), "data-tip-text": "그 종목·그 봉·그 시각으로 가서 들고 있던 것과 대기선을 그대로 되살려요" }, "⏯ 이어하기"), h("button", { onclick: () => discardPaused(), "data-tip-text": p.pos ? "멈춘 시각 가격으로 정리해서 일지에 남겨요" : "멈춘 판을 지워요" }, p.pos ? "■ 정리" : "지우기")),
+      h("p.tr-hint", "새로 시작(🎲·📍)하면 이 판은 멈춘 시각 가격으로 정리돼요.")
+    );
+  }
+
   function paint() {
+    if (bg) return; // 뒤에서 📡 실시간을 계산하는 중 (보이는 건 다른 프로필)
     if (ses) {
       paintMarkers();
       lines.refresh();
     }
     if (!isOpen) return;
+    paintTabs();
+    paintPaused();
+    acctCap.textContent = book === "live" ? "계좌 · 📡 실시간" : "계좌 · ⏪ 리플레이";
     const c = cur();
     const u = openNet();
     const nh = (ses?.cell ?? grid.current)?.holes ?? 0;
     holeWarn.hidden = !nh;
     holeWarn.textContent = nh ? `⚠ 이 차트에 빈 곳(노란 띠)이 ${nh}군데 있어요 · 이평선·지표가 틀릴 수 있어요 (주문은 그대로 돼요)` : "";
-    startBox.hidden = !!ses;
+    startBox.hidden = book !== "replay" || !!ses;
+    liveBox.hidden = book !== "live" || !!ses;
     sesLine.hidden = !ses;
     liveStopBtn.hidden = !ses?.live;
     if (ses?.live) {
       // 가격이 한참 안 움직이면 알려 준다 (장이 닫혔거나 실시간 시세가 없는 종목)
       const still = Math.round((Date.now() - ses.movedAt) / 1000);
-      sesText.textContent = `📡 ${ses.info.label} 실시간${c != null ? ` · 현재가 ${px(c)}` : ""}${still >= 60 ? ` · ${still >= 120 ? `${Math.floor(still / 60)}분` : `${still}초`}째 가격 그대로 (장이 닫혔거나 실시간 시세가 없어요)` : ""}`;
+      const away = !ses.cell ? ` · 차트에 ${ses.info.label.replace(/ 24h$/, "")}을(를) 띄우면 선이 보여요` : "";
+      sesText.textContent = `📡 ${ses.info.label} 실시간${c != null ? ` · 현재가 ${px(c)}` : " · 가격 기다리는 중"}${still >= 60 ? ` · ${still >= 120 ? `${Math.floor(still / 60)}분` : `${still}초`}째 가격 그대로 (장이 닫혔거나 실시간 시세가 없어요)` : ""}${away}`;
     } else if (ses) sesText.textContent = `▶ ${ses.info.label} · ${TF_NAME[ses.cell.tf]}봉 리플레이 중${ses.m1 ? "" : " (1분봉 없음 → 봉으로 체결)"}${c != null ? ` · 현재가 ${px(c)}` : ""}`;
     cashEl.textContent = `$${num(acct.cash, 2)}`;
     usedEl.textContent = pos ? `$${num(pos.margin, 2)} (주문 가능 $${num(Math.max(0, avail()), 0)})` : "—";
@@ -949,12 +1369,11 @@ export async function createTrading(root, { cfg, grid, replay, toast, onToggle, 
 
   /**
    * 복기: 그 거래의 종목·봉으로 가서 들어간 날짜로 이동하고, 들어간 곳(화살표)·나온 곳(점)을 표시한다.
-   * 리플레이 중이면 끝내고 간다 (들고 있는 포지션이 있으면 먼저 정리해야 한다)
+   * 리플레이 중이면 판을 멈춰 저장하고 간다
    */
   async function review(tr) {
-    if (pos) return toast("들고 있는 포지션을 먼저 정리해 주세요 (X)");
+    // 0.35.0: 리플레이 판은 멈춰서 저장되고(⏯ 이어하기), 📡 실시간 판은 칸과 상관없이 계속 간다 → 들고 있어도 복기할 수 있다
     if (replay.active) replay.stop();
-    stopLive(); // 복기는 옛날 날짜로 가서 실시간 갱신이 멈춘다
     journal.close();
     if (grid.current?.cc.symbol !== tr.sym) grid.setSymbol(tr.sym);
     const c = grid.current;
@@ -1073,7 +1492,8 @@ export async function createTrading(root, { cfg, grid, replay, toast, onToggle, 
 
   if (T.panel) toggle(true);
   else root.hidden = true;
-  if (orphan) settleOrphan(orphan);
+  if (got.migrated) save(); // 옛 파일(한 계좌) → 프로필 두 개로 나눠 저장
+  syncLiveSub(); // 지난번 실시간 판이 있으면 비운 동안을 따진 뒤 이어 간다
 
   /** 차트 봉 2년(더) 받기 (차트를 뒤로 당길 때 뜨는 알림의 버튼) → 💰 창을 열고 진행을 보여 준다 */
   async function downloadChart(info) {
@@ -1102,12 +1522,32 @@ export async function createTrading(root, { cfg, grid, replay, toast, onToggle, 
     startLive,
     stopLive,
     get live() {
-      return !!ses?.live;
+      return !!bookOf("live").ses;
     },
-    /** 지금 판: 매매하는 칸·들고 있는 것·대기선 (main.js guardTrading이 "끝나요" 경고에 쓴다, 0.13.0) */
+    /** 📡 실시간 판 종목 (main.js updateWatch: 칸에 없어도 현재가가 계속 오게) */
+    get liveSymbol() {
+      return bookOf("live").ses?.info.id ?? null;
+    },
+    /** 보이는 프로필의 지금 판: 매매하는 칸·들고 있는 것·대기선 (replay.js ⏩ 다음 신호가 체결을 알아챈다) */
     get stake() {
       if (!ses) return null;
       return { cell: ses.cell, live: !!ses.live, holding: pos ? `${ses.info.label.replace(/ 24h$/, "")} ${pos.side > 0 ? "롱" : "숏"}` : null, pending: !!pend };
+    },
+    /**
+     * 리플레이를 새로 시작하기 전 (🎲·📍, main.js confirmEnd "new"): 도는 판이나 멈춘 판에 포지션·대기선이 있으면 묻는다.
+     * 새로 시작하면 그 판은 그때 가격으로 정리된다 (onBegin). true = 바로 해도 됨, false = 물어봤고 "새로 시작"이면 proceed()
+     */
+    confirmNewReplay(proceed) {
+      const RB = bookOf("replay");
+      const w = RB.ses ? { label: RB.ses.info.label, pos: RB.pos, pend: RB.pend, run: true } : RB.paused ? { label: RB.paused.label, pos: RB.paused.pos, pend: RB.paused.pend, run: false } : null;
+      if (!w || !(w.pos || w.pend)) return true;
+      const text = [`새로 시작하면 ${w.run ? "지금" : "멈춰 둔"} 리플레이 판이 끝나요.`, w.pos ? `들고 있는 ${String(w.label).replace(/ 24h$/, "")} ${w.pos.side > 0 ? "롱" : "숏"}은 그때 가격으로 정리돼서 일지에 남아요.` : "", w.pend ? "깔아 둔 대기선은 없어져요." : "", w.run ? "" : "이어서 하려면 취소하고 💰 ⏪ 리플레이의 ⏯ 이어하기를 누르세요."];
+      confirmBox("⚠ 리플레이 판이 남아 있어요", text.filter(Boolean).join(" "), { ok: "새로 시작", danger: true }).then((ok) => ok && proceed());
+      return false;
+    },
+    showBook,
+    get profile() {
+      return book;
     },
     downloadChart,
     get downloading() {

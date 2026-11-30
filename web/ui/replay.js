@@ -48,10 +48,11 @@ export function createReplay(root, { cfg, grid, gridBox, toast, onChange, onPrep
   const stopBtns = stopKeys.map(([key, label, tip]) =>
     h("button", { onclick: () => ((cfg.chart[key] = !(cfg.chart[key] ?? true)), cfg.save(), paint()), "data-tip-text": tip }, label)
   );
-  // 모의매매로 들고 있거나 대기선을 깔아 둔 채 끝내거나 새로 시작하면 먼저 묻는다 (main.js guardTrading, 0.13.0). true = 바로 해도 됨
-  const mayEnd = (what, proceed) => !confirmEnd || confirmEnd(what, proceed); // 📡 실시간 판도 (리플레이를 시작하면 끝난다)
+  // 모의매매로 들고 있거나 대기선을 깔아 둔 채 새로 시작하면 먼저 묻는다 (main.js confirmEnd, 0.13.0). true = 바로 해도 됨.
+  // kind: "new" = 새로 시작 (지난 판이 정리된다) · "end" = 끝내기 (0.35.0부터 판은 멈춰 저장돼서 묻지 않는다)
+  const mayEnd = (what, proceed, kind) => !confirmEnd || confirmEnd(what, proceed, kind);
   function requestStop() {
-    if (mayEnd("끝내면", () => stop())) stop();
+    if (mayEnd("끝내면", () => stop(), "end")) stop();
   }
   root.replaceChildren(h("span.rp-title", { "data-tip": "replay" }, "▶ 리플레이"), status, playBtn, stepBtn, skipBtn, planBtn, h("span.rp-label", "속도"), speedSeg, h("span.rp-label", "자동 멈춤"), ...stopBtns, h("div.grow"), randomBtn, repick, stopBtn);
 
@@ -104,7 +105,7 @@ export function createReplay(root, { cfg, grid, gridBox, toast, onChange, onPrep
 
   /** 시작: 시점 고르기 */
   function start(force = false) {
-    if (!force && !mayEnd("새로 시작하면", () => start(true))) return;
+    if (!force && !mayEnd("새로 시작하면", () => start(true), "new")) return;
     if (active) stopCells();
     picking = true;
     paint();
@@ -132,7 +133,7 @@ export function createReplay(root, { cfg, grid, gridBox, toast, onChange, onPrep
   /** 🎲 받아 둔 기간 중 아무 시각에서 시작 */
   async function startRandom(cell = grid.current, force = false) {
     if (!cell?.cc.symbol) return toast("먼저 종목을 고르세요");
-    if (!force && !mayEnd("새로 시작하면", () => startRandom(cell, true))) return;
+    if (!force && !mayEnd("새로 시작하면", () => startRandom(cell, true), "new")) return;
     if (active) stopCells();
     picking = false;
     paint();
@@ -342,6 +343,11 @@ export function createReplay(root, { cfg, grid, gridBox, toast, onChange, onPrep
   return {
     start,
     startRandom,
+    /** ⏯ 멈춘 판 이어하기 (0.35.0, 💰 창): 그 칸·그 시각에서 다시 시작. 새로 시작 확인창 없이 (판은 💰 창이 되살린다) → 시작했으면 true */
+    async resumeAt(cell, t) {
+      if (active || picking) stop();
+      return begin(cell, t, true);
+    },
     stop,
     requestStop,
     step,

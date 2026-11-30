@@ -785,6 +785,39 @@ section("모의매매 체결 규칙 (기획서 §6·§12)");
   check("토스 깊이 찾기: 400일 전부터 → 2일 안으로 · 하나도 없음 → null · 10년 다 → beyond", [Math.abs(dp.oldest - (now - 400 * D)) <= 2 * D ? 1 : 0, none.oldest, all.beyond ? 1 : 0, dp.checked.length <= 20 ? 1 : 0], [1, null, 1, 1]);
 }
 
+// ── 💰 프로필 두 개: 📡 실시간 · ⏪ 리플레이 (0.35.0, web/trade/books.js) ──
+section("모의매매 프로필 — 실시간·리플레이 따로 (0.35.0)");
+{
+  const BK = await import("../trade/books.js");
+  const eq = (name, got, want) => {
+    const ok = JSON.stringify(got) === JSON.stringify(want);
+    ok ? pass++ : fail++;
+    out.insertAdjacentHTML("beforeend", `<div class="row ${ok ? "ok" : "bad"}">${name}${ok ? "" : ` <span class="muted">얻음 ${JSON.stringify(got)} · 기대 ${JSON.stringify(want)}</span>`}</div>`);
+  };
+  // 옛 파일: 리플레이 기록 2개(+30, −10) · 실시간 기록 1개(+50) · 📡로 들고 있던 포지션(일부 정리 +5) → 잔고 10,075
+  const old = { start: 10000, cash: 10075, trades: [{ net: 30 }, { net: 50, live: true }, { net: -10 }], livePos: { pos: { side: 1, qty: 1, realized: 5 }, sym: "bn:BTCUSDT", label: "BTCUSDT", tf: "5m", d: 1, ses: 7, sesLabel: "판", price: 100, at: 1000090 } };
+  const m = BK.readBooks(old, 5000);
+  eq("옛 파일 나누기: 리플레이 잔고 10,075 − 55 = 10,020 · 실시간 10,000 + 55 = 10,055 · 기록 2개·1개 (합계는 그대로)", [m.replay.cash, m.live.cash, m.replay.trades.length, m.live.trades.length, m.replay.cash + m.live.cash - m.live.start], [10020, 10055, 2, 1, 10075]);
+  eq("옛 📡 포지션은 정리하지 않고 실시간 판으로 이어 감 · 마지막으로 본 1분봉부터 · 처음 보여 줄 프로필 = 실시간", [m.liveSes.sym, m.liveSes.pos.qty, m.liveSes.snap, m.profile], ["bn:BTCUSDT", 1, { t: 1000080, h: 100, l: 100, c: 100 }, "live"]);
+  const empty = BK.readBooks(null, 5000);
+  eq("파일이 없으면 두 프로필 모두 시작 자금 · 프로필은 설정 그대로", [empty.replay.cash, empty.live.cash, empty.liveSes, empty.profile], [5000, 5000, null, null]);
+  const w = BK.writeBooks({ replay: m.replay, live: m.live, paused: { sym: "QQQ" }, liveSes: m.liveSes });
+  const back = BK.readBooks(JSON.parse(JSON.stringify(w)), 5000);
+  eq("저장 → 다시 읽기: 바깥 잔고·기록 = 리플레이 (옛 버전도 이것만 읽음) · 멈춘 판·실시간 판 그대로", [w.v, w.cash, w.trades.length, back.live.cash, back.paused.sym, back.liveSes.pos.realized, back.profile], [2, 10020, 2, 10055, "QQQ", 5, null]);
+  // 실시간 판단 봉: 지난번 본 봉(t=0, 고 101 저 99 종 100) → 그 봉은 새로 나간 고가만, 그 뒤 봉은 하나씩
+  const snap = { t: 0, h: 101, l: 99, c: 100 };
+  const bars = [{ t: -60, o: 1, h: 1, l: 1, c: 1 }, { t: 0, o: 100, h: 102, l: 99, c: 101 }, { t: 60, o: 101, h: 103, l: 100, c: 102 }, { t: 120 + 3600, o: 104, h: 105, l: 103, c: 104 }];
+  const r = BK.stepsFrom(snap, bars, 60, false);
+  eq("같은 봉은 그때보다 새로 나간 것만 (시 100 고 102 저 100) · 다음 봉 그대로 · 1시간 비면 장 시작 첫 봉(brk) · 앞 봉은 뺌", r.steps.map((b) => [b.t, b.o, b.h, b.l, b.c, b.brk ? 1 : 0, b.end]), [[0, 100, 102, 100, 101, 0, 60], [60, 101, 103, 100, 102, 0, 120], [3720, 104, 105, 103, 104, 1, 3780]]);
+  eq("새 기준 = 마지막 봉 · 움직임이 없으면 판단할 봉 없음 · 기준이 없으면 기준만", [r.snap, BK.stepsFrom(snap, [{ t: 0, o: 100, h: 101, l: 99, c: 100 }], 60, true).steps.length, BK.stepsFrom(null, bars, 60, true).steps.length, BK.stepsFrom(null, bars, 60, true).snap.t], [{ t: 3720, h: 105, l: 103, c: 104 }, 0, 0, 3720]);
+  // 1분봉 빈 곳 → 1시간봉으로: 12:34에 멈춤 → 12:00 봉은 시가 = 그때 가격, 13:00 봉 그대로 → 기준은 13:59
+  const H = 3600;
+  const s2 = { t: 12 * H + 34 * 60, h: 50, l: 50, c: 50 };
+  const cov = BK.pickCover([{ t: 11 * H }, { t: 12 * H }, { t: 13 * H }, { t: 14 * H }].map((b) => ({ ...b, o: 49, h: 52, l: 47, c: 51 })), H, s2.t + 60, 14 * H);
+  const cs = BK.coverSteps(s2, cov, H, true);
+  eq("빈 곳 덮기: 12시·13시 봉 · 첫 봉 시가 = 멈춘 가격 50 · 새 기준 13:59 종가 51", [cov.map((b) => b.t / H), cs.steps.map((b) => b.o), cs.snap], [[12, 13], [50, 49], { t: 14 * H - 60, h: 51, l: 51, c: 51 }]);
+}
+
 section("📋 이미지 복사 — 칸을 한 장으로 (0.18.0)");
 {
   const { composeCells } = await import("../ui/snapshot.js");
@@ -1093,7 +1126,7 @@ section("봉 마감 타이머");
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {
-  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/series", "core/session", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "ui/welcome"];
+  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/series", "core/session", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "ui/welcome"];
   const broken = [];
   for (const m of MODULES) {
     try {

@@ -124,20 +124,9 @@ async function prefetchTfs(cell, t) {
   for (const tf of need) await beforeReplayLoad(info, tf, t).catch(() => {});
 }
 
-/**
- * 모의매매가 끝나 버리는 일을 하기 전에 묻는다 (0.13.0, 사용자: "모르고 해버리면 … 다 깨져요 경고등 넣는 건 어때?").
- * 매매하는 칸(리플레이·📡 실시간)이 cells 안에 있고(null = 칸과 상관없이), 들고 있는 포지션이나 깔아 둔 대기선이 있을 때만 묻는다.
- * 반환 true = 바로 해도 됨, false = 물어봤고 "그래도 할게요"를 누르면 proceed()
- */
-function guardTrading(cells, what, proceed) {
-  const s = trading?.stake;
-  if (!s || !(s.holding || s.pending) || (cells && !cells.includes(s.cell))) return true;
-  const text = [`${what} 지금 ${s.live ? "📡 실시간 모의매매" : "리플레이"}가 끝나요.`];
-  if (s.holding) text.push(`들고 있는 ${s.holding}은 지금 가격으로 정리돼서 일지에 남아요.`);
-  if (s.pending) text.push("깔아 둔 대기선은 없어져요.");
-  confirmBox("⚠ 모의매매 중이에요", text.join(" "), { ok: "그래도 할게요", danger: true }).then((ok) => ok && proceed());
-  return false;
-}
+// 모의매매가 끝나 버리는 일을 하기 전에 묻던 경고 (0.13.0 guardTrading)는 0.35.0부터 리플레이를 새로 시작할 때만 남았다
+// (trading.confirmNewReplay). 칸 비우기·종목 바꾸기·화면 바꾸기·✕ 끝내기는 이제 잃는 게 없다:
+// 리플레이 판은 그 자리에서 멈춰 저장되고(⏯ 이어하기), 📡 실시간 판은 칸과 상관없이 계속 간다
 
 /**
  * 5분·15분봉을 뒤로 당겨 더 받으면 (한 번에 4,500봉 = 5분봉 약 15일) 2년치를 한 번에 받는 버튼을 한 번 알린다
@@ -189,7 +178,6 @@ const grid = createGrid($("#grid"), {
   beforeReplayLoad,
   followReplay: (cell) => !!replay?.follows(cell),
   joinReplay: (cell) => !!replay?.join(cell), // 칸을 늘리면 새 칸도 같은 리플레이 시각으로 (0.13.0)
-  guard: (cells, what, proceed) => guardTrading(cells, what, proceed),
   // 리플레이가 저장된 1분봉의 빈 곳에 닿았다 → Binance에서 그 사이 1분봉을 받는다 (0.11.1, 옛날 구간은 시작 앞뒤만 받아 둠)
   fillMinutes: async (info, from, to) => {
     if (!canBackfill(info)) return 0;
@@ -434,7 +422,8 @@ const replay = createReplay($("#replaybar"), {
   onBegin: (cell, t) => (trading?.onBegin(cell, t), prefetchTfs(cell, t)),
   onStep: (cell, t, prev) => trading?.onStep(cell, t, prev),
   onStop: (cell, t) => trading?.onStop(cell, t),
-  confirmEnd: (what, proceed) => guardTrading(null, what, proceed), // 🎲·📍 새로 시작, ✕ 끝내기·Esc (0.13.0)
+  // 🎲·📍 새로 시작할 때만: 지난 리플레이 판에 포지션·대기선이 있으면 묻는다 (✕ 끝내기·Esc는 판이 멈춰 저장돼서 안 묻는다, 0.35.0)
+  confirmEnd: (what, proceed, kind) => (kind === "new" && trading ? trading.confirmNewReplay(proceed) : true),
   // 자동 멈춤 (0.23.0): 이번에 끝난 봉에 매매 방식 지표의 롱·숏 후보 신호 · 이 종목에 켜 둔 알림 조건이 있으면 그 이유 글자
   checkStop: (cell, prev, t) => {
     const ks = cell?.replayClosedBars?.(prev, t) ?? [];
@@ -467,7 +456,7 @@ const replay = createReplay($("#replaybar"), {
   },
 });
 
-trading = await createTrading($("#trade"), { cfg, grid, replay, toast, journalRoot: $("#journal"), onToggle: (on) => toolbar.tradeBtn.classList.toggle("on", on) });
+trading = await createTrading($("#trade"), { cfg, grid, replay, data, toast, journalRoot: $("#journal"), onToggle: (on) => toolbar.tradeBtn.classList.toggle("on", on), onLiveSym: () => updateWatch() });
 
 const alertPanel = createAlertPanel($("#alerts"), {
   cfg,
@@ -571,7 +560,9 @@ async function copyImage(cell) {
 
 /** 현재가를 받을 종목 = 관심종목 + 화면에 보이는 칸 */
 function updateWatch() {
-  data.setWatch([...new Set([...cfg.watchlist, ...grid.symbols(), ...(cfg.alerts ?? []).filter((a) => a.on).map((a) => a.sym)])]);
+  // 📡 실시간 모의매매 종목도 (0.35.0): 칸에 없어도 현재가가 계속 와야 그 판을 지켜본다
+  const liveSym = trading?.liveSymbol;
+  data.setWatch([...new Set([...cfg.watchlist, ...grid.symbols(), ...(cfg.alerts ?? []).filter((a) => a.on).map((a) => a.sym), ...(liveSym ? [liveSym] : [])])]);
   estimator.setTargets([...new Set([...cfg.watchlist, ...grid.symbols()])]);
 }
 

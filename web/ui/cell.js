@@ -2138,6 +2138,8 @@ export function createCell(env, cc) {
       env.onChange?.();
       load("fresh", { keepReplay: true }); // 리플레이 중이면 같은 시각부터 새 봉으로 이어서
     },
+    /** FAKE TRADING 0.35.0: 종목·봉을 바꾼 뒤 저장소 봉이 처음 그려질 때까지 기다리기 (💰 ⏯ 멈춘 리플레이 판 이어하기) */
+    whenReady: () => ready,
     setIndicators(list) {
       insts = normalizeInds(list);
       cc.indicators = insts.map(({ uid, ...x }) => x);

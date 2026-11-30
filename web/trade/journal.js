@@ -130,13 +130,19 @@ export function tradeRow(tr, { onclick } = {}) {
 }
 
 /** 큰 일지 창 (차트 위). onReview(tr) = 그 시점으로 가서 다시 보기, onChange() = 메모를 고쳤다 (저장) */
-export function createJournal(root, { getTrades, onReview, onChange, toast }) {
+export function createJournal(root, { getTrades, getTitle = () => "", onReview, onChange, toast }) {
   let f = { sym: "", side: 0, ses: "" };
+  let shownTitle = null; // 프로필(📡 실시간 · ⏪ 리플레이, 0.35.0)이 바뀌면 거르기를 처음으로
   root.addEventListener("pointerdown", (e) => e.target === root && close());
   const body = h("div.jr-body");
   root.replaceChildren(body);
 
   function render() {
+    const title = getTitle();
+    if (title !== shownTitle) {
+      shownTitle = title;
+      f = { sym: "", side: 0, ses: "" };
+    }
     const all = getTrades();
     const list = filterTrades(all, f);
     const st = E.stats(list);
@@ -153,7 +159,7 @@ export function createJournal(root, { getTrades, onReview, onChange, toast }) {
         "div.panel.jr-panel",
         h(
           "div.pick-head",
-          h("h2", "📒 매매 일지"),
+          h("h2", title ? `📒 매매 일지 · ${title}` : "📒 매매 일지"),
           h(
             "div.row",
             { style: "margin:0" },
