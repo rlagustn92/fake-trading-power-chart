@@ -2,7 +2,7 @@
 // make(ctx, inst) → { render(bars, from), legend(i), series:[], prims:[] }
 //   render(bars, from): from=0이면 전체 다시, 아니면 from번째 봉부터만 고침(실시간)
 import * as C from "./calc.js";
-import { BandFill, Levels, VolumeProfile, AutoTriangle, Segments } from "../ui/primitives.js";
+import { BandFill, Levels, VolumeProfile, AutoTriangle, Segments, AxisTag } from "../ui/primitives.js";
 import { TF_SEC, isDailyTf, isLongTf, periodOf, periodEnd } from "../core/bars.js";
 import { findTriangle } from "./triangle.js";
 import { upColor, downColor, rgba } from "../core/colors.js";
@@ -703,24 +703,102 @@ export const INDICATORS = {
       };
     },
   },
+  // 매물대 (0.36.0 다시 짬): 겹친 비율로 나눠 담기 · 매수·매도 색 · 1·2·3등 덩어리 + 지지·저항 · 빈 구간 · 기간 고정(최근 N일 · 앵커)
   vpvr: {
     short: "VPVR",
     pane: "price",
-    params: [{ key: "rows", label: "칸 수", def: 24, min: 6, max: 120 }],
+    params: [
+      { key: "range", label: "기간", type: "select", def: "visible", options: [["visible", "보이는 범위"], ["days", "최근 N일 고정"], ["anchor", "📍 앵커 (시작봉부터 지금까지)"]], tip: "보이는 범위 = 화면에 보이는 봉만 (확대·축소하면 바뀜)\n최근 N일 고정 = 화면을 움직여도 그대로\n앵커 = 차트에서 찍은 봉부터 지금까지 (범례의 📍 버튼)" },
+      { key: "days", label: "N일", def: 10, min: 1, max: 365, tip: "기간이 '최근 N일 고정'일 때 며칠 (달력 기준)" },
+      { key: "rows", label: "칸 수", def: 24, min: 6, max: 120 },
+      { key: "split", label: "매수·매도 색", type: "bool", def: true, tip: "종가 ≥ 시가 봉의 거래량 = 매수(양봉 색), 종가 < 시가 = 매도(음봉 색)\n봉 색으로 나눈 짐작이에요 (진짜 체결 방향이 아니라)" },
+      { key: "nodes", label: "1·2·3등 매물대", type: "bool", def: true, tip: "거래량이 볼록 튀어나온 덩어리 중 큰 것 3개\n1등(POC) = 주황 굵은 선 · 2·3등 = 점선\n오른쪽 눈금에 가격" },
+      { key: "sr", label: "지지·저항 글자", type: "bool", def: true, tip: "지금 가격보다 아래 ①②③ 선 = 지지, 위 = 저항, 가격이 그 선 높이(한 칸 안)면 '지금 여기'" },
+      { key: "lvn", label: "빈 구간", type: "select", def: "off", options: [["off", "끄기"], ["dim", "연하게"], ["hatch", "연하게 + 빗금"]], tip: "거래량이 칸 평균의 30%가 안 되는 칸 (두 매물대 사이만)\n가격이 빨리 지나가기 쉬운 구간이에요" },
+      { key: "dip", label: "덩어리 나누기 %", def: 70, min: 30, max: 95, step: 5, tip: "두 봉우리 사이가 작은 쪽 높이의 이 % 아래로 꺼져야 다른 덩어리로 세요\n낮추면 덩어리가 적어지고, 높이면 많아져요 (70 = 제가 정한 값)" },
+      { key: "anchor", type: "hidden", def: null }, // {종목 id: {t} 또는 {d}} — 범례 📍 버튼으로 찍는다
+    ],
     color: "#ffb020",
     needsVolume: true,
     make(ctx, inst) {
+      const P = inst.params;
+      const mode = P.range ?? "visible";
       let bars = [];
-      const vp = new VolumeProfile((from, to) => C.volumeProfile(bars.slice(from, to + 1), inst.params.rows));
+      let last = null; // 지금 가격 (리플레이면 그 시각 봉의 종가)
+      let nodes = [];
+      let note = "";
+      let count = 0;
+      const tags = [0, 1, 2].map(() => new AxisTag(0.5));
+      const SIDE = { support: "지지", resist: "저항", inside: "지금 여기" };
+      // 계산이 바뀔 때마다: 1·2·3등, 지지·저항, 빈 구간, 눈금 딱지
+      const onProfile = (pr) => {
+        nodes = [];
+        if (pr && P.nodes) {
+          nodes = C.profileNodes(pr.vol, (P.dip ?? 70) / 100, 3).map((n, k) => {
+            const side = last == null ? "inside" : C.nodeSide(pr, n, last);
+            return { ...n, rank: k + 1, side, price: pr.lo + (n.peak + 0.5) * pr.step, text: `${"①②③"[k]}${P.sr ? ` ${SIDE[side]}` : ""}` };
+          });
+        }
+        vp.look = { split: P.split !== false, color: inst.color, nodes, lvn: P.lvn ?? "off", zones: pr && P.lvn && P.lvn !== "off" ? C.lowVolumeZones(pr.vol, 0.3) : [] };
+        tags.forEach((t, k) => {
+          const n = nodes[k];
+          if (n) t.set(n.price, ctx.fmt(n.price), { back: n.rank === 1 ? inst.color : "#d5d9de", fore: "#0b0d10" });
+          else t.set(null, "");
+        });
+      };
+      const vp = new VolumeProfile((from, to) => C.volumeProfile(bars.slice(from, to + 1), P.rows), onProfile);
       ctx.attach(vp);
+      tags.forEach((t) => ctx.attach(t));
+      const anchorPt = () => P.anchor?.[ctx.info.id] ?? null;
+      const pick = () =>
+        ctx.pickBar((pt) => ctx.setParam(inst, "anchor", { ...(P.anchor ?? {}), [ctx.info.id]: pt }), "📍 매물대를 시작할 봉을 누르세요 · 근처 고점·저점에 붙어요 (Shift = 안 붙음) · Esc = 취소");
       return {
         series: [],
-        prims: [vp],
+        prims: [vp, ...tags],
         render(b) {
           bars = b;
-          vp.refresh();
+          last = b.length ? b[b.length - 1].c : null;
+          note = "";
+          if (mode === "visible") return vp.showVisible();
+          let i0 = 0;
+          let text = "";
+          if (mode === "days") {
+            i0 = C.recentStart(b, (P.days ?? 10) * 86400);
+            text = `최근 ${P.days ?? 10}일`;
+          } else {
+            const L = ctx.barOf(anchorPt());
+            if (L == null) note = anchorPt() ? "" : "pick";
+            else if (L > b.length - 1 + 1e-6) note = "after"; // 리플레이가 시작봉보다 앞
+            if (L == null || note) {
+              count = 0;
+              return vp.setFixed(null, null);
+            }
+            if (L < 0) note = "cut"; // 받아 둔 봉이 시작봉보다 뒤에서 시작
+            i0 = L < 0 ? 0 : Math.floor(L + 1e-6);
+            text = "📍 시작";
+          }
+          count = b.length - i0;
+          vp.setFixed(C.volumeProfile(b.slice(i0), P.rows), { L: i0, text });
         },
-        legend: () => [{ label: `VPVR ${inst.params.rows}`, value: "", color: inst.color }],
+        legend: () => {
+          const head = mode === "days" ? `최근 ${P.days ?? 10}일` : mode === "anchor" ? "📍 앵커" : "보이는 범위";
+          const out = [{ label: `VPVR ${head}`, value: mode === "anchor" && count ? `시작봉부터 ${count.toLocaleString()}봉` : "", color: inst.color }];
+          if (mode === "anchor") {
+            if (note === "pick") out.push({ label: "", value: "차트에서 시작봉을 찍어 주세요 →" });
+            if (note === "after") out.push({ label: "", value: "시작봉이 지금 시각보다 뒤예요" });
+            if (note === "cut") out.push({ label: "", value: "그 앞 봉이 없어서 첫 봉부터" });
+            out.push({ action: { text: anchorPt() ? "📍 다시 찍기" : "📍 시작봉 찍기", tip: "누른 다음 차트에서 봉 하나를 누르면 그 봉부터 지금까지로 매물대를 계산해요\n종목마다 따로 기억해요", onclick: pick } });
+          }
+          if (P.sr && nodes.length && last != null) {
+            const inside = nodes.find((n) => n.side === "inside");
+            const below = nodes.filter((n) => n.side === "support").sort((x, y) => y.price - x.price)[0];
+            const above = nodes.filter((n) => n.side === "resist").sort((x, y) => x.price - y.price)[0];
+            if (inside) out.push({ label: `지금 ${"①②③"[inside.rank - 1]} 자리`, value: ctx.fmt(inside.price), color: "#a0a6ae" });
+            out.push({ label: "아래 지지", value: below ? ctx.fmt(below.price) : "없음", color: "#a0a6ae" });
+            out.push({ label: "위 저항", value: above ? ctx.fmt(above.price) : "없음", color: "#a0a6ae" });
+          }
+          return out;
+        },
       };
     },
   },

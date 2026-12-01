@@ -1,6 +1,6 @@
 // lightweight-charts에 직접 그리는 것들 (series primitive): 밴드 채우기, 가로 구간선, 매물대.
 // 라이브러리에는 이런 그림이 없어서 attachPrimitive로 캔버스에 그린다.
-import { upColor, rgba } from "../core/colors.js";
+import { upColor, downColor, rgba } from "../core/colors.js";
 
 function viewOf(draw, zOrder = "bottom") {
   return { zOrder: () => zOrder, renderer: () => ({ draw }) };
@@ -173,57 +173,223 @@ export class Levels extends Base {
   }
 }
 
-/** 매물대 (Volume Profile Visible Range): 오른쪽에 가로 막대. calc(from, to) → volumeProfile 결과 */
+/**
+ * 매물대 (Volume Profile): 오른쪽에 가로 막대 (0.36.0에서 다시 짬).
+ * - 보이는 범위: 화면 봉 범위가 바뀔 때마다 calc(from, to)로 다시 계산 (그리는 중이 아니라 범위가 바뀐 때 → 눈금 딱지도 같이 바꿀 수 있다)
+ * - 기간 고정 (최근 N일 · 앵커): setFixed(prof, 시작 봉 번호, 글자) → 화면을 움직여도 그대로, 시작 봉에 세로 점선
+ * 계산이 바뀔 때마다 onProfile(prof)를 불러서 지표가 look(1·2·3등·빈 구간)과 눈금 딱지를 정한다.
+ * look: {split, color, nodes:[{peak, a, z, rank, text}], lvn: "off"|"dim"|"hatch", zones:[{a, z}]}
+ * 오름·내림 색은 그릴 때마다 읽는다 (한국식·미국식 설정)
+ */
 export class VolumeProfile extends Base {
-  constructor(calc, { up = rgba(upColor(), 0.28), va = "rgba(160,166,174,0.30)", other = "rgba(160,166,174,0.14)", poc = "#ffb020" } = {}) {
+  constructor(calc, onProfile) {
     super();
     this.calc = calc;
-    this.colors = { up, va, other, poc };
+    this.onProfile = onProfile;
+    this.fixed = false;
     this.prof = null;
     this.key = "";
-    this._views = [viewOf((t) => this.draw(t), "bottom")];
+    this.start = null; // {L, text}
+    this.look = { split: true, color: "#ffb020", nodes: [], lvn: "off", zones: [] };
+    this.onRange = () => this.recalc(false);
+    this._views = [viewOf((t) => this.draw(t), "bottom"), viewOf((t) => this.drawText(t), "top")];
+  }
+  attached(p) {
+    super.attached(p);
+    p.chart.timeScale().subscribeVisibleLogicalRangeChange(this.onRange);
+  }
+  detached() {
+    this.chart?.timeScale().unsubscribeVisibleLogicalRangeChange(this.onRange);
+    super.detached();
   }
   paneViews() {
     return this._views;
   }
-  refresh() {
-    this.key = "";
+  /** 보이는 범위로 (다시) 계산 */
+  showVisible() {
+    this.fixed = false;
+    this.start = null;
+    this.recalc(true);
+  }
+  /** 기간 고정: 이미 계산한 prof와 시작 봉 */
+  setFixed(prof, start) {
+    this.fixed = true;
+    this.prof = prof;
+    this.start = start;
+    this.onProfile?.(prof);
     this.update();
   }
-  draw(target) {
-    if (!this.chart) return;
-    const ts = this.chart.timeScale();
-    const r = ts.getVisibleLogicalRange();
+  recalc(force) {
+    if (this.fixed || !this.chart) return;
+    const r = this.chart.timeScale().getVisibleLogicalRange();
     if (!r) return;
     const key = `${Math.floor(r.from)}|${Math.ceil(r.to)}`;
-    if (key !== this.key) {
-      this.key = key;
-      this.prof = this.calc(Math.max(0, Math.floor(r.from)), Math.ceil(r.to));
-    }
+    if (!force && key === this.key) return;
+    this.key = key;
+    this.prof = this.calc(Math.max(0, Math.floor(r.from)), Math.ceil(r.to));
+    this.onProfile?.(this.prof);
+    this.update();
+  }
+  /** 칸 k의 화면 세로 위치 {top, h, mid} (안 보이면 null) */
+  rowBox(k) {
     const p = this.prof;
-    if (!p) return;
+    const y1 = this.series.priceToCoordinate(p.lo + k * p.step);
+    const y2 = this.series.priceToCoordinate(p.lo + (k + 1) * p.step);
+    if (y1 == null || y2 == null) return null;
+    return { top: Math.min(y1, y2), h: Math.abs(y2 - y1) };
+  }
+  widths() {
+    const p = this.prof;
     const max = Math.max(...p.vol);
-    if (!max) return;
+    const maxW = this.chart.timeScale().width() * 0.28;
+    return p.vol.map((v) => (max > 0 ? (v / max) * maxW : 0));
+  }
+  draw(target) {
+    const p = this.prof;
+    if (!this.chart || !p || !(Math.max(...p.vol) > 0)) return;
+    const ts = this.chart.timeScale();
     const W = ts.width();
-    const maxW = W * 0.28;
-    target.useBitmapCoordinateSpace(({ context: ctx, horizontalPixelRatio: hr, verticalPixelRatio: vr }) => {
-      for (let k = 0; k < p.vol.length; k++) {
-        const y1 = this.series.priceToCoordinate(p.lo + k * p.step);
-        const y2 = this.series.priceToCoordinate(p.lo + (k + 1) * p.step);
-        if (y1 == null || y2 == null) continue;
-        const w = (p.vol[k] / max) * maxW;
-        const top = Math.min(y1, y2) + 1;
-        const hgt = Math.max(1, Math.abs(y2 - y1) - 2);
-        ctx.fillStyle = k >= p.vaLo && k <= p.vaHi ? this.colors.va : this.colors.other;
-        ctx.fillRect((W - w) * hr, top * vr, w * hr, hgt * vr);
+    const L = this.look;
+    const w = this.widths();
+    const faint = new Set();
+    if (L.lvn !== "off") for (const z of L.zones) for (let k = z.a; k <= z.z; k++) faint.add(k);
+    const up = upColor();
+    const dn = downColor();
+    target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
+      // 빈 구간 빗금: 차트 가로 전체에 아주 연하게 (가격이 빨리 지나가기 쉬운 곳)
+      if (L.lvn === "hatch") {
+        for (const z of L.zones) {
+          const a = this.rowBox(z.a);
+          const b = this.rowBox(z.z);
+          if (!a || !b) continue;
+          const top = Math.min(a.top, b.top);
+          hatch(ctx, 0, top, W, Math.max(a.top + a.h, b.top + b.h) - top, "rgba(160,166,174,0.22)");
+        }
       }
-      const yp = this.series.priceToCoordinate(p.lo + (p.poc + 0.5) * p.step);
-      if (yp != null) {
-        ctx.fillStyle = this.colors.poc;
-        ctx.fillRect(0, Math.round(yp * vr) - Math.round(vr), W * hr, Math.max(2, Math.round(2 * vr)));
+      // 막대: 오른쪽 끝부터 매수(양봉 색) → 매도(음봉 색). 가치 영역(거래량 70%)은 진하게, 밖은 연하게, 빈 구간은 더 연하게
+      for (let k = 0; k < p.vol.length; k++) {
+        const r = this.rowBox(k);
+        if (!r || !(w[k] > 0)) continue;
+        const top = r.top + 1;
+        const hgt = Math.max(1, r.h - 2);
+        const inVa = k >= p.vaLo && k <= p.vaHi;
+        if (L.split) {
+          const a = faint.has(k) ? 0.12 : inVa ? 0.5 : 0.24;
+          const wb = p.vol[k] > 0 ? w[k] * (p.buy[k] / p.vol[k]) : 0;
+          ctx.fillStyle = rgba(up, a);
+          ctx.fillRect(W - wb, top, wb, hgt);
+          ctx.fillStyle = rgba(dn, a);
+          ctx.fillRect(W - w[k], top, w[k] - wb, hgt);
+        } else {
+          ctx.fillStyle = `rgba(160,166,174,${faint.has(k) ? 0.07 : inVa ? 0.3 : 0.14})`;
+          ctx.fillRect(W - w[k], top, w[k], hgt);
+        }
+      }
+      const yOf = (k) => this.series.priceToCoordinate(p.lo + (k + 0.5) * p.step);
+      // 1·2·3등 덩어리: 테두리 + 봉우리 선 (1등 = 차트 끝까지 굵게, 2·3등 = 막대 근처 점선). 끄면 예전처럼 POC 선만
+      if (!L.nodes.length) {
+        const y = yOf(p.poc);
+        if (y != null) {
+          ctx.fillStyle = L.color;
+          ctx.fillRect(0, Math.round(y) - 1, W, 2);
+        }
+      }
+      for (const n of L.nodes) {
+        const col = n.rank === 1 ? L.color : NODE_GRAY;
+        const a = this.rowBox(n.a);
+        const b = this.rowBox(n.z);
+        const y = yOf(n.peak);
+        if (!a || !b || y == null) continue;
+        const nodeW = Math.max(...w.slice(n.a, n.z + 1));
+        const top = Math.min(a.top, b.top);
+        const bot = Math.max(a.top + a.h, b.top + b.h);
+        ctx.strokeStyle = rgba(col, 0.9);
+        ctx.lineWidth = 1;
+        ctx.setLineDash([]);
+        ctx.strokeRect(Math.round(W - nodeW - 3) + 0.5, Math.round(top) + 0.5, Math.round(nodeW + 2), Math.max(1, Math.round(bot - top)));
+        ctx.fillStyle = col;
+        if (n.rank === 1) ctx.fillRect(0, Math.round(y) - 1, W, 2);
+        else {
+          ctx.strokeStyle = col;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.moveTo(W - W * 0.28 - 24, Math.round(y) + 0.5);
+          ctx.lineTo(W, Math.round(y) + 0.5);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+      // 기간 고정: 시작 봉 세로 점선
+      if (this.start) {
+        const x0 = ts.logicalToCoordinate(Math.floor(this.start.L));
+        const half = Math.max(1, (ts.options().barSpacing ?? 6) / 2);
+        if (x0 != null && x0 >= 0 && x0 <= W) {
+          ctx.strokeStyle = rgba(L.color, 0.75);
+          ctx.lineWidth = 1;
+          ctx.setLineDash([5, 4]);
+          ctx.beginPath();
+          ctx.moveTo(Math.round(x0 - half) + 0.5, 0);
+          ctx.lineTo(Math.round(x0 - half) + 0.5, mediaSize.height);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
       }
     });
   }
+  /** 글자 (캔들 위에 보이게 맨 위): 덩어리 이름 "① 지지"는 막대 왼쪽에, 시작 봉 이름은 점선 아래쪽에 (위쪽은 범례 자리) */
+  drawText(target) {
+    const p = this.prof;
+    if (!this.chart || !p || !(Math.max(...p.vol) > 0)) return;
+    const ts = this.chart.timeScale();
+    const W = ts.width();
+    const L = this.look;
+    const w = this.widths();
+    target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
+      ctx.font = 'bold 12px "Segoe UI", "Malgun Gothic", sans-serif';
+      ctx.textBaseline = "bottom";
+      ctx.textAlign = "right";
+      for (const n of L.nodes) {
+        const y = this.series.priceToCoordinate(p.lo + (n.peak + 0.5) * p.step);
+        if (y == null || !n.text) continue;
+        const nodeW = Math.max(...w.slice(n.a, n.z + 1));
+        const x = W - nodeW - 8;
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "rgba(11,13,16,0.85)";
+        ctx.strokeText(n.text, x, y - 3);
+        ctx.fillStyle = n.rank === 1 ? L.color : NODE_GRAY;
+        ctx.fillText(n.text, x, y - 3);
+      }
+      if (this.start?.text) {
+        const x0 = ts.logicalToCoordinate(Math.floor(this.start.L));
+        const half = Math.max(1, (ts.options().barSpacing ?? 6) / 2);
+        if (x0 != null && x0 >= 0 && x0 <= W) {
+          ctx.textAlign = "left";
+          ctx.textBaseline = "bottom";
+          ctx.fillStyle = L.color;
+          ctx.fillText(this.start.text, x0 - half + 4, mediaSize.height - 4);
+        }
+      }
+    });
+  }
+}
+const NODE_GRAY = "#d5d9de";
+
+/** 사각형 안에 빗금 (오른쪽 위로 기운 선, 8px 간격) */
+function hatch(ctx, x, y, w, h, color) {
+  if (!(w > 0 && h > 0)) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let s = x - h; s < x + w; s += 8) {
+    ctx.moveTo(s, y + h);
+    ctx.lineTo(s + h, y);
+  }
+  ctx.stroke();
+  ctx.restore();
 }
 
 /** 자동 삼각수렴 (점선 삼각형 + 꼭짓점 + "자동 · 참고용"). tri = findTriangle 결과 */

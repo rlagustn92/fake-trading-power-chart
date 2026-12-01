@@ -447,6 +447,7 @@ table.keys td { padding: 6px 12px 6px 0; font-size: 16px; }
 .dw-w.on .dw-w-num { color: #0b0d10; }
 .dw-hint { font-size: 16px; color: #ffb020; font-weight: 700; padding: 0 10px; white-space: nowrap; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cell-body.drawing canvas { cursor: crosshair !important; }
+.cell-body.picking canvas { cursor: crosshair !important; } /* 0.36.0 매물대 시작봉 찍기 */
 .cell-body.dw-hover canvas { cursor: pointer !important; }
 /* 선택한 그림의 막대: 색·두께·연장·잠금·알림·삭제 */
 .dw-bar { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 100%; z-index: 6; display: flex; align-items: center; gap: 4px; padding: 4px 6px; background: rgba(20, 24, 30, 0.96); border: 1px solid #3a414b; border-radius: 10px; font-size: 14px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5); }

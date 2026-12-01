@@ -438,8 +438,11 @@ export function pivotLevels(h, l, c) {
 }
 
 /**
- * 거래량 프로파일: 봉 하나의 거래량을 저가~고가에 고르게 나눠 rows칸에 쌓는다.
- * @returns {{lo, hi, step, vol:number[], poc:number, vaLo:number, vaHi:number}} 가치 영역 = 거래량 70%
+ * 거래량 프로파일 (매물대): 보는 봉들의 저가~고가를 rows칸으로 똑같이 나누고 봉마다 거래량을 쌓는다.
+ * 0.36.0: 봉 거래량은 그 봉의 저가~고가가 각 칸에 걸친 가격 길이 비율만큼 나눠 담는다 (전에는 걸친 칸에 똑같이).
+ *   예) 저가 103.5 · 고가 106.2 · 거래량 900, 한 칸 1 → 103칸 0.5/2.7, 104·105칸 1/2.7, 106칸 0.2/2.7.
+ *   고가 = 저가인 봉은 그 칸에 전부. 종가 ≥ 시가 봉의 거래량은 buy(매수)에도 쌓는다 (매도 = vol − buy).
+ * @returns {{lo, hi, step, vol:number[], buy:number[], poc:number, vaLo:number, vaHi:number}} 가치 영역 = 거래량 70%
  */
 export function volumeProfile(bars, rows = 24, valueArea = 0.7) {
   if (!bars.length) return null;
@@ -452,12 +455,20 @@ export function volumeProfile(bars, rows = 24, valueArea = 0.7) {
   if (!(hi > lo)) return null;
   const step = (hi - lo) / rows;
   const vol = new Array(rows).fill(0);
+  const buy = new Array(rows).fill(0);
+  const cellOf = (p) => Math.max(0, Math.min(rows - 1, Math.floor((p - lo) / step)));
   for (const b of bars) {
     if (!b.v) continue;
-    const a = Math.min(rows - 1, Math.floor((b.l - lo) / step));
-    const z = Math.min(rows - 1, Math.floor((b.h - lo) / step));
-    const share = b.v / (z - a + 1);
-    for (let k = a; k <= z; k++) vol[k] += share;
+    const up = b.c >= b.o;
+    const a = cellOf(b.l);
+    const z = cellOf(b.h);
+    const span = b.h - b.l;
+    for (let k = a; k <= z; k++) {
+      // 걸친 길이 / 봉 길이 (한 칸 안에 다 들어가거나 고가 = 저가면 전부)
+      const part = a === z || !(span > 0) ? 1 : Math.max(0, Math.min(b.h, lo + (k + 1) * step) - Math.max(b.l, lo + k * step)) / span;
+      vol[k] += b.v * part;
+      if (up) buy[k] += b.v * part;
+    }
   }
   let poc = 0;
   for (let k = 1; k < rows; k++) if (vol[k] > vol[poc]) poc = k;
@@ -471,5 +482,104 @@ export function volumeProfile(bars, rows = 24, valueArea = 0.7) {
     if (above >= below) acc += vol[++z];
     else acc += vol[--a];
   }
-  return { lo, hi, step, vol, poc, vaLo: a, vaHi: z };
+  return { lo, hi, step, vol, buy, poc, vaLo: a, vaHi: z };
+}
+
+/**
+ * 매물대 덩어리 1·2·3등 (0.36.0). 볼록 튀어나온 봉우리 단위로 묶는다 — 칸은 보통 모두 거래량이 있어서 "붙은 칸"으로 묶으면 전체가 한 덩어리가 된다.
+ * - 봉우리 = 양옆 칸보다 큰 칸. 높은 봉우리부터 보고, 이미 고른 봉우리와의 사이가 이 봉우리 높이의 dip 배 이하로 꺼져 있어야 따로 센다
+ *   (아니면 큰 덩어리의 일부). dip 0.7 = 30% 넘게 꺼져야 따로 (제가 정한 값, 설정에서 바꿈)
+ * - 등수 = 봉우리 칸의 거래량 → 1등은 늘 POC
+ * - 덩어리 범위(a~z, 테두리) = 봉우리에서 양옆으로 봉우리 높이의 70% 넘는 칸까지, 이웃 덩어리와의 가장 꺼진 칸은 넘지 않음
+ *   (절반으로 잡으면 거래량이 넓게 고르게 퍼진 날 덩어리 하나가 거의 전체를 덮었다)
+ * @returns {{peak, a, z, vol}[]} 등수 순서, 최대 n개
+ */
+export function profileNodes(vol, dip = 0.7, n = 3) {
+  const rows = vol.length;
+  const peaks = [];
+  for (let k = 0; k < rows; k++) {
+    if (!(vol[k] > 0)) continue;
+    const left = k > 0 ? vol[k - 1] : -1;
+    const right = k < rows - 1 ? vol[k + 1] : -1;
+    if (vol[k] > left && vol[k] >= right) peaks.push(k);
+  }
+  peaks.sort((x, y) => vol[y] - vol[x] || x - y);
+  const minBetween = (x, y) => {
+    let m = Infinity;
+    for (let k = Math.min(x, y); k <= Math.max(x, y); k++) m = Math.min(m, vol[k]);
+    return m;
+  };
+  const picked = [];
+  for (const p of peaks) {
+    if (picked.every((q) => minBetween(p, q) <= vol[p] * dip)) picked.push(p);
+    if (picked.length >= n) break;
+  }
+  const byPos = [...picked].sort((x, y) => x - y);
+  const valley = (x, y) => {
+    let at = x;
+    for (let k = x; k <= y; k++) if (vol[k] < vol[at]) at = k;
+    return at;
+  };
+  return picked.map((p) => {
+    const i = byPos.indexOf(p);
+    const leftStop = i > 0 ? valley(byPos[i - 1], p) : -1; // 이 칸은 넘지 않는다 (이웃 덩어리 쪽)
+    const rightStop = i < byPos.length - 1 ? valley(p, byPos[i + 1]) : rows;
+    const core = vol[p] * 0.7;
+    let a = p;
+    let z = p;
+    while (a - 1 > leftStop && vol[a - 1] >= core) a--;
+    while (z + 1 < rightStop && vol[z + 1] >= core) z++;
+    return { peak: p, a, z, vol: vol[p] };
+  });
+}
+
+/**
+ * 빈 구간 (LVN, 0.36.0): 거래량이 칸 평균의 frac배 미만인 칸 중, 그 칸보다 아래와 위에 모두 평균 이상인 칸이 있는 것만 (두 매물대 사이).
+ * 맨 위·맨 아래 칸은 꼬리만 닿아서 늘 적으니 빼려는 것. 붙은 칸은 한 구간으로. @returns {{a, z}[]}
+ */
+export function lowVolumeZones(vol, frac = 0.3) {
+  const rows = vol.length;
+  if (!rows) return [];
+  const mean = vol.reduce((s, x) => s + x, 0) / rows;
+  if (!(mean > 0)) return [];
+  let first = -1;
+  let last = -1;
+  for (let k = 0; k < rows; k++) {
+    if (vol[k] >= mean) {
+      if (first < 0) first = k;
+      last = k;
+    }
+  }
+  const out = [];
+  for (let k = first + 1; k < last; k++) {
+    if (!(vol[k] < mean * frac)) continue;
+    const prev = out[out.length - 1];
+    if (prev && prev.z === k - 1) prev.z = k;
+    else out.push({ a: k, z: k });
+  }
+  return out;
+}
+
+/**
+ * 덩어리가 지금 가격 아래(지지)·위(저항)·같은 높이(지금 여기). 봉우리 칸(①②③ 선이 있는 칸)의 가격 범위로 본다 —
+ * 덩어리 전체 범위로 보면 넓은 덩어리에서 선과 한참 떨어져도 "지금 여기"가 됐다
+ */
+export function nodeSide(prof, node, price) {
+  const lo = prof.lo + node.peak * prof.step;
+  const hi = lo + prof.step;
+  return price > hi ? "support" : price < lo ? "resist" : "inside";
+}
+
+/** 최근 sec초 안의 봉이 시작하는 번호 (마지막 봉 시각 − sec 보다 뒤에 시작한 첫 봉) */
+export function recentStart(bars, sec) {
+  if (!bars.length) return 0;
+  const from = bars[bars.length - 1].t - sec;
+  let lo = 0;
+  let hi = bars.length - 1;
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (bars[m].t > from) hi = m;
+    else lo = m + 1;
+  }
+  return lo;
 }

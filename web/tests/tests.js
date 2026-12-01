@@ -1123,6 +1123,41 @@ section("봉 마감 타이머");
   check("막대: 5분봉에 3분 50초 지나면 77% · 범위 밖은 0~1", [C.clockDone(a, now5), C.clockDone(a, a.start - 9), C.clockDone(a, a.end + 9)], [230 / 300, 0, 1], 1e-9);
 }
 
+// ── 매물대 (0.36.0) ──
+section("매물대 VPVR (0.36.0)");
+{
+  // 범위 100~124, 24칸 → 한 칸 1. 거래량 0인 봉 두 개는 범위만 정한다
+  const edge = [
+    { o: 100, h: 101, l: 100, c: 101, v: 0 },
+    { o: 123, h: 124, l: 123, c: 123, v: 0 },
+  ];
+  const sell = { o: 106, h: 106.2, l: 103.5, c: 104, v: 900 };
+  const doji = { o: 110.5, h: 110.5, l: 110.5, c: 110.5, v: 50 };
+  const p = C.volumeProfile([...edge, sell, doji], 24);
+  check("걸친 길이 비율로 나눔: 저가 103.5·고가 106.2·900 → 103칸 167 · 104칸 333 · 105칸 333 · 106칸 67", [p.vol[3], p.vol[4], p.vol[5], p.vol[6]], [500 / 3, 1000 / 3, 1000 / 3, 200 / 3], 1e-6);
+  check("나눠 담아도 합은 그대로 (900 + 50)", p.vol.reduce((s, x) => s + x, 0), 950, 1e-6);
+  check("고가 = 저가 봉은 그 칸에 전부 · 종가 ≥ 시가라 매수", [p.vol[10], p.buy[10]], [50, 50], 1e-9);
+  check("종가 < 시가 봉은 매도 (매수 0)", [p.buy[3], p.buy[4], p.buy[5], p.buy[6]], [0, 0, 0, 0]);
+  const flat = (list) => list.flatMap((n) => [n.peak, n.a, n.z]);
+  check("1·2·3등 덩어리: 봉우리 3개, 범위 = 봉우리의 70% 넘는 칸 (이웃과의 골은 안 넘음)", flat(C.profileNodes([1, 2, 8, 3, 1, 1, 6, 7, 2, 1, 4, 1], 0.7, 3)), [2, 2, 2, 7, 6, 7, 10, 10, 10]);
+  check("사이가 덜 꺼진 두 봉우리는 한 덩어리 (5와 6 사이 4.5 > 5×0.7)", flat(C.profileNodes([1, 5, 4.5, 6, 1], 0.7, 3)), [3, 1, 3]);
+  const many = C.volumeProfile(
+    Array.from({ length: 60 }, (_, i) => {
+      const m = 100 + 10 * Math.sin(i / 5) + (i % 7);
+      return { o: m, h: m + 1.5, l: m - 1.2, c: m + (i % 2 ? 0.5 : -0.5), v: 100 + (i % 11) * 37 };
+    }),
+    30
+  );
+  check("1등 덩어리 = POC", C.profileNodes(many.vol, 0.7, 3)[0].peak, many.poc);
+  const z = C.lowVolumeZones([0.1, 5, 6, 0.5, 0.2, 7, 4, 0.1], 0.3);
+  check("빈 구간: 두 매물대 사이의 평균 30% 미만 칸만 (맨 위·아래 꼬리 칸은 뺌)", z.flatMap((x) => [x.a, x.z]), [3, 4]);
+  const node = { peak: 4, a: 2, z: 6 };
+  const pr = { lo: 100, step: 1 };
+  check("지지·저항은 봉우리 칸(104~105)으로: 105.5 → 지지, 103.5 → 저항 (덩어리 안이어도), 104.5 → 지금 여기", [105.5, 103.5, 104.5].map((x) => ["support", "resist", "inside"].indexOf(C.nodeSide(pr, node, x))), [0, 1, 2]);
+  const days = Array.from({ length: 11 }, (_, i) => ({ t: i * 86400 }));
+  check("최근 3일: 마지막 봉 − 3일보다 뒤에 시작한 첫 봉", C.recentStart(days, 3 * 86400), 8);
+}
+
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {

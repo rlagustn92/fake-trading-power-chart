@@ -63,6 +63,7 @@ export function createIndicatorPanel(root, { getCell, apply, cfg }) {
         commit(list);
       };
       const params = d.params.map((p) => {
+        if (p.type === "hidden") return null; // 화면에서 정하는 값 (매물대 앵커 시작봉, 0.36.0)
         if (p.type === "bool") {
           const on = !!inst.params[p.key];
           return h(`button.ind-bool${on ? ".on" : ""}`, { onclick: () => setP(p.key, !on), "data-tip-text": p.tip ?? "" }, `${on ? "✓ " : ""}${p.label}`);
@@ -87,7 +88,7 @@ export function createIndicatorPanel(root, { getCell, apply, cfg }) {
             )
           );
         }
-        return h("span.ind-param", p.label, stepper(() => inst.params[p.key], (v) => setP(p.key, v), { step: p.step ?? 1, min: p.min ?? 0, max: p.max ?? 9999 }));
+        return h("span.ind-param", { "data-tip-text": p.tip ?? "" }, p.label, stepper(() => inst.params[p.key], (v) => setP(p.key, v), { step: p.step ?? 1, min: p.min ?? 0, max: p.max ?? 9999 }));
       });
       // 같은 group(멀티 이평의 한 줄: [✓ 1시간봉] [기간 20])은 한 상자로 묶는다 (0.16.0). 차트보다 작은 봉 줄은 흐리게
       const boxes = [];

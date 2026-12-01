@@ -16,7 +16,7 @@ import { Bands, AxisTag, HoleMarks } from "./primitives.js";
 import { findHoles, holeSpan } from "../core/holes.js";
 import { createMeasure } from "./measure.js";
 import { createDrawings } from "../drawings/layer.js";
-import { createMapper } from "../drawings/geom.js";
+import { createMapper, snapPeak } from "../drawings/geom.js";
 import { drawingsOf, setDrawings, newId } from "../drawings/store.js";
 import { h } from "./dom.js";
 import { num, signed, dir, decimalsFor, compact, chartTime, setText, setClass } from "./format.js";
@@ -501,6 +501,24 @@ export function createCell(env, cc) {
       const pts = [tri.up[0], tri.dn[0], tri.up[1], tri.dn[1]].map((x) => m.point(x.i, x.p));
       setDrawings(info.id, [...drawingsOf(info.id), { id: newId(), type: "triangle", pts, color: "#b18cff", width: 2, extL: false, extR: false, locked: false }]);
       env.toast?.("그림으로 고정했어요 · 이제 점을 끌어서 고칠 수 있어요");
+    },
+    /** 0.36.0 매물대 앵커: 차트에서 봉 하나 고르기 → onPick({t} 또는 {d}). 근처 고점·저점에 붙는다 (Shift = 안 붙음), Esc = 취소 */
+    pickBar(onPick, hint) {
+      startPick(onPick, hint);
+    },
+    /** 저장한 점({t} 또는 {d}, 그린 것과 같은 모양) → 지금 봉 번호. 소수이고, 봉 범위 밖이면 0보다 작거나 마지막 번호보다 크다 */
+    barOf(pt) {
+      return bars.length && pt ? createMapper(drawView()).logical(pt) : null;
+    },
+    /** 지표 설정 하나 바꾸고 저장 (이 칸만, 지표를 다시 만든다) */
+    setParam(inst, key, value) {
+      const x = insts.find((y) => y.uid === inst.uid);
+      if (!x) return;
+      x.params = { ...x.params, [key]: value };
+      cc.indicators = insts.map(({ uid, ...y }) => y);
+      env.onChange?.();
+      buildIndicators();
+      paintLegend();
     },
   };
 
@@ -1105,7 +1123,24 @@ export function createCell(env, cc) {
           continue;
         }
         if (it.action) {
-          row.append(h("button.lg-act", { "data-tip-text": it.action.tip, onclick: (e) => (e.stopPropagation(), it.action.onclick()) }, it.action.text));
+          // 누르는 순간 실행 (0.36.0): 범례는 실시간 가격마다 다시 그려져서, 누르고 떼는 사이에 버튼이 바뀌면 click이 안 왔다
+          const act = it.action.onclick;
+          row.append(
+            h(
+              "button.lg-act",
+              {
+                "data-tip-text": it.action.tip,
+                onpointerdown: (e) => {
+                  if (e.button !== 0) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  act();
+                },
+                onclick: (e) => e.stopPropagation(), // 줄을 누른 것(지표 설정 열기)으로 번지지 않게
+              },
+              it.action.text
+            )
+          );
           continue;
         }
         row.append(h("span.lg-name", { style: `color:${it.color}` }, it.label), it.value ? h("span.lg-val", ` ${it.value}${it.more ? " " : "  "}`) : " ");
@@ -1869,6 +1904,59 @@ export function createCell(env, cc) {
     onToggle: (on) => env.onMeasure?.(api, on),
   });
 
+  // ── 봉 하나 고르기 (0.36.0 매물대 앵커) ──
+  // 창 전체에서 먼저 받는다 (주문선·그리기·차트 끌기보다 먼저). 범례 줄·버튼은 그대로 눌리고, 이 칸 밖을 누르면 그만둔다
+  let picking = null;
+  function startPick(onPick, hint) {
+    stopPick();
+    drawings.setTool(null);
+    if (measure.on) measure.toggle(false);
+    const down = (e) => {
+      if (!root.isConnected) return stopPick();
+      if (!body.contains(e.target)) return stopPick();
+      if (e.button !== 0 || e.target.closest(".lg-row, button, .cell-panel")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const r = body.getBoundingClientRect();
+      const x = e.clientX - r.left;
+      const y = e.clientY - r.top;
+      const ts = chart.timeScale();
+      const raw = ts.coordinateToLogical(x);
+      if (raw == null || !bars.length) return stopPick();
+      let L = Math.max(0, Math.min(bars.length - 1, Math.round(raw)));
+      const sp = (ts.logicalToCoordinate(1) ?? 0) - (ts.logicalToCoordinate(0) ?? 0);
+      if (!e.shiftKey && sp > 0) {
+        const v = drawView();
+        const peak = snapPeak(bars, L, Math.max(1, Math.round(24 / sp)), y, (p) => main.priceToCoordinate(p), 36, v.lineOnly);
+        if (peak) L = peak.L;
+      }
+      const pt = createMapper(drawView()).point(L, 0);
+      stopPick();
+      onPick(pt.d != null ? { d: pt.d } : { t: pt.t });
+    };
+    const key = (e) => {
+      if (e.key !== "Escape") return;
+      if (!root.isConnected) return stopPick();
+      e.preventDefault();
+      e.stopImmediatePropagation(); // 리플레이 끝내기 같은 다른 Esc가 같이 돌지 않게
+      stopPick();
+      env.toast?.("시작봉 찍기를 그만뒀어요");
+    };
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("keydown", key, true);
+    body.classList.add("picking");
+    picking = () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("keydown", key, true);
+      body.classList.remove("picking");
+    };
+    env.toast?.(hint ?? "차트에서 봉을 누르세요 · Esc = 취소");
+  }
+  function stopPick() {
+    picking?.();
+    picking = null;
+  }
+
   root.addEventListener("pointerdown", (e) => env.onSelect?.(api, e), true);
   // 오른쪽 클릭 = 📋 이미지 복사 메뉴 (0.18.0). 익절·손절선·그린 것·범례 줄이 먼저 가져간 클릭은 그쪽 것 그대로
   root.addEventListener("contextmenu", (e) => {
@@ -2351,6 +2439,7 @@ export function createCell(env, cc) {
       clearTimeout(holeTimer);
       offEst?.();
       offClock();
+      stopPick();
       drawings.destroy();
       chart.remove();
       root.remove();
