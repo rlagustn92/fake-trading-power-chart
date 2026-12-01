@@ -4,7 +4,7 @@
 import * as C from "./calc.js";
 import { BandFill, Levels, VolumeProfile, AutoTriangle, Segments, AxisTag } from "../ui/primitives.js";
 import { TF_SEC, isDailyTf, isLongTf, periodOf, periodEnd } from "../core/bars.js";
-import { findTriangle } from "./triangle.js";
+import { findTriangle, triangleHistory } from "./triangle.js";
 import { upColor, downColor, rgba } from "../core/colors.js";
 import { guideIndicators, GUIDE_ORDER } from "./guides.js";
 
@@ -682,13 +682,19 @@ export const INDICATORS = {
     params: [
       { key: "n", label: "프랙탈 크기", def: 2, min: 1, max: 6 },
       { key: "lookback", label: "찾는 구간(봉)", def: 150, min: 40, max: 600, step: 10 },
+      { key: "past", label: "지난 삼각형", type: "bool", def: true, tip: "예전에 찾았던 삼각형을 흐린 점선으로 남겨요 (받아 둔 봉 중 최근 2,000봉 안)\n봉마다 그때까지의 봉으로만 찾은 것이라, 그때 봤어도 똑같이 보였을 모양이에요\n화살표 = 어느 쪽으로 이탈했나" },
     ],
     color: "#ffb020",
     make(ctx, inst) {
+      const P = inst.params;
       const prim = new AutoTriangle(inst.color);
       ctx.attach(prim);
       let tri = null;
+      let past = []; // 0.38.0 지난 삼각형
+      let state = null; // triangleHistory가 이어서 훑을 때 쓰는 것
+      let nBars = 0;
       let lastN = -1;
+      const BRK = (b) => (b.up ? "▲ 위 이탈" : "▼ 아래 이탈");
       return {
         series: [],
         prims: [prim],
@@ -696,17 +702,40 @@ export const INDICATORS = {
         render(bars, from) {
           // 새 봉이 생길 때만 다시 찾는다 (실시간으로 마지막 봉만 바뀌면 그대로)
           if (from && bars.length === lastN && !tri?.breakout) return;
-          lastN = bars.length;
+          lastN = nBars = bars.length;
           const log = ctx.log;
-          tri = ctx.info.line ? null : findTriangle(bars, { n: inst.params.n, lookback: inst.params.lookback, f: log ? Math.log : (x) => x, finv: log ? Math.exp : (x) => x });
-          prim.setData(tri, tri ? `자동 · 참고용 · ${tri.name}` : "");
+          const opt = { n: P.n, lookback: P.lookback, f: log ? Math.log : (x) => x, finv: log ? Math.exp : (x) => x };
+          if (ctx.info.line) [tri, past] = [null, []];
+          else if (P.past) ({ cur: tri, past, state } = triangleHistory(bars, opt, state));
+          else [tri, past] = [findTriangle(bars, opt), []];
+          prim.setData(tri, tri ? `자동 · 참고용 · ${tri.name}` : "", past);
+          // 지난 것의 이탈 = 흐린 작은 화살표 (글자 없이), 지금 것 = 글자까지
+          const marks = past
+            .filter((t) => t.breakout)
+            .map(({ breakout: b }) => ({ time: ctx.time(bars[b.i].t), position: b.up ? "aboveBar" : "belowBar", shape: b.up ? "arrowUp" : "arrowDown", size: 0.7, color: rgba(b.up ? upColor() : downColor(), 0.55), text: "" }));
           const b = tri?.breakout;
-          ctx.setMarkers(inst.uid, b ? [{ time: ctx.time(bars[b.i].t), position: b.up ? "aboveBar" : "belowBar", shape: b.up ? "arrowUp" : "arrowDown", color: b.up ? upColor() : downColor(), text: b.up ? "▲ 위 이탈" : "▼ 아래 이탈" }] : []);
+          if (b) marks.push({ time: ctx.time(bars[b.i].t), position: b.up ? "aboveBar" : "belowBar", shape: b.up ? "arrowUp" : "arrowDown", color: b.up ? upColor() : downColor(), text: BRK(b) });
+          ctx.setMarkers(inst.uid, marks);
         },
-        legend: () => [
-          { label: "Auto Triangle", value: tri ? `${tri.name} (자동·참고용)` : "지금은 없음", color: inst.color },
-          tri ? { label: "", action: { text: "📌 그림으로 고정", tip: "이 삼각형을 직접 그린 Triangle Pattern으로 바꿔요", onclick: () => ctx.pinTriangle(tri) } } : null,
-        ].filter(Boolean),
+        legend: () => {
+          const out = [];
+          if (tri) {
+            out.push({ label: "Auto Triangle", value: `${tri.name} (자동·참고용)`, color: inst.color });
+            out.push({ label: "", action: { text: "📌 그림으로 고정", tip: "이 삼각형을 직접 그린 Triangle Pattern으로 바꿔요", onclick: () => ctx.pinTriangle(tri) } });
+          } else {
+            // 지금 없으면 마지막 것을 알려 준다 (0.38.0: 열 때마다 "지금은 없음"만 보여서 고장 난 줄 알았다)
+            const t = past[past.length - 1];
+            const at = t ? (t.breakout ? t.breakout.i : t.end) : 0;
+            out.push({ label: "Auto Triangle", value: t ? `지금은 없음 · 마지막: ${t.name} ${t.breakout ? BRK(t.breakout) : "이탈 없이 끝"} (${nBars - 1 - at}봉 전)` : "지금은 없음", color: inst.color });
+          }
+          if (past.length) {
+            const u = past.filter((t) => t.breakout?.up).length;
+            const d = past.filter((t) => t.breakout && !t.breakout.up).length;
+            const none = past.length - u - d;
+            out.push({ label: "지난", value: `${past.length}개 (▲ ${u} · ▼ ${d}${none ? ` · 이탈 없음 ${none}` : ""})`, color: "#a0a6ae" });
+          }
+          return out;
+        },
       };
     },
   },

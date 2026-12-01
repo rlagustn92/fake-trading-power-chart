@@ -8,14 +8,15 @@ import { fractals, atr } from "./calc.js";
 
 const KIND_NAME = { sym: "대칭 삼각형", asc: "상승 삼각형", desc: "하락 삼각형" };
 
-export function findTriangle(bars, { n = 2, lookback = 150, tolAtr = 0.3, f = (x) => x, finv = (x) => x } = {}) {
-  const N = bars.length;
+// upto (0.38.0) = 앞 upto봉만 있는 것처럼 찾기 (지난 삼각형 훑기에서 봉 배열을 자르지 않으려고). atrs = 미리 구한 ATR 14 (앞 봉으로만 구하는 값이라 같다)
+export function findTriangle(bars, { n = 2, lookback = 150, tolAtr = 0.3, f = (x) => x, finv = (x) => x, upto = null, atrs = null } = {}) {
+  const N = upto == null ? bars.length : Math.min(bars.length, upto);
   if (N < 30) return null;
   const from = Math.max(0, N - lookback);
-  const fr = fractals(bars.slice(from), n);
+  const fr = fractals(bars.slice(from, N), n);
   const highs = fr.up.map((i) => i + from).slice(-8);
   const lows = fr.down.map((i) => i + from).slice(-8);
-  const a = atr(bars, 14);
+  const a = atrs ?? atr(bars, 14);
   const tol = tolAtr * (a[N - 1] ?? 0);
   if (!(tol > 0) || highs.length < 2 || lows.length < 2) return null;
 
@@ -112,4 +113,44 @@ export function findTriangle(bars, { n = 2, lookback = 150, tolAtr = 0.3, f = (x
     }
   }
   return best;
+}
+
+/** 이탈 다시 보기: 마지막 점 다음부터 꼭짓점까지(가진 봉 안에서) 종가가 처음 선 밖으로 나간 봉. 없으면 null */
+export function breakoutOf(t, bars) {
+  for (let i = t.end + 1; i <= Math.min(bars.length - 1, Math.floor(t.apexL)); i++) {
+    if (bars[i].c > t.upAt(i)) return { i, up: true };
+    if (bars[i].c < t.dnAt(i)) return { i, up: false };
+  }
+  return null;
+}
+
+/**
+ * 지난 삼각형 (0.38.0, 사용자: "진짜 하나도 안 나오는데" — 지금 진행 중인 것 하나만 보여 주고 이탈 뒤 10봉이면 지워서, 열 때마다 "지금은 없음"이었다).
+ * - 봉 p마다 앞 p봉만으로 findTriangle을 다시 돌려 찾았던 삼각형을 모은다 → 그때 봤어도 똑같이 보였을 것만 (미래 봉 안 씀)
+ * - 같은 흐름에서 점이 늘며 다듬어진 삼각형은 겹치므로, 앞 것의 마지막 점보다 먼저 시작하면 나중 것(더 다듬어진 것)으로 바꾼다
+ * - 마지막 봉(아직 만드는 중)은 모으지 않고 cur(지금 것)로만 본다. 지금 것과 겹치는 지난 것은 뺀다
+ * - 이탈은 지금 가진 봉으로 다시 본다 (breakoutOf)
+ * - prev(앞의 결과)를 넘기면 새 봉만 이어서 훑는다. 첫 봉·설정이 바뀌었거나 봉이 줄었으면(리플레이 되감기) 처음부터. 최근 maxScan봉까지만 훑는다
+ * @returns {{cur, past: [], state}}
+ */
+export function triangleHistory(bars, opt = {}, prev = null, maxScan = 2000) {
+  const N = bars.length;
+  const atrs = atr(bars, 14);
+  const o = { ...opt, atrs };
+  const key = `${bars[0]?.t}|${opt.n}|${opt.lookback}|${opt.f ? opt.f(10) : ""}`;
+  // 이어서 훑어도 되나: 첫 봉·설정이 같고, 훑은 마지막 봉이 그대로 있어야 (중간에 빈 곳을 메워 번호가 밀리면 처음부터)
+  const same = prev && prev.key === key && prev.done <= N - 1 && bars[prev.done]?.t === prev.doneT;
+  const st = same ? { ...prev, list: [...prev.list] } : { key, done: Math.max(29, N - 1 - maxScan), list: [] };
+  for (let p = st.done + 1; p <= N - 1; p++) {
+    const t = findTriangle(bars, { ...o, upto: p });
+    if (!t) continue;
+    const last = st.list[st.list.length - 1];
+    if (last && t.start < last.end) st.list[st.list.length - 1] = t;
+    else st.list.push(t);
+  }
+  st.done = Math.max(st.done, N - 1);
+  st.doneT = bars[st.done]?.t;
+  const cur = findTriangle(bars, o);
+  const past = st.list.filter((t) => !cur || t.end <= cur.start).map((t) => ({ ...t, breakout: breakoutOf(t, bars) }));
+  return { cur, past, state: st };
 }

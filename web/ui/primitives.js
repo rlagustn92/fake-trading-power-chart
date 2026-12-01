@@ -392,33 +392,44 @@ function hatch(ctx, x, y, w, h, color) {
   ctx.restore();
 }
 
-/** 자동 삼각수렴 (점선 삼각형 + 꼭짓점 + "자동 · 참고용"). tri = findTriangle 결과 */
+/**
+ * 자동 삼각수렴 (점선 삼각형 + 꼭짓점 + "자동 · 참고용"). tri = findTriangle 결과.
+ * past (0.38.0) = 예전에 찾았던 삼각형들 → 흐린 가는 점선, 꼭짓점·이름 없이 (이탈 화살표는 지표가 표시로 단다)
+ */
 export class AutoTriangle extends Base {
   constructor(color) {
     super();
     this.color = color;
     this.tri = null;
+    this.past = [];
     this.label = "";
     this._views = [viewOf((t) => this.draw(t), "normal")];
   }
-  setData(tri, label) {
+  setData(tri, label, past = []) {
     this.tri = tri;
     this.label = label;
+    this.past = past;
     this.update();
   }
   paneViews() {
     return this._views;
   }
   draw(target) {
-    const g = this.tri;
-    if (!this.chart || !g) return;
+    if (!this.chart || (!this.tri && !this.past.length)) return;
     const ts = this.chart.timeScale();
     const x0 = ts.logicalToCoordinate(0);
     const x1 = ts.logicalToCoordinate(1);
     if (x0 == null || x1 == null) return;
     const X = (L) => x0 + L * (x1 - x0);
     const Y = (p) => this.series.priceToCoordinate(p);
+    target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
+      for (const g of this.past) this.paint(ctx, g, X, Y, mediaSize.width, true);
+      if (this.tri) this.paint(ctx, this.tri, X, Y, mediaSize.width, false);
+    });
+  }
+  paint(ctx, g, X, Y, W, faded) {
     const end = g.breakout ? Math.max(g.end, g.breakout.i) : g.apexL;
+    if (X(end) < -20 || X(g.start) > W + 20) return; // 화면 밖
     const steps = 20;
     const up = [];
     const dn = [];
@@ -428,35 +439,34 @@ export class AutoTriangle extends Base {
       dn.push([X(L), Y(g.dnAt(L))]);
     }
     if ([...up, ...dn].some(([, y]) => y == null)) return;
-    target.useMediaCoordinateSpace(({ context: ctx }) => {
-      ctx.globalAlpha = 0.08;
+    ctx.save();
+    ctx.globalAlpha = faded ? 0.04 : 0.08;
+    ctx.fillStyle = this.color;
+    ctx.beginPath();
+    [...up, ...[...dn].reverse()].forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.fill();
+    ctx.globalAlpha = faded ? 0.45 : 1;
+    ctx.strokeStyle = this.color;
+    ctx.lineWidth = faded ? 1 : 1.5;
+    ctx.setLineDash(faded ? [3, 4] : [6, 4]);
+    for (const line of [up, dn]) {
+      ctx.beginPath();
+      line.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.stroke();
+    }
+    ctx.restore();
+    if (faded) return;
+    const ya = Y(g.apexP);
+    if (ya != null && !g.breakout) {
       ctx.fillStyle = this.color;
       ctx.beginPath();
-      [...up, ...dn.reverse()].forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-      dn.reverse();
+      ctx.arc(X(g.apexL), ya, 4, 0, Math.PI * 2);
       ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = this.color;
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([6, 4]);
-      for (const line of [up, dn]) {
-        ctx.beginPath();
-        line.forEach(([x, y], k) => (k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-        ctx.stroke();
-      }
-      ctx.setLineDash([]);
-      const ya = Y(g.apexP);
-      if (ya != null && !g.breakout) {
-        ctx.fillStyle = this.color;
-        ctx.beginPath();
-        ctx.arc(X(g.apexL), ya, 4, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.font = '13px "Segoe UI", "Malgun Gothic", sans-serif';
-      ctx.fillStyle = this.color;
-      ctx.textBaseline = "bottom";
-      ctx.fillText(this.label, up[0][0], Math.min(up[0][1], up[steps][1]) - 6);
-    });
+    }
+    ctx.font = '13px "Segoe UI", "Malgun Gothic", sans-serif';
+    ctx.fillStyle = this.color;
+    ctx.textBaseline = "bottom";
+    ctx.fillText(this.label, up[0][0], Math.min(up[0][1], up[steps][1]) - 6);
   }
 }
 

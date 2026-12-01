@@ -1,5 +1,6 @@
 // 시험 (SPEC Phase 3·5): 지표 계산이 교과서·TradingView 정의와 같은지, 백테스트가 손계산과 센트 단위까지 같은지
 import * as C from "../indicators/calc.js";
+import { findTriangle, triangleHistory } from "../indicators/triangle.js";
 import { runDca, fxLookup, xirr } from "../backtest/engine.js";
 import { loadSeries } from "../core/series.js";
 import { describe } from "../core/symbols.js";
@@ -1177,6 +1178,33 @@ section("매물대 위·아래 길 (0.37.0)");
   check("채점: 위로 ATR만큼 먼저 감 → 틀림", run({ o: 99, h: 100.2, l: 98.8, c: 100, v: 1 }), [1, 0, 0]);
   check("채점: 한 봉에서 위·아래 둘 다 닿으면 안 셈", run({ o: 99, h: 100.5, l: 97.5, c: 99, v: 1 }), [0, 0, 0]);
   check("채점: 최근 N일 창(20분)도 같은 결과", run({ o: 99, h: 99.2, l: 97.8, c: 98, v: 1 }, { sec: 1200 }), [1, 1, 0]);
+}
+
+section("자동 삼각형 · 지난 것 (0.38.0)");
+{
+  // 오르막 30봉 → 10봉마다 꺾이며 좁아지는 지그재그(고점 110 → 103.4, 저점 91.1 → 97.7) → 10봉 만에 80으로 이탈 → 80 근처 60봉
+  const path = [];
+  for (let i = 0; i < 30; i++) path.push(90 + (10 * i) / 30);
+  let p0 = 100;
+  for (let k = 0; k < 8; k++) {
+    const s = k % 2 === 0 ? 100 + (10 - k * 1.1) : 100 - (10 - k * 1.1);
+    for (let j = 1; j <= 10; j++) path.push(p0 + ((s - p0) * j) / 10);
+    p0 = s;
+  }
+  for (let j = 1; j <= 10; j++) path.push(p0 + ((80 - p0) * j) / 10);
+  for (let j = 0; j < 60; j++) path.push(80 + (j % 2 ? 0.2 : -0.2));
+  const bars = path.map((c, i) => ({ t: i * 3600, o: c, c, h: c + 0.1, l: c - 0.1, v: 100 }));
+  const opt = { n: 2, lookback: 150 };
+  const H = triangleHistory(bars, opt);
+  check("이탈한 지 오래됨: 지금 것은 없고 지난 것 1개 (대칭 · 아래 이탈)", [H.cur ? 1 : 0, H.past.length, H.past[0]?.kind === "sym" ? 1 : 0, H.past[0]?.breakout?.up === false ? 1 : 0], [0, 1, 1, 1]);
+  const mid = triangleHistory(bars.slice(0, 115), opt);
+  check("이탈 직후(5봉 뒤)에는 지금 것 · 아래 이탈 · 지난 것과 겹치지 않음", [mid.cur ? 1 : 0, mid.cur?.breakout?.up === false ? 1 : 0, mid.past.length], [1, 1, 0]);
+  let st = null;
+  for (const k of [60, 100, 115, 140, bars.length]) st = triangleHistory(bars.slice(0, k), opt, st?.state ?? null);
+  check("새 봉만 이어서 훑어도 처음부터 훑은 것과 같음", st.past.flatMap((t) => [t.start, t.end]), H.past.flatMap((t) => [t.start, t.end]));
+  const a = findTriangle(bars, { ...opt, upto: 110 });
+  const b = findTriangle(bars.slice(0, 110), opt);
+  check("upto = 앞 110봉만 잘라 찾은 것과 같은 답 (뒤 봉을 안 봄)", [a ? 1 : 0, a?.start, a?.end, a?.apexL], [1, b?.start, b?.end, b?.apexL], 1e-9);
 }
 
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
