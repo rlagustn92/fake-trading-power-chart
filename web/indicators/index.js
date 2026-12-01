@@ -96,6 +96,13 @@ export function obosZone(v, v0, hi, lo) {
   return "보통";
 }
 
+// 매물대 위·아래 길 (0.37.0) 글자와 색: [무엇, 어느 쪽, 색]. 숏 쪽 = 음봉 색, 롱 쪽 = 양봉 색 (봉 색 설정을 따른다)
+const PATH_TEXT = {
+  short: () => ["위 막힘 · 아래 빈 길", "숏 쪽", downColor()],
+  long: () => ["아래 받침 · 위 빈 길", "롱 쪽", upColor()],
+  even: () => ["위·아래 비슷", "쉼", "#a0a6ae"],
+};
+
 /** mapHtf에 넘길 것: 시각 → 비교 값, 리플레이 중인지, 리플레이 시각, 상위 봉 길이(초) — 모든 "기준 봉" 지표가 같이 쓴다 */
 const htfOpt = (ctx, tf) => ({ htfKey: ctx.htfKeyOf(tf), replaying: ctx.replaying, endT: ctx.replayEnd, span: TF_SEC[tf], endOf: isLongTf(tf) ? (t) => periodEnd(tf, t) : null });
 
@@ -716,6 +723,13 @@ export const INDICATORS = {
       { key: "sr", label: "지지·저항 글자", type: "bool", def: true, tip: "지금 가격보다 아래 ①②③ 선 = 지지, 위 = 저항, 가격이 그 선 높이(한 칸 안)면 '지금 여기'" },
       { key: "lvn", label: "빈 구간", type: "select", def: "off", options: [["off", "끄기"], ["dim", "연하게"], ["hatch", "연하게 + 빗금"]], tip: "거래량이 칸 평균의 30%가 안 되는 칸 (두 매물대 사이만)\n가격이 빨리 지나가기 쉬운 구간이에요" },
       { key: "dip", label: "덩어리 나누기 %", def: 70, min: 30, max: 95, step: 5, tip: "두 봉우리 사이가 작은 쪽 높이의 이 % 아래로 꺼져야 다른 덩어리로 세요\n낮추면 덩어리가 적어지고, 높이면 많아져요 (70 = 제가 정한 값)" },
+      // 기본 꺼짐 (사용자 결정 2026-12-01): BTC 3분·1시간봉 지난 기록 47~53%, SOXL 하락장 숏 쪽 57~62%였지만 같은 때 아무 봉 숏도 55~59% → 추세 덕이 대부분
+      { key: "path", label: "위·아래 길", type: "bool", def: false, tip: "지금 가격 위·아래로 같은 거리 안의 거래량을 비교해요\n위가 2배 이상 = 위 막힘 · 아래 빈 길 (숏 쪽)\n아래가 2배 이상 = 아래 받침 · 위 빈 길 (롱 쪽)\n방향 예측이 아니라 길 상태예요 (경고로만 보세요)\nBTC에선 지난 기록이 거의 50%(동전)라 기본은 꺼 뒀어요" },
+      { key: "pathAtr", label: "길 거리 (ATR 배)", def: 2, min: 0.5, max: 6, step: 0.5, tip: "위·아래로 얼마나 멀리까지 볼지: 평소 한 봉 폭(ATR 14)의 몇 배 (2 = 제가 정한 값)" },
+      { key: "pathRatio", label: "막힘 배수", def: 2, min: 1.2, max: 5, step: 0.1, tip: "한쪽 거래량이 다른 쪽의 이 배수 이상이면 '막힘'이라고 해요 (2 = 제가 정한 값)" },
+      { key: "score", label: "지난 기록 채점", type: "bool", def: true, tip: "지난 봉마다 '위·아래 길'을 그때까지의 봉으로 다시 판정해 보고 맞았는지 세요\n맞음 = 판정 쪽으로 ATR×1만큼 먼저 감 · 반대쪽이 먼저 = 틀림\n50% 근처면 동전 던지기와 같아요" },
+      { key: "scoreHold", label: "채점 봉 수", def: 20, min: 3, max: 300, tip: "판정 뒤 이 봉 수 안에 위·아래 어느 쪽에도 안 닿으면 세지 않아요 (20 = 제가 정한 값)" },
+      { key: "scoreAtr", label: "채점 거리 (ATR 배)", def: 1, min: 0.5, max: 5, step: 0.5, tip: "판정 쪽으로 얼마나 가야 '맞음'인지: ATR의 몇 배 (1 = 제가 정한 값)" },
       { key: "anchor", type: "hidden", def: null }, // {종목 id: {t} 또는 {d}} — 범례 📍 버튼으로 찍는다
     ],
     color: "#ffb020",
@@ -728,9 +742,15 @@ export const INDICATORS = {
       let nodes = [];
       let note = "";
       let count = 0;
+      let winBars = []; // 지금 매물대를 만든 봉 (0.37.0 위·아래 길)
+      let atrs = [];
+      let i0 = 0; // 기간 고정일 때 시작 봉 번호
+      let path = null; // {side, up, down, walls}
+      let scoreKey = "";
+      let score = null;
       const tags = [0, 1, 2].map(() => new AxisTag(0.5));
       const SIDE = { support: "지지", resist: "저항", inside: "지금 여기" };
-      // 계산이 바뀔 때마다: 1·2·3등, 지지·저항, 빈 구간, 눈금 딱지
+      // 계산이 바뀔 때마다: 1·2·3등, 지지·저항, 빈 구간, 눈금 딱지, 위·아래 길
       const onProfile = (pr) => {
         nodes = [];
         if (pr && P.nodes) {
@@ -739,6 +759,13 @@ export const INDICATORS = {
             return { ...n, rank: k + 1, side, price: pr.lo + (n.peak + 0.5) * pr.step, text: `${"①②③"[k]}${P.sr ? ` ${SIDE[side]}` : ""}` };
           });
         }
+        path = null;
+        const a = atrs[atrs.length - 1];
+        if (pr && P.path && last != null && a > 0) {
+          const { up, down } = C.pathVolume(winBars, last, a * P.pathAtr);
+          path = { side: C.pathSide(up, down, P.pathRatio), up, down, walls: C.profileWalls(pr, last) };
+        }
+        ctx.legendSoon?.(); // 보이는 범위가 정해지거나 바뀌어 새로 구했을 때 범례도 (처음 열면 비어 있었다)
         vp.look = { split: P.split !== false, color: inst.color, nodes, lvn: P.lvn ?? "off", zones: pr && P.lvn && P.lvn !== "off" ? C.lowVolumeZones(pr.vol, 0.3) : [] };
         tags.forEach((t, k) => {
           const n = nodes[k];
@@ -746,21 +773,39 @@ export const INDICATORS = {
           else t.set(null, "");
         });
       };
-      const vp = new VolumeProfile((from, to) => C.volumeProfile(bars.slice(from, to + 1), P.rows), onProfile);
+      const vp = new VolumeProfile((from, to) => {
+        winBars = bars.slice(from, to + 1);
+        count = winBars.length;
+        return C.volumeProfile(winBars, P.rows);
+      }, onProfile);
       ctx.attach(vp);
       tags.forEach((t) => ctx.attach(t));
       const anchorPt = () => P.anchor?.[ctx.info.id] ?? null;
       const pick = () =>
         ctx.pickBar((pt) => ctx.setParam(inst, "anchor", { ...(P.anchor ?? {}), [ctx.info.id]: pt }), "📍 매물대를 시작할 봉을 누르세요 · 근처 고점·저점에 붙어요 (Shift = 안 붙음) · Esc = 취소");
+      // 지난 기록 채점 (0.37.0): 마지막 봉(아직 만드는 중)은 빼고, 봉·설정이 바뀔 때만 다시 센다.
+      // 창 = 지금과 같은 길이 (보이는 범위 = 지금 보이는 봉 수 · 최근 N일 = N일 · 앵커 = 시작봉부터)
+      const scoreNow = () => {
+        if (!P.score || bars.length < 3 || (mode === "anchor" && (note || !count))) return null;
+        const n = bars.length - 1;
+        const win = mode === "visible" ? { count } : mode === "days" ? { sec: (P.days ?? 10) * 86400 } : { from: i0 };
+        const key = [n, bars[0].t, bars[n - 1].t, JSON.stringify(win), P.pathAtr, P.pathRatio, P.scoreHold, P.scoreAtr].join("|");
+        if (key !== scoreKey) {
+          scoreKey = key;
+          score = C.pathScore(bars.slice(0, n), atrs, { win, dist: P.pathAtr, ratio: P.pathRatio, hold: P.scoreHold, target: P.scoreAtr });
+        }
+        return score;
+      };
       return {
         series: [],
         prims: [vp, ...tags],
         render(b) {
           bars = b;
           last = b.length ? b[b.length - 1].c : null;
+          atrs = P.path ? C.atr(b, 14) : [];
           note = "";
           if (mode === "visible") return vp.showVisible();
-          let i0 = 0;
+          i0 = 0;
           let text = "";
           if (mode === "days") {
             i0 = C.recentStart(b, (P.days ?? 10) * 86400);
@@ -771,6 +816,7 @@ export const INDICATORS = {
             else if (L > b.length - 1 + 1e-6) note = "after"; // 리플레이가 시작봉보다 앞
             if (L == null || note) {
               count = 0;
+              winBars = [];
               return vp.setFixed(null, null);
             }
             if (L < 0) note = "cut"; // 받아 둔 봉이 시작봉보다 뒤에서 시작
@@ -778,11 +824,20 @@ export const INDICATORS = {
             text = "📍 시작";
           }
           count = b.length - i0;
-          vp.setFixed(C.volumeProfile(b.slice(i0), P.rows), { L: i0, text });
+          winBars = b.slice(i0);
+          vp.setFixed(C.volumeProfile(winBars, P.rows), { L: i0, text });
         },
         legend: () => {
           const head = mode === "days" ? `최근 ${P.days ?? 10}일` : mode === "anchor" ? "📍 앵커" : "보이는 범위";
-          const out = [{ label: `VPVR ${head}`, value: mode === "anchor" && count ? `시작봉부터 ${count.toLocaleString()}봉` : "", color: inst.color }];
+          // 믿을 만한지 (0.37.0): 봉 수 (100봉 미만 = 적음) · ①이 ②의 몇 배 (1.2배 미만 = 비슷, 1.5배 이상 = 뚜렷). 기준은 제가 정한 값
+          const facts = [];
+          if (count) facts.push(`${count.toLocaleString()}봉${count < 100 ? " (적음)" : ""}`);
+          if (nodes.length === 1) facts.push("① 하나뿐");
+          else if (nodes.length > 1 && nodes[1].vol > 0) {
+            const r = nodes[0].vol / nodes[1].vol;
+            facts.push(`①이 ②의 ${r.toFixed(2)}배${r < 1.2 ? " (비슷)" : r >= 1.5 ? " (뚜렷)" : ""}`); // 소수 둘째 자리: 1.19가 "1.2배 (비슷)"로 보이면 헷갈림
+          }
+          const out = [{ label: `VPVR ${head}`, value: facts.join(" · "), color: inst.color }];
           if (mode === "anchor") {
             if (note === "pick") out.push({ label: "", value: "차트에서 시작봉을 찍어 주세요 →" });
             if (note === "after") out.push({ label: "", value: "시작봉이 지금 시각보다 뒤예요" });
@@ -796,6 +851,24 @@ export const INDICATORS = {
             if (inside) out.push({ label: `지금 ${"①②③"[inside.rank - 1]} 자리`, value: ctx.fmt(inside.price), color: "#a0a6ae" });
             out.push({ label: "아래 지지", value: below ? ctx.fmt(below.price) : "없음", color: "#a0a6ae" });
             out.push({ label: "위 저항", value: above ? ctx.fmt(above.price) : "없음", color: "#a0a6ae" });
+          }
+          // 위·아래 길 (0.37.0): 둘째 줄. 신호가 아니라 길 상태 → 큰 딱지 대신 색 글자
+          if (path?.side) {
+            const [what, side, color] = PATH_TEXT[path.side]();
+            const { up, down, walls } = path;
+            const lean = !(down > 0) ? "아래 거래 없음" : !(up > 0) ? "위 거래 없음" : up >= down ? `위가 아래의 ${(up / down).toFixed(1)}배` : `아래가 위의 ${(down / up).toFixed(1)}배`;
+            const pct = (p) => {
+              const x = Math.abs(((p - last) / last) * 100);
+              return `${p >= last ? "+" : "−"}${x.toFixed(x < 1 ? 2 : 1)}%`; // 1% 안쪽은 소수 둘째 자리 (분봉에선 0.0%만 나왔다)
+            };
+            const wall = (p, name) => `${name} 벽 ${p == null ? "없음" : pct(p)}`;
+            out.push({ br: true }, { label: `${what} (${side})`, value: `${lean} · ${wall(walls.up, "위")} · ${wall(walls.down, "아래")}`, color });
+            const s = scoreNow();
+            if (s) {
+              const one = (x, name) => (x.n ? `${name} ${x.n}번 중 ${x.win}번 맞음 (${Math.round((x.win / x.n) * 100)}%)` : `${name} 없음`);
+              const few = s.long.n + s.short.n < 10 ? " · 아직 적음" : "";
+              out.push({ label: "지난 기록", value: `${one(s.short, "숏 쪽")} · ${one(s.long, "롱 쪽")}${few}`, color: "#a0a6ae" });
+            }
           }
           return out;
         },

@@ -1158,6 +1158,27 @@ section("매물대 VPVR (0.36.0)");
   check("최근 3일: 마지막 봉 − 3일보다 뒤에 시작한 첫 봉", C.recentStart(days, 3 * 86400), 8);
 }
 
+section("매물대 위·아래 길 (0.37.0)");
+{
+  const pv = C.pathVolume([{ l: 100, h: 110, v: 100 }, { l: 106, h: 108, v: 50 }, { l: 104, h: 104, v: 10 }, { l: 90, h: 95, v: 999 }], 105, 2);
+  check("가격 105에서 위·아래 2 안 거래량: 걸친 길이 비율로 (위 20+25, 아래 20+10, 먼 봉은 안 셈)", [pv.up, pv.down], [45, 30], 1e-9);
+  check("판정: 2배 이상인 쪽이 막힘 (45:30 비슷 · 60:30 숏 쪽 · 10:30 롱 쪽 · 0:0 없음 · 5:0 숏 쪽)", [C.pathSide(45, 30, 2), C.pathSide(60, 30, 2), C.pathSide(10, 30, 2), C.pathSide(0, 0, 2), C.pathSide(5, 0, 2)].map((s) => (s == null ? null : ["even", "short", "long"].indexOf(s))), [0, 1, 2, null, 1]);
+  const w = C.profileWalls({ lo: 100, step: 1, vol: [5, 1, 1, 1, 1, 6, 1] }, 102.5);
+  check("벽: 위·아래로 처음 나오는 평균보다 두꺼운 칸 (위 = 그 칸 아래 끝 105, 아래 = 위 끝 101)", [w.up, w.down], [105, 101]);
+  // 100~102에서 25봉 거래(두꺼움) → 거래량 거의 없이 99로 빠짐 → 위 두꺼움·아래 빔 = 숏 쪽. ATR은 1로 고정
+  const base = Array.from({ length: 25 }, () => ({ o: 101, h: 102, l: 100, c: 101, v: 100 }));
+  const drop = { o: 99.5, h: 99.6, l: 98.5, c: 99, v: 1 };
+  const run = (next, win = { count: 20 }) => {
+    const bars = [...base, drop, next].map((b, i) => ({ ...b, t: i * 60 }));
+    const s = C.pathScore(bars, bars.map(() => 1), { win, dist: 2, ratio: 2, hold: 20, target: 1 });
+    return [s.short.n, s.short.win, s.long.n];
+  };
+  check("채점: 숏 쪽 판정 뒤 아래로 ATR만큼 먼저 감 → 1번 중 1번 맞음 (두꺼운 곳 안에선 '비슷'이라 안 셈)", run({ o: 99, h: 99.2, l: 97.8, c: 98, v: 1 }), [1, 1, 0]);
+  check("채점: 위로 ATR만큼 먼저 감 → 틀림", run({ o: 99, h: 100.2, l: 98.8, c: 100, v: 1 }), [1, 0, 0]);
+  check("채점: 한 봉에서 위·아래 둘 다 닿으면 안 셈", run({ o: 99, h: 100.5, l: 97.5, c: 99, v: 1 }), [0, 0, 0]);
+  check("채점: 최근 N일 창(20분)도 같은 결과", run({ o: 99, h: 99.2, l: 97.8, c: 98, v: 1 }, { sec: 1200 }), [1, 1, 0]);
+}
+
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {

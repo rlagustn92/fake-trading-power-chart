@@ -583,3 +583,142 @@ export function recentStart(bars, sec) {
   }
   return lo;
 }
+
+/**
+ * 위·아래 길 (0.37.0): 지금 가격에서 위로 d, 아래로 d 안에 쌓인 거래량. 봉 거래량은 매물대와 같이 저가~고가에 걸친 길이 비율로 나눈다
+ * (고가 = 저가인 봉은 그 가격이 들어간 쪽에 전부). @returns {{up, down}}
+ */
+export function pathVolume(bars, price, d) {
+  let up = 0;
+  let down = 0;
+  for (const b of bars) {
+    if (!b.v) continue;
+    const span = b.h - b.l;
+    if (!(span > 0)) {
+      if (b.l >= price && b.l < price + d) up += b.v;
+      else if (b.l < price && b.l >= price - d) down += b.v;
+      continue;
+    }
+    up += (b.v * Math.max(0, Math.min(b.h, price + d) - Math.max(b.l, price))) / span;
+    down += (b.v * Math.max(0, Math.min(b.h, price) - Math.max(b.l, price - d))) / span;
+  }
+  return { up, down };
+}
+
+/** 위가 아래의 ratio배 이상 = "short"(위 막힘 · 아래 빈 길), 아래가 위의 ratio배 이상 = "long", 그 사이 = "even", 둘 다 0 = null */
+export function pathSide(up, down, ratio = 2) {
+  if (!(up + down > 0)) return null;
+  if (up >= down * ratio) return "short";
+  if (down >= up * ratio) return "long";
+  return "even";
+}
+
+/**
+ * 위·아래 벽 (0.37.0): 지금 가격 칸에서 위·아래로 가며 처음 나오는 '칸 평균보다 두꺼운 칸'.
+ * 위 벽 = 그 칸의 아래 끝, 아래 벽 = 그 칸의 위 끝 (가격이 거기서부터 두꺼운 거래량에 닿는다). 없으면 null
+ */
+export function profileWalls(prof, price) {
+  const { lo, step, vol } = prof;
+  const rows = vol.length;
+  const mean = vol.reduce((s, x) => s + x, 0) / rows;
+  if (!(mean > 0)) return { up: null, down: null };
+  const cur = Math.floor((price - lo) / step);
+  let up = null;
+  let down = null;
+  for (let k = Math.max(cur + 1, 0); k < rows; k++) {
+    if (vol[k] >= mean) {
+      up = lo + k * step;
+      break;
+    }
+  }
+  for (let k = Math.min(cur - 1, rows - 1); k >= 0; k--) {
+    if (vol[k] >= mean) {
+      down = lo + (k + 1) * step;
+      break;
+    }
+  }
+  return { up, down };
+}
+
+/**
+ * 위·아래 길 채점 (0.37.0): 지난 봉마다 그때까지의 봉으로 '위·아래 길'을 다시 판정해 보고, 맞았는지 센다.
+ * - 판정: 봉 i 종가 c에서 위로 d, 아래로 d (d = 그 봉 ATR × dist) 안 거래량 → pathSide
+ * - 창: win.count = 봉 i까지 count봉 · win.sec = 봉 i 시각 − sec보다 뒤 · win.from = 그 번호부터 (앵커). 창이 다 차야 판정 (minBars봉 이상)
+ * - 시험: 롱 쪽·숏 쪽이 나온 봉의 종가에서 시작, 다음 봉부터 hold봉 안에 ±(그 봉 ATR × target) 중 판정 쪽이 먼저 닿으면 맞음, 반대쪽이 먼저면 틀림.
+ *   한 봉에서 둘 다 닿음(어느 쪽이 먼저인지 모름)·hold봉 안에 둘 다 안 닿음(안 움직임)은 세지 않는다.
+ *   시험 중에는 새로 판정하지 않는다 (같은 흐름을 여러 번 세지 않기). 끝난 봉의 종가에서 다시 판정
+ * - 거래량은 촘촘한 가격 칸(평균 ATR의 1/4)에 굴려 가며 넣고 뺀다 (봉마다 처음부터 다시 세면 1분봉 10일 = 14,400봉 × 봉 수라 너무 느림)
+ * - 미래 봉을 쓰지 않는다: 판정은 봉 i까지, 결과는 i+1부터
+ * @returns {{long: {n, win}, short: {n, win}}}
+ */
+export function pathScore(bars, atrs, { win = { count: 200 }, dist = 2, ratio = 2, hold = 20, target = 1, minBars = 20 } = {}) {
+  const N = bars.length;
+  const out = { long: { n: 0, win: 0 }, short: { n: 0, win: 0 } };
+  const first = Math.max(0, win.from ?? 0);
+  if (N - first < minBars + 1) return out;
+  let gLo = Infinity;
+  let gHi = -Infinity;
+  let aSum = 0;
+  let aCnt = 0;
+  for (let i = first; i < N; i++) {
+    const b = bars[i];
+    if (b.l < gLo) gLo = b.l;
+    if (b.h > gHi) gHi = b.h;
+    if (atrs[i] > 0) {
+      aSum += atrs[i];
+      aCnt++;
+    }
+  }
+  if (!(gHi > gLo) || !aCnt) return out;
+  const g = Math.max(aSum / aCnt / 4, (gHi - gLo) / 20000);
+  const cells = Math.floor((gHi - gLo) / g) + 1;
+  const grid = new Float64Array(cells);
+  let tot = 0;
+  const cellOf = (p) => Math.max(0, Math.min(cells - 1, Math.floor((p - gLo) / g)));
+  const put = (b, sign) => {
+    if (!b.v) return;
+    tot += sign * b.v;
+    const a = cellOf(b.l);
+    const z = cellOf(b.h);
+    const span = b.h - b.l;
+    for (let k = a; k <= z; k++) {
+      const part = a === z || !(span > 0) ? 1 : Math.max(0, Math.min(b.h, gLo + (k + 1) * g) - Math.max(b.l, gLo + k * g)) / span;
+      grid[k] += sign * b.v * part;
+    }
+  };
+  const sum = (x, y) => {
+    let s = 0;
+    for (let k = cellOf(x); k <= cellOf(y); k++) {
+      const lo = gLo + k * g;
+      s += (grid[k] * Math.max(0, Math.min(y, lo + g) - Math.max(x, lo))) / g;
+    }
+    return s > tot * 1e-9 ? s : 0; // 넣고 뺀 뒤 남는 아주 작은 찌꺼기는 0
+  };
+  let w0 = first;
+  let test = null;
+  for (let i = first; i < N; i++) {
+    const b = bars[i];
+    put(b, 1);
+    if (win.count) while (i - w0 + 1 > win.count) put(bars[w0++], -1);
+    else if (win.sec) while (w0 < i && bars[w0].t <= b.t - win.sec) put(bars[w0++], -1);
+    if (test) {
+      const upHit = b.h >= test.c + test.T;
+      const dnHit = b.l <= test.c - test.T;
+      if (upHit || dnHit) {
+        if (!(upHit && dnHit)) {
+          const s = out[test.side];
+          s.n++;
+          if ((test.side === "long") === upHit) s.win++;
+        }
+        test = null;
+      } else if (i - test.i >= hold) test = null;
+    }
+    const n = i - w0 + 1;
+    const full = win.count ? n >= win.count : win.sec ? w0 > first || bars[first].t <= b.t - win.sec : true;
+    if (test || !full || n < minBars || !(atrs[i] > 0)) continue;
+    const d = atrs[i] * dist;
+    const side = pathSide(sum(b.c, b.c + d), sum(b.c - d, b.c), ratio);
+    if (side === "long" || side === "short") test = { i, c: b.c, T: atrs[i] * target, side };
+  }
+  return out;
+}

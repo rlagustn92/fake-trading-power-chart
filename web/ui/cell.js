@@ -114,6 +114,7 @@ export function createCell(env, cc) {
   let resumeT = null; // 리플레이 중에 봉을 바꿨다 → 새 봉을 다 읽으면 이 시각부터 이어 간다
   let unsubLive = null;
   let crossIdx = null;
+  let legendFrame = 0; // ctx.legendSoon (0.37.0)
   let decimals = 2;
   const htfCache = new Map(); // 다른 봉 기준 지표의 상위 봉: "봉|가격 기준|프리·애프터" → {bars, from, to, live}
   const htfLoading = new Set();
@@ -505,6 +506,19 @@ export function createCell(env, cc) {
     /** 0.36.0 매물대 앵커: 차트에서 봉 하나 고르기 → onPick({t} 또는 {d}). 근처 고점·저점에 붙는다 (Shift = 안 붙음), Esc = 취소 */
     pickBar(onPick, hint) {
       startPick(onPick, hint);
+    },
+    /**
+     * 범례 다시 그리기 (0.37.0): 지표가 그리기 밖에서 값을 새로 구했을 때 (매물대 '보이는 범위'는 화면 범위가 정해지거나 바뀔 때 계산한다).
+     * 안 하면 차트를 처음 열었을 때 범례가 "VPVR 보이는 범위"만 남고, 마우스를 올려야 지지·저항이 나왔다. 옛 봉을 가리키는 중이면 그대로
+     */
+    legendSoon() {
+      if (legendFrame) return;
+      legendFrame = 1;
+      // 지금 일이 끝난 직후 한 번 (requestAnimationFrame은 창이 가려져 있으면 안 돌아서 쓰지 않음)
+      queueMicrotask(() => {
+        legendFrame = 0;
+        if (crossIdx == null && root.isConnected) paintLegend();
+      });
     },
     /** 저장한 점({t} 또는 {d}, 그린 것과 같은 모양) → 지금 봉 번호. 소수이고, 봉 범위 밖이면 0보다 작거나 마지막 번호보다 크다 */
     barOf(pt) {
