@@ -28,7 +28,9 @@ export function createOrderLines({ list, onDrag, onToggle }) {
   let lines = new Map(); // key → 가격선
   let boxes = []; // 이름표 누르기 상자
   let drag = null;
-  let scaleHeld = false;
+  // 끄는 동안 멈춘 가격 눈금 (lockChart). 눈금은 시리즈가 아니라 차트 창의 것이라, 칸이 시리즈를 새로 만들어도(종목·봉 바꿈) 멈춘 채 남는다
+  // → 멈출 때 잡은 눈금 그대로 푼다 (옛 시리즈로 다시 찾으면 "Value is null")
+  let heldScale = null;
   let offset0 = null; // 붙이기 전 칸의 오른쪽 빈칸 (떼면 돌려놓는다)
   let paneH = 0; // 가격 창 높이 (마지막으로 그릴 때)
   const ok = (p) => Number.isFinite(p) && p > 0;
@@ -130,14 +132,19 @@ export function createOrderLines({ list, onDrag, onToggle }) {
   function lockChart(on) {
     cell.chart.applyOptions({ handleScroll: !on, handleScale: !on });
     if (on) {
-      main.priceScale().applyOptions({ autoScale: false });
-      scaleHeld = true;
+      heldScale = main.priceScale();
+      heldScale.applyOptions({ autoScale: false });
     }
   }
   function resumeScale() {
-    if (!scaleHeld || !main || drag) return; // 끄는 중에는 눈금을 계속 멈춘다 (재생이 돌아도)
-    scaleHeld = false;
-    main.priceScale().applyOptions({ autoScale: true });
+    if (!heldScale || drag) return; // 끄는 중에는 눈금을 계속 멈춘다 (재생이 돌아도)
+    const s = heldScale;
+    heldScale = null;
+    try {
+      s.applyOptions({ autoScale: true });
+    } catch {} // 칸(차트)이 이미 없어졌다
+    // 0.38.1: 전에는 여기서 옛 시리즈의 눈금을 다시 찾다가 "Value is null"로 칸 그리기를 멈췄다
+    // (이름은 새 종목인데 캔들 없이 옛 종목 이평선만). 오류를 막아도 눈금이 멈춘 채면 새 종목 캔들이 화면 밖에 있었다
   }
 
   function onDown(e) {
@@ -219,7 +226,12 @@ export function createOrderLines({ list, onDrag, onToggle }) {
       if (main !== c.main) {
         main = c.main;
         lines = new Map(); // 옛 시리즈의 선은 시리즈와 같이 사라졌다
-        scaleHeld = false;
+        if (drag) {
+          // 끄는 중에 봉·차트 종류가 바뀌었다 → 끌기는 끝낸다 (선이 옛 가격 자리에 있던 것이라)
+          drag = null;
+          c.chart.applyOptions({ handleScroll: true, handleScale: true });
+        }
+        resumeScale(); // 멈춘 눈금을 풀어 준다 (새 시리즈도 같은 눈금을 쓴다)
         main.attachPrimitive(prim);
         main.applyOptions({ autoscaleInfoProvider: autoscale });
       }

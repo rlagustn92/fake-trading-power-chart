@@ -190,7 +190,12 @@ export function createCell(env, cc) {
     markersApi = LC.createSeriesMarkers(main, []);
     estLine = null;
     applyScale();
-    env.onMain?.(api); // 모의매매 주문선이 새 시리즈에 다시 붙는다
+    try {
+      env.onMain?.(api); // 모의매매 주문선이 새 시리즈에 다시 붙는다
+    } catch (e) {
+      // 모의매매 쪽 오류가 차트 그리기(load)를 중간에 멈추지 않게 (0.38.1: 이름만 새 종목, 캔들 없이 옛 종목 이평선이 남았다)
+      console.warn("[cell] 모의매매 선 다시 붙이기 실패", e);
+    }
   }
 
   function applyScale() {

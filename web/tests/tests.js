@@ -1207,6 +1207,26 @@ section("자동 삼각형 · 지난 것 (0.38.0)");
   check("upto = 앞 110봉만 잘라 찾은 것과 같은 답 (뒤 봉을 안 봄)", [a ? 1 : 0, a?.start, a?.end, a?.apexL], [1, b?.start, b?.end, b?.apexL], 1e-9);
 }
 
+// ── 저장소 읽기: 소수 시각 (0.38.1) — Rust(i64)와 개발 서버(devserver need_int)는 소수 시각을 거절한다. db.js가 올림해서 넘긴다 ──
+section("저장소 읽기 · 소수 시각 (0.38.1)");
+{
+  const sym = "test:DBSEC";
+  await db.deleteSymbol(sym);
+  await db.putBars(sym, "1m", [0, 1, 2, 3, 4].map((k) => ({ t: 1000 + k * 60, o: k, h: k, l: k, c: k, v: 1 })));
+  let got = null;
+  let err = "";
+  try {
+    // after 1060.4 → 1061부터 (1060 봉은 1060.4보다 앞이라 빠진다), before 1180.2 → 1181 미만 (1180 봉은 들어간다)
+    got = (await db.getBars(sym, "1m", { after: 1060.4, before: 1180.2, limit: 10.5 })).map((b) => b.t);
+  } catch (e) {
+    err = e.message;
+  }
+  check(`소수 after·before·limit도 읽힘 (Date.now()/1000 그대로)${err ? ` — ${err}` : ""}`, got ?? [], [1120, 1180]);
+  const all = (await db.getBars(sym, "1m", { after: 999.5 })).map((b) => b.t);
+  check("after 999.5 → 1000 봉부터 전부", all, [1000, 1060, 1120, 1180, 1240]);
+  await db.deleteSymbol(sym);
+}
+
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {

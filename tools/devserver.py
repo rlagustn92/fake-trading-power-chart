@@ -58,6 +58,15 @@ def safe(name):
     return DATA / name
 
 
+def need_int(a, key, name, kind="i64"):
+    """Rust 명령의 정수 칸(i64·u32)은 소수가 오면 명령 자체를 거절한다 → 개발 서버도 같은 말로 거절한다.
+    0.38.1: 여기서는 소수 시각을 받아 줘서, EXE에서만 📡 실시간 판이 1초마다 실패하던 것을 못 봤다"""
+    v = a.get(key)
+    if v is None or (isinstance(v, int) and not isinstance(v, bool)):
+        return v
+    raise RuntimeError(f"invalid args `{key}` for command `{name}`: invalid type: floating point `{v}`, expected {kind}")
+
+
 def cmd(name, a, raw=None, headers=None):
     """명령 실행 → (값, 바이너리 여부)"""
     if name == "append_log":
@@ -96,6 +105,9 @@ def cmd(name, a, raw=None, headers=None):
             conn.commit()
             return len(rows), False
         if name == "db_get":
+            for k in ("before", "after"):
+                need_int(a, k, name)
+            need_int(a, "limit", name, "u32")
             before = a.get("before")
             before = 2**62 if before is None else before
             limit = a.get("limit") or 5000
@@ -114,6 +126,8 @@ def cmd(name, a, raw=None, headers=None):
             rows = conn.execute("SELECT sym, tf, MIN(t), MAX(t), COUNT(*) FROM bars GROUP BY sym, tf ORDER BY sym, tf").fetchall()
             return [{"sym": r[0], "tf": r[1], "first": r[2], "last": r[3], "count": r[4]} for r in rows], False
         if name == "db_put_events":
+            for r in a["rows"]:
+                need_int({"t": r[1]}, "t", name)
             conn.executemany("INSERT OR REPLACE INTO events VALUES (?,?,?,?,?)", [(a["sym"], r[0], r[1], r[2], r[3]) for r in a["rows"]])
             conn.commit()
             return len(a["rows"]), False
@@ -144,6 +158,7 @@ def cmd(name, a, raw=None, headers=None):
             conn.execute("VACUUM")
             return None, False
         if name == "db_gaps":
+            need_int(a, "minGap", name)
             rows = conn.execute(
                 "SELECT t, nt FROM (SELECT t, LEAD(t) OVER (ORDER BY t) AS nt FROM bars WHERE sym=? AND tf=?) WHERE nt - t > ? LIMIT 500",
                 (a["sym"], a["tf"], a["minGap"]),

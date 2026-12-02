@@ -30,8 +30,14 @@ function decode(buf) {
  * - {after, before, limit}: after 이후부터 limit개
  */
 export async function getBars(sym, tf, { before = null, after = null, limit = null } = {}) {
-  return decode(await invoke("db_get", { sym, tf, before, after, limit }));
+  return decode(await invoke("db_get", { sym, tf, before: sec(before), after: sec(after), limit: limit == null ? null : Math.max(0, Math.ceil(limit)) }));
 }
+
+/**
+ * Rust는 시각을 정수(i64)로만 받는다. 소수(Date.now() / 1000 같은 값)가 오면 명령 자체가 실패한다 (0.38.1: 📡 실시간 판이 EXE에서 1초마다 실패했다).
+ * 봉 시각은 정수이고 조건이 t >= after, t < before라서 올림해도 읽히는 봉은 같다
+ */
+const sec = (x) => (x == null ? null : Math.ceil(x));
 
 /** {first, last, count} 또는 null */
 export function range(sym, tf) {
@@ -72,7 +78,7 @@ export function metaSet(k, v) {
 
 /** 봉 사이가 minGap초보다 벌어진 곳 [[앞 봉 t, 뒤 봉 t], ...] */
 export function gaps(sym, tf, minGap) {
-  return invoke("db_gaps", { sym, tf, minGap });
+  return invoke("db_gaps", { sym, tf, minGap: Math.round(minGap) }); // Rust i64 (getBars의 sec 설명)
 }
 
 export function dbSize() {
