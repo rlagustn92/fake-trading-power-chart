@@ -57,7 +57,7 @@
   - ② 선을 끈 뒤 눈금 멈춤(`scaleHeld`)은 `runLive`의 `resumeScale`이 풀었는데 ①로 안 풀림 → 종목을 바꾸면 `createMain`이 옛 시리즈를 지운 뒤 `onMain` → `bindLiveCell` → `lines.detach` → 옛 시리즈의 `priceScale()`에서 "Value is null" → `load`가 `buildIndicators` 앞에서 멈춤.
   - 고친 것: `core/db.js` `getBars`가 before·after를 올림(조건 t >= after, t < before라 읽히는 봉 같음)·limit 정수, `gaps` minGap 반올림. `orderlines.js`는 멈출 때 잡은 PriceScaleApi(`heldScale`, 차트 창 눈금)로 풀고, 시리즈가 새로 만들어지면 끌기를 끝내고 풀어 줌 (오류만 막으면 눈금이 멈춘 채 남아 새 종목 캔들이 화면 밖이었다 — 개발 서버에서 봄). `cell.js` `createMain`은 `env.onMain` 오류를 잡아 차트를 끝까지 그림. `tools/devserver.py` `need_int`: db_get before·after·limit, db_gaps minGap, db_put_events t의 소수를 Rust와 같은 말로 거절.
   - 개발 서버 확인: 고치기 전 같은 실패 재현(📡 SOXL "실시간 확인 실패", 끄는 중 TQQQ로 바꾸면 "Value is null" + 빈 차트). 고친 뒤 📡 SOXL 현재가 41.68 → 41.74 → 41.73, 롱 평가 손익 −$23.81 → −$21.40 → −$31.02, 새로고침 뒤 포지션 그대로(5초 저장). 익절선을 끄는 중(41.92 → 42.22, 42.52)에 TQQQ·NVDA로 바꿔도 오류 없이 캔들·눈금 정상, SOXL로 돌아오면 선이 다시 붙고 손익 +$12.26. 개발 서버 기록에 고친 뒤 실패 없음. 개발용 config는 백업본으로 되돌리고, 시험 중 생긴 trades.json은 지움.
-  - 시험 285개 통과 (새 2개: 소수 after·before·limit 읽기, after 999.5 → 1000부터). **EXE 안 봄** — 사용자가 업데이트 뒤 📡 손익이 움직이는지 보기로.
+  - 시험 285개 통과 (새 2개: 소수 after·before·limit 읽기, after 999.5 → 1000부터). GitHub 빌드 성공 (3분 35초, Release v0.38.1 `FAKE-TRADING-POWER-CHART.exe` 8.8MB, 커밋 839473e). **EXE 안 봄** — 사용자가 업데이트 뒤 📡 손익이 움직이는지 보기로.
   - 사용자 📡 일지에 고장 중 기록 1건 (오늘 KORU 롱, 진입·청산 모두 멈춘 가격). 실제 가격을 알 수 없어 지우자고 제안함 — 지울지는 사용자 답 기다림 (앱을 끈 상태에서 trades.json `live.trades`에서 빼고 cash 되돌리기).
   - 고장 동안 기준점 없이 저장된 📡 판에 포지션이 있으면, 고친 버전은 켠 순간부터 따진다 (그 전 구간은 못 따짐). 사용자 판은 지금 포지션 없음.
 **나뇨띠 지표 공개 범위** (2026-11-25, 사용자 결정): 공개 파일에는 계산 방식만 쓰고 출처 이야기는 쓰지 않는다 (CLAUDE.md "0.28.0"). 정리 커밋 8d52dbe, Release v0.28.0~v0.29.1 본문도 고침. 옛 커밋에는 옛 글이 남아 있다. EXE 안 설명 글은 다음 버전 때 바뀐다.
