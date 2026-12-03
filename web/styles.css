@@ -757,3 +757,9 @@ button.tr-tog.on { background: #123526; border-color: #2b7a4b; color: #4fd69c; }
 .scan-row.miss .hint { flex: 1 1 auto; margin: 0; }
 .scan-miss summary { cursor: pointer; color: var(--muted); padding: 12px 0 8px; font-size: 15px; }
 .scan-from { color: var(--muted); font-size: 13px; font-weight: 400; }
+/* 0.40.0: 어디서 온 종목인지 꼬리표, 내 목록 칩, 종목 고르기 창은 검색 창 위에 */
+.scan-tags { color: #8fb4ff; font-size: 13px; font-weight: 400; }
+.scan-mine { flex-wrap: wrap; gap: 6px; }
+.scan-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border: 1px solid #2a3140; border-radius: 6px; font-size: 15px; }
+.scan-chip button { padding: 0 6px; min-width: 0; height: 24px; }
+#picker { z-index: 21; }

@@ -29,16 +29,21 @@ const ALLOWED_PATHS: &[(&str, &str)] = &[
     ("/api/v1/prices", "MARKET_DATA"),                        // 현재가
     ("/api/v1/candles", "MARKET_DATA_CHART"),                 // 캔들 (1m·1d)
     ("/api/v1/market-indicators/prices", "MARKET_INDICATOR"), // 코스피·코스닥 현재가
+    ("/api/v1/stocks", "STOCK"),                              // 종목 기본 정보 (발행주식수) — 🔎 시총 순위 대신 계산 (0.40.0)
+    ("/api/v1/stocks/all", "STOCK_ALL"),                      // 시장별 종목 목록 — 위와 같음, 하루 한 번
 ];
 
 // adjusted: 캔들을 실제 거래가로 받기 (FAKE TRADING 토스 1분봉 받아 쌓기, 조회용 값)
-const ALLOWED_KEYS: &[&str] = &["symbols", "symbol", "interval", "count", "before", "adjusted"];
+// market·securityType·commonShare: 종목 목록 거르기 (stocks/all)
+const ALLOWED_KEYS: &[&str] = &["symbols", "symbol", "interval", "count", "before", "adjusted", "market", "securityType", "commonShare"];
 
 /// 공식 한도의 약 70% (Market Board와 같은 값)
 fn min_interval(group: &str) -> Duration {
     Duration::from_millis(match group {
         "MARKET_DATA" => 100,
         "MARKET_DATA_CHART" => 72,
+        "STOCK" => 286,      // 초당 5회
+        "STOCK_ALL" => 1430, // 초당 1회
         _ => 143,
     })
 }
@@ -314,11 +319,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gate_allows_only_three_read_paths() {
+    fn gate_allows_only_read_paths() {
         assert_eq!(allowed_path("/api/v1/prices"), Some("MARKET_DATA"));
         assert_eq!(allowed_path("/api/v1/candles"), Some("MARKET_DATA_CHART"));
         assert_eq!(allowed_path("/api/v1/market-indicators/prices"), Some("MARKET_INDICATOR"));
-        for p in ["/api/v1/orders", "/api/v1/accounts", "/api/v1/holdings", "/oauth2/token", "/api/v1/prices/../orders", "/api/v1/stocks/all", "https://evil.example/api/v1/prices"] {
+        assert_eq!(allowed_path("/api/v1/stocks"), Some("STOCK"));
+        assert_eq!(allowed_path("/api/v1/stocks/all"), Some("STOCK_ALL"));
+        for p in ["/api/v1/orders", "/api/v1/accounts", "/api/v1/holdings", "/api/v1/buying-power", "/api/v1/conditional-orders", "/oauth2/token", "/api/v1/prices/../orders", "/api/v1/stocks/005930/warnings", "https://evil.example/api/v1/prices"] {
             assert!(allowed_path(p).is_none(), "{p}");
         }
     }

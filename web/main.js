@@ -490,26 +490,31 @@ const alertPanel = createAlertPanel($("#alerts"), {
   },
 });
 
-// 🔎 조건 검색 (0.39.0): 걸린 종목을 누르면 선택된 칸이 그 종목 일봉으로
+// 🔎 조건 검색 (0.39.0 → 0.40.0): 걸린 종목을 누르면 선택된 칸이 그 종목·검색한 봉으로
+const SCAN_RANGE = { "4h": "3M", "1D": "6M", "1W": "3Y", "1M": "10Y" }; // 이평선과 넘은 자리가 보이는 기간
 const scanPanel = createScanPanel($("#scan"), {
   cfg,
   data,
-  onPick: (id) => {
+  onPick: (id, tf = "1D") => {
     if (mode !== "chart") setMode("chart");
     grid.setSymbol(id);
     const c = grid.current;
-    if (c && c.tf !== "1D") c.setTimeframe("1D");
-    // 20일선 돌파가 보이게 최근 6개월로 (칸의 기본 범위 맞추기가 끝난 다음 프레임에)
+    // 툴바에서 봉을 누른 것과 같은 길 (툴바 표시·칸 맞추기도 같이)
+    if (c && c.tf !== tf) grid.setTimeframe(tf);
+    const range = SCAN_RANGE[tf] ?? "6M";
+    // 칸의 기본 범위 맞추기가 끝난 다음 프레임에
     c?.whenReady?.().then(() =>
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
           if (c.info?.id !== id) return;
-          c.setRange("6M");
-          if (c === grid.current) status.setMode(true, "6M"); // 아래 기간 버튼 표시도
+          c.setRange(range);
+          if (c === grid.current) status.setMode(tf !== "4h", range); // 아래 기간 버튼 표시도
         })
       )
     );
   },
+  // 내 목록 더하기: 종목 고르기 창(검색 창 위에 뜬다)에서 고른 종목을 검색에만 쓴다 (관심종목에는 안 넣음)
+  pickSymbol: (cb) => pickerFor(cb),
 });
 
 function setSidebar(on) {
@@ -696,6 +701,8 @@ addEventListener("keydown", (e) => {
     hideTip();
     if (closeMenu()) return; // 메뉴만 닫는다 (크게 본 칸은 그대로)
     if (overlays().length) {
+      // 🔎 검색 창 위에 띄운 종목 고르기 창(내 목록 더하기)이면 그것만 닫는다
+      if (picker.isOpen && overlays().length > 1) return picker.close();
       for (const o of overlays()) o.close();
       return;
     }

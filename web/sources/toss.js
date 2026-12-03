@@ -1,4 +1,4 @@
-// 토스증권 (국내·미국 주식, 코스피·코스닥 현재가 1순위). 모든 호출은 Rust 관문 `toss_get`(조회 전용, 시세 3개 경로)으로만.
+// 토스증권 (국내·미국 주식, 코스피·코스닥 현재가 1순위). 모든 호출은 Rust 관문 `toss_get`(조회 전용 5개 경로: 시세 3 + 종목 정보 2)으로만.
 // 키·토큰은 같은 PC의 Market Board와 같이 쓴다 (src-tauri/src/toss.rs) → 서로 끊지 않는다.
 // 다른 PC가 토큰을 가져가면 '대기' → Yahoo로 대신 보여준다.
 import { invoke, inTauri, logInfo } from "../platform.js";
@@ -66,9 +66,14 @@ export async function prices(ids) {
   const idx = ids.filter((id) => id in INDEX);
   if (stocks.length) {
     const byCode = new Map(stocks.map((id) => [code(id), id]));
-    for (const r of (await call("/api/v1/prices", { symbols: [...byCode.keys()].join(",") })) ?? []) {
-      const id = byCode.get(r.symbol);
-      if (id && +r.lastPrice > 0) out.set(id, { price: +r.lastPrice, ts: now });
+    const codes = [...byCode.keys()];
+    // 한 번에 200개까지 (토스 문서) — 🔎 조건 검색은 160개쯤을 한꺼번에 묻는다
+    for (let k = 0; k < codes.length; k += 200) {
+      for (const r of (await call("/api/v1/prices", { symbols: codes.slice(k, k + 200).join(",") })) ?? []) {
+        const id = byCode.get(r.symbol);
+        // ts = 받은 시각 (실시간 판단용), at = 토스가 적은 체결 시각 (🔎 조건 검색이 정규장 가격인지 가린다)
+        if (id && +r.lastPrice > 0) out.set(id, { price: +r.lastPrice, ts: now, at: r.timestamp ? Date.parse(r.timestamp) / 1000 : null });
+      }
     }
   }
   if (idx.length) {
@@ -102,4 +107,35 @@ export async function candlesPage(id, { interval = "1m", count = 200, before = n
   // 수정주가가 아닌 실제 거래가로 (저장소는 실제 거래가, 분할은 화면에서 반영 — 야후 분봉과 같은 규칙)
   const page = await call("/api/v1/candles", { symbol: code(id), interval, count, before: kst, adjusted: "false" });
   return { rows: toRows(page), next: page?.nextBefore ?? null };
+}
+
+// ── 🔎 시총 순위 대신 계산 (0.40.0): 네이버 순위를 못 받을 때만 ──
+// 토스는 시총 순위를 주지 않는다 → 보통주 목록 × 발행주식수 × 현재가로 계산 (core/ranks.js)
+
+/** 시장 하나의 보통주 목록 (KOSPI·KOSDAQ·NYSE·NASDAQ) → [{symbol, name}]. 하루 한 번이면 된다 (토스 문서) */
+export async function stocksAll(market) {
+  const rows = await call("/api/v1/stocks/all", { market, securityType: "STOCK", commonShare: "true" });
+  return (rows ?? []).map((r) => ({ symbol: r.symbol, name: r.name }));
+}
+
+/** 발행주식수 (200개씩) → Map(symbol → 주식 수) */
+export async function sharesOf(symbols) {
+  const out = new Map();
+  for (let k = 0; k < symbols.length; k += 200) {
+    for (const r of (await call("/api/v1/stocks", { symbols: symbols.slice(k, k + 200).join(",") })) ?? []) {
+      if (+r.sharesOutstanding > 0) out.set(r.symbol, +r.sharesOutstanding);
+    }
+  }
+  return out;
+}
+
+/** 토스 심볼 그대로 현재가 (200개씩) → Map(symbol → {price, at}) */
+export async function pricesRaw(symbols) {
+  const out = new Map();
+  for (let k = 0; k < symbols.length; k += 200) {
+    for (const r of (await call("/api/v1/prices", { symbols: symbols.slice(k, k + 200).join(",") })) ?? []) {
+      if (+r.lastPrice > 0) out.set(r.symbol, { price: +r.lastPrice, at: r.timestamp ? Date.parse(r.timestamp) / 1000 : null });
+    }
+  }
+  return out;
 }

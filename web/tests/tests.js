@@ -1275,10 +1275,103 @@ section("조건 검색 (일봉 이평 돌파)");
   check(`관심종목 → 찾을 종목, 같은 주식은 한 번 (${stGot})`, stGot === "QQQ<bn:QQQUSDT ^NDX NVDA<bn:NVDAUSDT | bn:BTCUSDT KRW=X" ? 1 : 0, 1);
 }
 
+// ── 🔎 조건 검색 넓히기 (0.40.0): 골든·데드크로스, 시총·거래대금 순위, 시장별 대상 ──
+section("조건 검색 (골크·데크 · 순위 · 대상)");
+{
+  const { maPair, scanCalc, lenName, buildTargets } = await import("../core/scan.js");
+  const D = 20000 * 86400;
+  const mk = (cs) => cs.map((c, i) => ({ t: D + (i - cs.length + 1) * 86400, o: c, h: c, l: c, c, v: 1 }));
+  const enc = (r) => (r ? [r.hit ? 1 : 0, r.ago ?? -1, r.back ? 1 : 0] : [-9]);
+  // 2선·4선: 마지막 봉에서 2선(10.5)이 4선(10.25)을 넘는다 (앞 봉 2선 9.5 ≤ 4선 9.75)
+  const up = [10, 10, 10, 10, 10, 9, 12];
+  check("골든크로스 (2선이 4선 위로) · 오늘", enc(maPair(mk(up), { fast: 2, slow: 4 })), [1, 0, 0]);
+  check("데드크로스는 반대 모양에서 · 오늘", enc(maPair(mk([10, 10, 10, 10, 10, 11, 8]), { fast: 2, slow: 4, dir: "down" })), [1, 0, 0]);
+  check("골크 뒤 2선이 다시 4선 아래 → 안 걸림 · 되돌아감", enc(maPair(mk([...up, 6]), { fast: 2, slow: 4, within: 3 })), [0, 1, 1]);
+  check("봉이 긴 선 + 1보다 적으면 null", enc(maPair(mk([10, 10, 10, 10]), { fast: 2, slow: 4 })), [-9]);
+  const g = maPair(mk(up), { fast: 2, slow: 4 });
+  check("두 선 간격 % (10.5 ÷ 10.25 − 1)", g.dist, (10.5 / 10.25 - 1) * 100);
+  check("scanCalc: gc → maPair, ma_up → maCross", [scanCalc(mk(up), { cond: "gc", fast: 2, slow: 4, within: 1 }).hit ? 1 : 0, scanCalc(mk([10, 10, 10, 10, 9, 12]), { cond: "ma_up", len: 3, within: 1 }).hit ? 1 : 0], [1, 1]);
+  check("선 이름: 일·주·월·4시간", ["1D", "1W", "1M", "4h"].map((tf) => lenName(20, tf)).join(",") === "20일선,20주선,20개월선,20선(4시간)" ? 1 : 0, 1);
+
+  // 네이버 시총 순위: 국장은 ETF·우선주 빼고, 미국은 두 거래소를 합쳐 줄 세우고 같은 회사(A·C주)·한국 ADR은 한 번만/빼기
+  const { parseNaverKr, parseNaverUs, capRank, bnRank } = await import("../core/ranks.js");
+  const kr = parseNaverKr(
+    { stocks: [
+      { itemCode: "005930", stockName: "삼성전자", stockEndType: "stock", marketValue: "11,680,865", closePrice: "199,800", localTradedAt: "2026-12-03T11:05:21+09:00" },
+      { itemCode: "005935", stockName: "삼성전자우", stockEndType: "stock", marketValue: "1,320,703", closePrice: "164,600" },
+      { itemCode: "069500", stockName: "KODEX 200", stockEndType: "etf", marketValue: "221,878", closePrice: "86,250" },
+      { itemCode: "000660", stockName: "SK하이닉스", stockEndType: "stock", marketValue: "9,372,156", closePrice: "1,326,000" },
+    ] },
+    "KOSPI",
+    30
+  );
+  check(`네이버 코스피: ETF·우선주 뺌 (${kr.map((x) => x.id).join(" ")})`, kr.map((x) => x.id).join(" ") === "005930.KS 000660.KS" ? 1 : 0, 1);
+  check("네이버 코스피: 시총(억 원 → 원)·가격·시각", [kr[0].cap, kr[0].price, kr[0].at], [11680865e8, 199800, Date.parse("2026-12-03T11:05:21+09:00") / 1000]);
+  check("네이버 코스닥 → .KQ", parseNaverKr({ stocks: [{ itemCode: "196170", stockName: "알테오젠", stockEndType: "stock", marketValue: "1", closePrice: "1" }] }, "KOSDAQ", 30)[0].id === "196170.KQ" ? 1 : 0, 1);
+  const us = parseNaverUs(
+    [
+      { stocks: [
+        { symbolCode: "AAPL", stockName: "애플", stockNameEng: "Apple Inc.", stockEndType: "stock", marketValueRaw: "5100", closePriceRaw: "350.95", localTradedAt: "2026-12-02T16:00:00-05:00" },
+        { symbolCode: "GOOGL", stockName: "알파벳 Class A", stockNameEng: "Alphabet Inc. Class A", stockEndType: "stock", marketValueRaw: "1958" },
+        { symbolCode: "GOOG", stockName: "알파벳 Class C", stockNameEng: "Alphabet Inc. Class C", stockEndType: "stock", marketValueRaw: "1609" },
+        { symbolCode: "SKHY", stockName: "SK하이닉스 ADR", stockNameEng: "SK hynix Inc. ADR", stockEndType: "stock", marketValueRaw: "934" },
+      ] },
+      { stocks: [
+        { symbolCode: "TSM", stockName: "TSMC ADR", stockNameEng: "Taiwan Semiconductor ADR", stockEndType: "stock", marketValueRaw: "1922" },
+        { symbolCode: "BRK B", stockName: "버크셔 Class B", stockNameEng: "Berkshire Hathaway Inc. Class B", stockEndType: "stock", marketValueRaw: "808" },
+        { symbolCode: "BRK A", stockName: "버크셔 Class A", stockNameEng: "Berkshire Hathaway Inc. Class A", stockEndType: "stock", marketValueRaw: "415" },
+      ] },
+    ],
+    100
+  );
+  check(`네이버 미국: 합쳐서 시총 순, A·C주 한 번, 한국 ADR 뺌 (${us.map((x) => x.id).join(" ")})`, us.map((x) => x.id).join(" ") === "AAPL GOOGL TSM BRK-B" ? 1 : 0, 1);
+  check("네이버 미국: 정규장 종가와 시각", [us[0].price, us[0].at], [350.95, Date.parse("2026-12-02T16:00:00-05:00") / 1000]);
+  check("네이버 미국: n개까지만", parseNaverUs([{ stocks: [{ symbolCode: "A", stockNameEng: "A", stockEndType: "stock", marketValueRaw: "3" }, { symbolCode: "B", stockNameEng: "B", stockEndType: "stock", marketValueRaw: "2" }] }], 1).length, 1);
+
+  // 토스로 계산 (네이버가 막혔을 때): 주식 수 × 현재가, 값이 없는 종목은 뺌
+  const cr = capRank(
+    [{ symbol: "005930", name: "삼성전자" }, { symbol: "000660", name: "SK하이닉스" }, { symbol: "000001", name: "없음" }],
+    new Map([["005930", 5.9e9], ["000660", 7.3e8], ["000001", 1e9]]),
+    new Map([["005930", { price: 199800, at: 1 }], ["000660", { price: 1326000, at: 2 }]]),
+    30,
+    (s) => `${s}.KS`
+  );
+  check(`토스 계산 시총 순위 (${cr.map((x) => x.id).join(" ")})`, cr.map((x) => x.id).join(" ") === "005930.KS 000660.KS" ? 1 : 0, 1);
+
+  // 바이낸스 거래대금 순위: 주식·원자재 선물(상장 전 뺌) / USDT 코인 선물 (상장 30일 안 된 것 뺌)
+  const NOW = D;
+  const bsym = new Map([
+    ["SOXLUSDT", { type: "TRADIFI_PERPETUAL", underlying: "EQUITY", base: "SOXL" }],
+    ["XAUUSDT", { type: "TRADIFI_PERPETUAL", underlying: "COMMODITY", base: "XAU" }],
+    ["NEWUSDT", { type: "TRADIFI_PERPETUAL", underlying: "PREMARKET", base: "NEW" }],
+    ["BTCUSDT", { type: "PERPETUAL", underlying: "COIN", base: "BTC", quote: "USDT", since: NOW - 2000 * 86400 }],
+    ["BTCUSDC", { type: "PERPETUAL", underlying: "COIN", base: "BTC", quote: "USDC", since: NOW - 900 * 86400 }],
+    ["FRESHUSDT", { type: "PERPETUAL", underlying: "COIN", base: "FRESH", quote: "USDT", since: NOW - 5 * 86400 }],
+    ["ETHUSDT", { type: "PERPETUAL", underlying: "COIN", base: "ETH" }],
+    ["BTCDOMUSDT", { type: "PERPETUAL", underlying: "INDEX", base: "BTCDOM", quote: "USDT" }],
+  ]);
+  const vol = new Map([["SOXLUSDT", 4e9], ["XAUUSDT", 2e9], ["NEWUSDT", 9e9], ["BTCUSDT", 1e10], ["BTCUSDC", 2e9], ["FRESHUSDT", 3e9], ["ETHUSDT", 5e9], ["BTCDOMUSDT", 1e6]]);
+  check("바이낸스 주식·원자재 선물 거래대금 순 (상장 전 뺌)", bnRank(bsym, vol, "tradfi", 30, NOW).map((x) => x.id).join(" ") === "bn:SOXLUSDT bn:XAUUSDT" ? 1 : 0, 1);
+  check("바이낸스 코인 선물: USDT만 · 갓 상장 뺌 · 지수 뺌", bnRank(bsym, vol, "coin", 30, NOW).map((x) => x.id).join(" ") === "bn:BTCUSDT bn:ETHUSDT" ? 1 : 0, 1);
+
+  // 시장별 대상: 본장 = 주식(24h 선물은 본장 주식으로), 24시간 = 선물·코인 그대로. 같은 종목은 한 번, 어디서 왔는지 꼬리표
+  const bnm = new Map([["NVDAUSDT", { underlying: "EQUITY", base: "NVDA" }], ["BTCUSDT", { underlying: "COIN", base: "BTC" }]]);
+  const ranks = { kospi: [{ id: "005930.KS" }, { id: "000660.KS" }], us: [{ id: "NVDA" }, { id: "AAPL" }], coin: [{ id: "bn:BTCUSDT" }, { id: "bn:ETHUSDT" }] };
+  const tag = (x) => `${x.id}${x.from ? `<${x.from}` : ""}[${x.tags.join(",")}]`;
+  const s1 = buildTargets("stock", { watch: ["bn:NVDAUSDT", "bn:BTCUSDT"], mine: ["005930.KS"], ranks }, bnm);
+  check(
+    `본장: 관심 선물 → 주식, 코인 뺌, 순위와 겹치면 꼬리표만 (${s1.targets.map(tag).join(" ")} | ${s1.skipped.join(" ")})`,
+    `${s1.targets.map(tag).join(" ")} | ${s1.skipped.join(" ")}` === "NVDA<bn:NVDAUSDT[관심,미국 1위] 005930.KS[내 목록,코스피 1위] 000660.KS[코스피 2위] AAPL[미국 2위] | bn:BTCUSDT" ? 1 : 0,
+    1
+  );
+  const s2 = buildTargets("perp", { watch: ["bn:NVDAUSDT", "QQQ", "bn:BTCUSDT"], mine: [], ranks }, bnm);
+  check(`24시간: 선물·코인 그대로, 주식 뺌 (${s2.targets.map(tag).join(" ")} | ${s2.skipped.join(" ")})`, `${s2.targets.map(tag).join(" ")} | ${s2.skipped.join(" ")}` === "bn:NVDAUSDT[관심] bn:BTCUSDT[관심,코인 1위] bn:ETHUSDT[코인 2위] | QQQ" ? 1 : 0, 1);
+}
+
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {
-  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/scan", "core/series", "core/session", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "ui/welcome"];
+  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "ui/welcome"];
   const broken = [];
   for (const m of MODULES) {
     try {

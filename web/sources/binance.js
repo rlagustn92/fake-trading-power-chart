@@ -7,7 +7,8 @@ import { setSourceStatus } from "./status.js";
 
 const REST = "https://fapi.binance.com";
 const WS = "wss://fstream.binance.com/market/stream";
-export const TF = { "1m": "1m", "3m": "3m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1h", "4h": "4h", "1D": "1d", "1W": "1w" };
+// 1M(월봉)은 🔎 조건 검색만 받는다 (차트 월봉은 저장된 일봉을 묶는다)
+export const TF = { "1m": "1m", "3m": "3m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1h", "4h": "4h", "1D": "1d", "1W": "1w", "1M": "1M" };
 const DAY_MS = 86400e3;
 const queue = createLimiter(2, 200);
 
@@ -60,21 +61,31 @@ export async function klines(symbol, tf, { startSec = null, endSec = null, limit
   }
 }
 
-/** TradFi 무기한선물 목록 (하루 한 번만 다시 받고 캐시) → Map(symbol → {type, underlying}) */
+/** TradFi 무기한선물 목록 (하루 한 번만 다시 받고 캐시) → Map(symbol → {type, underlying, base, quote, since(상장 유닉스 초)}) */
 export async function symbols() {
   const cache = await loadFile("binance_symbols.json");
-  if (cache && Date.now() - cache.ts < DAY_MS) return new Map(cache.symbols);
+  // v2 (0.40.0): quote·since가 더해졌다 → 옛 캐시는 하루를 안 기다리고 다시 받는다
+  if (cache?.v === 2 && Date.now() - cache.ts < DAY_MS) return new Map(cache.symbols);
   try {
     const d = await getJson(`${REST}/fapi/v1/exchangeInfo`);
     const list = d.symbols
       .filter((s) => s.status === "TRADING" && (s.contractType === "TRADIFI_PERPETUAL" || s.contractType === "PERPETUAL"))
-      .map((s) => [s.symbol, { type: s.contractType, underlying: s.underlyingType, base: s.baseAsset }]);
-    saveFile("binance_symbols.json", { ts: Date.now(), symbols: list });
+      .map((s) => [s.symbol, { type: s.contractType, underlying: s.underlyingType, base: s.baseAsset, quote: s.quoteAsset, since: s.onboardDate ? Math.floor(s.onboardDate / 1000) : null }]);
+    saveFile("binance_symbols.json", { v: 2, ts: Date.now(), symbols: list });
     return new Map(list);
   } catch (e) {
     console.warn("[binance] exchangeInfo 실패", e);
     return cache ? new Map(cache.symbols) : new Map();
   }
+}
+
+/**
+ * 24시간 거래대금 (🔎 조건 검색 순위, 0.40.0) → Map(symbol → 거래대금 USDT). 모든 종목 한 번에 (무게 40)
+ */
+export async function volumes24h() {
+  await takeBudget(40, false);
+  const rows = await queue(() => getJson(`${REST}/fapi/v1/ticker/24hr`));
+  return new Map(rows.map((r) => [r.symbol, +r.quoteVolume || 0]));
 }
 
 // ── 실시간 ──

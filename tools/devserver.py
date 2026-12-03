@@ -27,6 +27,8 @@ ALLOWED_HOSTS = {
     "query1.finance.yahoo.com",
     "query2.finance.yahoo.com",
     "fapi.binance.com",
+    "m.stock.naver.com",
+    "api.stock.naver.com",
     "www.okx.com",
     "api.hyperliquid.xyz",
     "cdn.cboe.com",

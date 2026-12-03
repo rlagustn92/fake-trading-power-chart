@@ -23,7 +23,9 @@
         { "url": "https://nfs.faireconomy.media/*" },
         { "url": "https://markets.newyorkfed.org/*" },
         { "url": "https://www.federalreserve.gov/*" },
-        { "url": "https://www.clevelandfed.org/*" }
+        { "url": "https://www.clevelandfed.org/*" },
+        { "url": "https://m.stock.naver.com/*" },
+        { "url": "https://api.stock.naver.com/*" }
       ]
     }
   ]
