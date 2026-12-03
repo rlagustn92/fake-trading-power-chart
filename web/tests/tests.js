@@ -283,7 +283,7 @@ check("XIRR: 1년 뒤 10% → 10%", xirr([[0, -1000], [365 * day, 1100]]), 0.1, 
       }
       if (bad.length) console.warn("[시험] 매매 방식 지표", bad);
       check(`매매 방식 지표 9개: 5분봉·일봉에서 오류 없이 그려지고 범례가 나온다${bad.length ? ` — ${bad.join(" / ")}` : ""}`, bad.length, 0);
-      check("매매 방식 지표 12개 (0.28.0 나뇨띠 지표 · 0.32.0 고점·저점 % 포함): 설명서(쓰는 봉·보는 법)가 있고 지표 창 맨 위에 나온다", [GUIDE_ORDER.length, GUIDE_ORDER.filter((id) => EXPLAIN[id]?.one && /\[/.test(EXPLAIN[id].read)).length, yes(ORDER.slice(0, GUIDE_ORDER.length).join() === GUIDE_ORDER.join())], [12, 12, 1]);
+      check("매매 방식 지표 13개 (0.28.0 나뇨띠 지표 · 0.32.0 고점·저점 % · 0.41.0 워뇨띠 지표 포함): 설명서(쓰는 봉·보는 법)가 있고 지표 창 맨 위에 나온다", [GUIDE_ORDER.length, GUIDE_ORDER.filter((id) => EXPLAIN[id]?.one && /\[/.test(EXPLAIN[id].read)).length, yes(ORDER.slice(0, GUIDE_ORDER.length).join() === GUIDE_ORDER.join())], [13, 13, 1]);
       // 0.22.0 딱지: 신호를 내는 지표는 범례가 '롱 후보·숏 후보·쉼' 한 줄로 시작하고, 기본은 그 한 줄뿐 (자세한 글자는 설정에서)
       const SIG = ["regime", "sixma", "pull20", "setup50", "pistol", "lshape", "vwapswing", "barread"];
       const badgeOf = (id, detail) => {
@@ -381,6 +381,56 @@ check("XIRR: 1년 뒤 10% → 10%", xirr([[0, -1000], [365 * day, 1100]]), 0.1, 
       nhd.render(rw, 0);
       const pn = nhd.panel(rw.length - 1);
       check("나뇨띠 지표: 표 9줄 순서 (현재 추세 … 가까운 영역) + 한 줄 요약", [pn?.rows.map((r) => r.label).join("|") === "현재 추세|큰 시간봉|프랙탈|구름 이격|2·4·6·8|시장 활동|관찰 기준|매물영역|가까운 영역", !!pn?.summary].map(yes), [1, 1]);
+      // ── 0.41.0 워뇨띠 지표: 1시간 변화 · 급변 끝 신호 · 사다리 1:2:3 · 보수적 진행 ──
+      const WY = await import("../indicators/wonyotti.js");
+      const m5 = (cs) => cs.map((c, k) => ({ t: k * 300, o: c, h: c, l: c, c }));
+      const wch = WY.hourChanges(m5([...Array(12).fill(100), 110]));
+      const wgap = WY.hourChanges([{ t: 0, c: 100 }, { t: 10800, c: 120 }]);
+      check("워뇨띠 1시간 변화: 12봉(1시간) 전 대비 +10% · 1시간이 안 찼으면 없음 · 2시간 넘게 빈 곳을 건너면 없음", [wch[12], wch[11], wgap[1]], [0.1, null, null]);
+      // 시험 봉 (5분봉): 0~399 = 100 ± 0.3 물결 (평소 1시간 움직임 약 0.4%) → 400~411 = 봉마다 −0.4 급락 → 412~459 바닥에서 쉼 → 460~471 또 급락 → 쉼
+      const wcs = [];
+      for (let k = 0; k < 521; k++) wcs.push(k < 400 ? 100 + 0.3 * Math.sin(k / 5) : (k >= 400 && k < 412) || (k >= 460 && k < 472) ? wcs[k - 1] - 0.4 : wcs[k - 1]);
+      const wsp = wcs.map((c, k) => { const o = k ? wcs[k - 1] : c; return { t: k * 300, o, c, h: Math.max(o, c) + 0.05, l: Math.min(o, c) - 0.05, v: 1 }; });
+      const sp = WY.findSpikes(wsp);
+      check("급변 끝 신호: 급락 두 번에 롱 신호 두 번 (첫 급락은 400번 봉 · 두 번째는 460~462번) · 계속 내리는 봉은 30분 안이라 새 신호 아님 · 물결에서는 없음", [sp.length, sp.filter((s) => !s.short).length, sp[0]?.i, yes(sp[1]?.i >= 460 && sp[1]?.i <= 462)], [2, 2, 400, 1]);
+      check("급변 끝 신호: 미래 봉을 안 본다 (430번 봉까지만 준 것 = 전체에서 430번까지) · from부터만 내도 30분 앞을 보고 같은 신호", [sp.filter((s) => s.i <= 430).map((s) => s.i).join() === WY.findSpikes(wsp, { upto: 430 }).map((s) => s.i).join(), sp.filter((s) => s.i >= 450).map((s) => s.i).join() === WY.findSpikes(wsp, { from: 450 }).map((s) => s.i).join(), WY.findSpikes(wsp, { from: 405 }).length === 1].map(yes), [1, 1, 1]);
+      const wmir = wsp.map((b) => ({ ...b, o: 10000 / b.o, c: 10000 / b.c, h: 10000 / b.l, l: 10000 / b.h }));
+      const spm = WY.findSpikes(wmir);
+      check("급변 끝 신호: 위아래를 뒤집은 봉(급등)에서는 숏 신호 두 번 · 숏 끄면 없음", [spm.length, spm.filter((s) => s.short).length, WY.findSpikes(wmir, { shorts: false }).length], [2, 2, 0]);
+      const g400 = WY.spikeCheck(wsp, 400);
+      const g300 = WY.spikeCheck(wsp, 300);
+      check("조건 확인 (기다리는 중 글자): 400번 봉 = 롱 쪽 평소의 2배 넘음 ✓ · 1시간 바닥 ✓ · 하루 아래쪽 ✓ · 300번 봉(물결) = 2배 안 됨", [yes(!g400.short), yes(g400.x >= 2), yes(g400.edge1), yes(g400.edge24), yes(g300.x < 2)], [1, 1, 1, 1, 1]);
+      const lp = WY.ladderPlan({ entry: 100 });
+      check("사다리 롱 100: ① 100 · ② 99.6 · ③ 99.2 · 손절 98.5 · 익절 = 찬 칸 평단 +0.3% (1칸 100.3 · 2칸 100.0325 · 3칸 99.7651)", [...lp.steps.map((s) => s.price), lp.stop, ...lp.tpAt], [100, 99.6, 99.2, 98.5, 100.3, 100.0325333, 99.7650667], 1e-6);
+      const lps = WY.ladderPlan({ entry: 100, short: true });
+      const lpx = WY.ladderPlan({ entry: 100 }, { sl: 0.6 });
+      check("사다리 숏 100: ② 100.4 · ③ 100.8 · 손절 101.5 · 1칸 익절 99.7 / 손절 0.6%면 손절 너머의 ③은 안 씀", [lps.steps[1].price, lps.steps[2].price, lps.stop, lps.tpAt[0], ...lpx.steps.map((s) => yes(s.ok)), lpx.tpAt[2]], [100.4, 100.8, 101.5, 99.7, 1, 1, 0, lpx.tpAt[1]], 1e-9);
+      const wb = (rows) => rows.map(([h, l, c], k) => ({ t: k * 300, o: c, h, l, c }));
+      const L0 = { i: 0, short: false, entry: 100 };
+      const rA = WY.runLadder(wb([[100, 100, 100], [100.4, 99.9, 100.2]]), L0);
+      const rB = WY.runLadder(wb([[100, 100, 100], [100.5, 99.5, 100], [100.1, 99.9, 100]]), L0);
+      const rC = WY.runLadder(wb([[100, 100, 100], [100, 98.4, 98.6]]), L0);
+      check("사다리 진행: 1칸에서 익절 100.3 → 평단 +0.3% · 계획 전체 +0.05% (1/6만 들었으니)", [rA.end.k, yes(rA.end.kind === "tp"), rA.end.price, rA.end.ret, rA.end.full], [1, 1, 100.3, 0.3, 0.05], 1e-9);
+      check("사다리 진행: ②가 찬 봉에서는 위로 익절선에 닿아도 익절로 안 셈 (봉 안 순서를 모름) → 다음 봉에서 2칸 익절 · 계획 전체 +0.15%", [rB.end.k, rB.stage, yes(rB.end.kind === "tp"), rB.end.full], [2, 2, 1, 0.15], 1e-9);
+      check("사다리 진행: 한 봉에 ②③이 차고 손절까지 → 3칸 손절, 평단 99.4667 대비 −0.97%", [rC.end.k, rC.stage, yes(rC.end.kind === "sl"), rC.end.ret], [1, 3, 1, -0.9718499], 1e-6);
+      const flatW = wb(Array(14).fill([100.05, 99.95, 100]));
+      const rD = WY.runLadder(flatW, L0, { hold: 1 });
+      const rD2 = WY.runLadder(flatW, L0, { hold: 1 }, 11, 11);
+      const rB1 = WY.runLadder(wb([[100, 100, 100], [100.5, 99.5, 100], [100.1, 99.9, 100]]), L0, {}, 1);
+      check("사다리 시간 정리: 1시간이면 12번 봉 종가로 정리 · 11번 봉까지만 보면 아직 (5분 남음) · 1번 봉까지만 보면 2칸 들고 있음 (미래 안 봄)", [rD.end.k, yes(rD.end.kind === "time"), yes(rD2.end == null), rD2.left, yes(rB1.end == null), rB1.stage, rB1.avg], [12, 1, 1, 300, 1, 2, 99.7333333], 1e-6);
+      const rF = WY.runLadder(wb([[100, 100, 100], [100.1, 99.6, 99.8]]), { i: 0, short: true, entry: 100 });
+      check("사다리 숏: 99.7 익절 → 평단 +0.3%", [yes(rF.end.kind === "tp"), rF.end.ret], [1, 0.3], 1e-9);
+      const ls1 = WY.ladderStats([rA, rC, rB], 1);
+      const ls2 = WY.ladderStats([rA, rC, rB], 2);
+      check("지난 성적: 그 봉까지 끝난 것만 셈 (1번 봉 = 이김 1 · 짐 1, 2번 봉 = 이김 2 · 짐 1, 평균 −0.2573%)", [ls1.w, ls1.l, ls2.w, ls2.l, ls2.avg], [1, 1, 2, 1, (0.05 - 0.9718499 + 0.15) / 3], 1e-6);
+      const why = (hd, i) => hd.legend(i)[0];
+      const whd = IND.wonyotti.make(mkCtx("5m"), wd({ id: "wonyotti" }));
+      whd.render(wsp, 0);
+      const wl = [400, 402, 405].map((i) => why(whd, i));
+      check("워뇨띠 지표 딱지: 400번 봉 = ▲ 롱 ① 1칸 진입 · 402번 = 3칸 들고 있음 · 405번 = ✕ 손절로 끝 (404번 봉에서) · 신호 목록 2개", [yes(wl[0].badge === "long" && /① 1칸 진입/.test(wl[0].label)), yes(/3칸 들고 있음/.test(wl[1].label)), yes(wl[2].badge === "rest" && /손절로 끝/.test(wl[2].label)), whd.signals().length, yes(Math.abs(whd.signals()[0].stop - wsp[400].c * 0.985) < 1e-9)], [1, 1, 1, 2, 1]);
+      const whd1 = IND.wonyotti.make(mkCtx("1D"), wd({ id: "wonyotti" }));
+      whd1.render(wsp, 0);
+      check("워뇨띠 지표: 1·3·5·15분봉 전용 (일봉이면 쉼 + 안내, 신호 없음)", [yes(why(whd1, 400).badge === "rest" && /분봉/.test(why(whd1, 400).value)), whd1.signals().length], [1, 0]);
     }
   }
   // 오프닝 레인지: 9:30~9:45(15분) 고가·저가는 9:45 봉부터, 다음 날은 다시
@@ -1371,7 +1421,7 @@ section("조건 검색 (골크·데크 · 순위 · 대상)");
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {
-  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "ui/welcome"];
+  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "ui/welcome"];
   const broken = [];
   for (const m of MODULES) {
     try {

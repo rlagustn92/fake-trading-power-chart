@@ -5,6 +5,7 @@
 import * as C from "./calc.js";
 import * as S from "./setups.js";
 import * as CB from "./cloudboard.js";
+import * as W from "./wonyotti.js";
 import { Levels, Bands, Boxes } from "../ui/primitives.js";
 import { upColor, downColor, tpColor, rgba } from "../core/colors.js";
 import { isDailyTf, TF_SEC } from "../core/bars.js";
@@ -609,6 +610,174 @@ export function guideIndicators(T) {
             const bd = boardAt(i);
             if (!bd) return null;
             return { title: "나뇨띠 지표", sub: "추정판", rows: bd.rows, summary: bd.summary, foot: "마감 기준 · 끝난 봉으로 계산 · ✦◆ 표시는 없음" };
+          },
+        };
+      },
+    },
+
+    // ── 워뇨띠 지표 (0.41.0, 사용자: "보기 쉽게 · 사다리선 · 언제 어떻게 들어가는지 명확히 · 이름은 워뇨띠 지표") ──
+    // 계산은 wonyotti.js. 1시간 동안 평소의 2배 넘게 쏠린 끝(끝난 봉)에서 ① 1칸 → 더 불리한 ② ③에 2칸·3칸 (1:2:3)
+    // 익절 = 찬 칸 평단 +0.3% · 손절 = ①에서 −1.5% · 2시간이면 정리. 주문은 내지 않는다 (선과 표시만). 1·3·5·15분봉 전용
+    wonyotti: {
+      short: "워뇨띠 지표",
+      pane: "price",
+      noColor: true,
+      params: [
+        { key: "k", label: "급변 배수", def: W.W_DEF.k, min: 1.2, max: 6, step: 0.1, tip: "최근 1시간 동안 움직인 크기가 '평소 1시간 움직임'(지난 7일의 가운데 값)의 몇 배 넘어야 신호인지\n2 = 평소의 2배 넘게 쏠렸을 때 (기본)\n키우면 더 세게 쏠린 끝만 잡아요 (신호가 줄어요)" },
+        { key: "edge", label: "하루 범위 끝 %", def: W.W_DEF.edge, min: 5, max: 50, step: 1, tip: "종가가 최근 24시간 범위의 아래쪽(숏은 위쪽) 몇 % 안이어야 하는지\n20 = 하루 중 가장 싼 쪽 20% 안에서만 롱, 가장 비싼 쪽 20% 안에서만 숏" },
+        { key: "gap", label: "사다리 간격 %", def: W.W_DEF.gap, min: 0.1, max: 3, step: 0.05, tip: "① 진입가에서 이만큼 더 불리한 곳에 ② 2칸, 두 배 불리한 곳에 ③ 3칸\n0.4 = 롱이면 ② −0.4% · ③ −0.8% (숏이면 +)\n칸 비율 1:2:3 → ①은 전체의 1/6만" },
+        { key: "tp", label: "익절 (평단 + %)", def: W.W_DEF.tp, min: 0.05, max: 3, step: 0.05, tip: "지금까지 찬 칸의 평균 가격(평단)에서 이만큼 이익이면 전부 정리\n칸이 더 찰수록 평단이 좋아져서 익절선도 가까워져요" },
+        { key: "sl", label: "손절 %", def: W.W_DEF.sl, min: 0.3, max: 10, step: 0.1, tip: "① 진입가에서 이만큼 불리하면 전부 정리\n손절선 너머에 있는 칸은 안 써요" },
+        { key: "hold", label: "시간 정리", def: String(W.W_DEF.hold), type: "select", options: [["1", "1시간"], ["2", "2시간"], ["4", "4시간"]], tip: "신호 봉이 끝나고 이 시간 안에 익절·손절 어느 쪽에도 안 닿으면 그때 종가로 정리\n쏠린 끝의 되돌림은 빨리 나와야 해요. 오래 끌면 생각이 틀린 것" },
+        shortsParam,
+        { key: "plan", label: "사다리 선", def: "last", type: "select", options: [["last", "최근 신호만"], ["all", "전부 (지난 신호도)"], ["off", "끄기 (화살표만)"]], tip: "①②③ 칸(흰 선)·익절(점선)·손절(주황 점선)을 그려요\n아직 안 찬 칸은 점선, 찬 칸은 실선\n선은 끝난 봉에서 멈춰요: ○ 익절 · ✕ 손절 · ⏱ 시간 정리\n화살표와 ②③·○✕⏱ 표시는 지난 신호에도 늘 나와요" },
+        detailParam,
+      ],
+      color: "#f5c542",
+      make(ctx, inst) {
+        const p = inst.params;
+        const lv = new Levels();
+        ctx.attach(lv);
+        const span = () => TF_SEC[ctx.tf] ?? 60;
+        const usable = () => !isDailyTf(ctx.tf) && span() <= 900;
+        const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
+        const D = W.W_DEF;
+        const opt = () => ({ span: span(), k: num(p.k, D.k), edge: num(p.edge, D.edge), gap: num(p.gap, D.gap), tp: num(p.tp, D.tp), sl: num(p.sl, D.sl), hold: num(p.hold, D.hold), shorts: p.shorts ?? true });
+        const NUM = ["①", "②", "③"];
+        const TAG = "워)";
+        let last = [];
+        let sigs = [];
+        let runs = [];
+        let planned = [];
+        let key = "";
+        const nowT = () => (ctx.replaying ? ctx.replayEnd : Date.now() / 1000);
+        /** 마감 기준: 맨 끝 봉이 아직 안 끝났으면 그 앞 봉까지만 신호를 찾는다 */
+        const closedIdx = (i) => {
+          if (i < 0 || !last[i]) return -1;
+          if (i < last.length - 1) return i;
+          const now = nowT();
+          return now != null && last[i].t + span() <= now ? i : i - 1;
+        };
+        const leftText = (sec) => {
+          const m = Math.max(0, Math.round(sec / 60));
+          return m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ""}` : `${m}분`;
+        };
+        const offText = (price, base) => pctText((price / base - 1) * 100, 2);
+        /**
+         * 신호 하나의 사다리 선: ①②③ (찬 칸은 실선) · 익절 (칸이 찰 때마다 한 계단씩) · 손절.
+         * 진행 중이면 오른쪽 끝까지 가격을 다 적고, 끝난 것은 선이 짧아 글자가 겹치니 ①②③·익절·손절만
+         */
+        const ladderSegs = (s, r, o) => {
+          const f = ctx.fmt;
+          const done = !!r.end;
+          const to = done ? r.end.k : null;
+          const { steps, stop, tpAt } = r.plan;
+          const segs = [];
+          for (const st of steps) {
+            if (!st.ok) continue;
+            const filled = st.n <= r.stage;
+            segs.push({ from: s.i, to, price: st.price, color: ENTRY, width: st.n === 1 ? 2 : 1, dash: !filled, nudge: true, label: done ? NUM[st.n - 1] : `${NUM[st.n - 1]} ${st.w}칸 ${f(st.price)}${st.n > 1 ? ` (${offText(st.price, s.entry)})` : ""}` });
+          }
+          r.fills.forEach((a, q) => {
+            const lastStep = q === r.fills.length - 1;
+            segs.push({ from: a, to: lastStep ? to : r.fills[q + 1], price: tpAt[q], color: tpColor(), dash: true, nudge: true, label: !lastStep ? "" : done ? "익절" : `익절 ${f(tpAt[q])} (평단 +${o.tp}%)` });
+          });
+          segs.push({ from: s.i, to, price: stop, color: STOP, dash: true, nudge: true, label: done ? "손절" : `손절 ${f(stop)} (${offText(stop, s.entry)})` });
+          return segs;
+        };
+        const runAt = (s, i) => (i >= last.length - 1 ? runs[sigs.indexOf(s)] : W.runLadder(last, s, opt(), i, closedIdx(i)));
+        const statOf = (i) => {
+          const st = W.ladderStats(runs, i);
+          return st.n ? ` · 지난 ${st.n}번: 이김 ${st.w} · 짐 ${st.l} · 평균 ${pctText(st.avg, 2)}${st.n < 20 ? " (표본 적음)" : ""}` : "";
+        };
+        return {
+          series: [],
+          prims: [lv],
+          tag: `${TAG} 급변 끝`,
+          signals: () => planned,
+          render(bars) {
+            last = bars;
+            if (!usable() || bars.length < 2) {
+              sigs = [];
+              runs = [];
+              planned = [];
+              key = "";
+              ctx.setMarkers(inst.uid, []);
+              return lv.setData([]);
+            }
+            const o = opt();
+            const n = bars.length;
+            const ck = closedIdx(n - 1);
+            // 신호는 끝난 봉이 늘 때만 다시 찾는다 (진행 중 봉이 움직일 때는 사다리 진행만 다시 본다)
+            const k2 = `${n}|${bars[0].t}|${ck}|${bars[ck]?.t}`;
+            if (k2 !== key) {
+              key = k2;
+              sigs = W.findSpikes(bars, { ...o, upto: ck, from: Math.max(0, n - LIM) });
+              runs = sigs.map(() => null);
+            }
+            for (let k = 0; k < sigs.length; k++) if (!runs[k]?.end) runs[k] = W.runLadder(bars, sigs[k], o, n - 1, ck);
+            // 자동 멈춤·📝 주문선 = ① 1칸 진입 · 손절 · 1칸일 때 익절 (②③은 손으로)
+            planned = sigs.map((s, k) => ({ i: s.i, short: s.short, entry: s.entry, stop: runs[k].plan.stop, targets: [{ label: "익절", price: runs[k].plan.tpAt[0] }] }));
+            const marks = [];
+            sigs.forEach((s, k) => {
+              const r = runs[k];
+              const long = !s.short;
+              marks.push(mark(ctx, bars, s.i, long, long ? "롱 ①" : "숏 ①"));
+              r.fills.slice(1).forEach((j, q) => marks.push({ time: ctx.time(bars[j].t), position: long ? "belowBar" : "aboveBar", shape: "circle", size: 0.5, color: long ? upColor() : downColor(), text: NUM[q + 1] }));
+              if (r.end) {
+                const e = r.end;
+                const good = e.full > 0;
+                marks.push({ time: ctx.time(bars[e.k].t), position: long === good ? "aboveBar" : "belowBar", shape: "circle", size: 0.5, color: e.kind === "sl" ? STOP : good ? tpColor() : MUTE, text: e.kind === "tp" ? "○" : e.kind === "sl" ? "✕" : "⏱" });
+              }
+            });
+            ctx.setMarkers(inst.uid, marks);
+            const show = p.plan === "off" ? 0 : p.plan === "all" ? sigs.length : 1;
+            const segs = [];
+            for (let k = Math.max(0, sigs.length - show); k < sigs.length; k++) segs.push(...ladderSegs(sigs[k], runs[k], o));
+            lv.setData(segs);
+          },
+          legend(i) {
+            if (!usable()) return [{ badge: "rest", label: `${TAG} 쉼`, value: "1·3·5·15분봉에서 써요 (1시간 동안 급하게 쏠린 끝을 봐요)" }];
+            if (!last[i]) return [{ label: "워뇨띠 지표", value: "—", color: MUTE }];
+            const o = opt();
+            const f = ctx.fmt;
+            const k = closedIdx(i);
+            const s = lastOf(sigs.filter((x) => x.i <= k));
+            const stat = statOf(i);
+            const items = [
+              { label: "신호 조건", value: `1시간 움직임 평소의 ${o.k}배 넘게 · 1시간 ${o.shorts ? "바닥(숏은 꼭대기)" : "바닥"} · 하루 범위 끝 ${o.edge}% 안`, color: inst.color },
+              { label: "사다리", value: `1:2:3 · ② ${o.gap}% · ③ ${o.gap * 2}% 더 불리한 곳 · 익절 평단 +${o.tp}% · 손절 ${o.sl}% · ${o.hold}시간이면 정리`, color: "#c9ced6" },
+            ];
+            let v = null;
+            if (s) {
+              const r = runAt(s, i);
+              const long = !s.short;
+              const arrow = long ? "▲ 롱" : "▼ 숏";
+              const act = long ? "사기" : "팔기";
+              if (s.x != null) items.push({ br: true }, { label: `최근 신호 ${i - s.i}봉 전`, value: `1시간 ${pctText(s.ch, 2)} (평소의 ${s.x.toFixed(1)}배)`, color: long ? upColor() : downColor() });
+              if (r && !r.end) {
+                const next = r.plan.steps.filter((st) => st.ok && st.n > r.stage);
+                const nextTxt = next.map((st) => `${NUM[st.n - 1]} ${f(st.price)}에 ${st.w}칸`).join(" · ");
+                const endT = last[s.i].t + span() + o.hold * 3600;
+                const at = i >= last.length - 1 ? (nowT() ?? last[i].t + span()) : last[i].t + span();
+                if (r.stage === 1 && i - s.i <= 1) v = { kind: long ? "long" : "short", text: `${arrow} ① 1칸 진입`, why: `지금 ${f(s.entry)} 근처에 1칸만 · ${nextTxt} 더 ${act} · 익절 ${f(r.tp)} · 손절 ${f(r.plan.stop)}` };
+                else v = { kind: long ? "long" : "short", text: `${arrow} ${r.stage}칸 들고 있음`, why: `평단 ${f(r.avg)} → 익절 ${f(r.tp)} · 손절 ${f(r.plan.stop)}${nextTxt ? ` · 다음 ${nextTxt}` : ""} · ${leftText(endT - at)} 남음` };
+              } else if (r?.end && i - r.end.k <= FRESH) {
+                const e = r.end;
+                v = { kind: "rest", text: e.kind === "tp" ? "○ 익절로 끝" : e.kind === "sl" ? "✕ 손절로 끝" : "⏱ 시간 정리로 끝", why: `${r.stage}칸 · 평단 대비 ${pctText(e.ret, 2)} · 계획 전체로는 ${pctText(e.full, 2)} · 다음 쏠림 기다리기` };
+              }
+            }
+            if (!v) {
+              const g = W.spikeCheck(last, k, o);
+              const yes = (b) => (b ? "✓" : "✗");
+              if (!g || g.x == null) v = { kind: "rest", why: "기다리는 중 · 평소 움직임을 재려면 하루치 넘는 봉이 필요해요" };
+              else if (g.short && !o.shorts) v = { kind: "rest", why: `기다리는 중 · 1시간 ${pctText(g.ch, 2)} 올랐어요 (롱은 급하게 내린 끝에서만)` };
+              else {
+                const sh = g.short;
+                v = { kind: "rest", why: `기다리는 중 · ${sh ? "▼ 숏" : "▲ 롱"} 조건: 1시간 ${pctText(g.ch, 1)}(평소 ${g.x.toFixed(1)}배) ${yes(g.x >= o.k)} · 1시간 ${sh ? "꼭대기" : "바닥"} ${yes(g.edge1)} · 하루 ${sh ? "위" : "아래"}쪽 ${yes(g.edge24)}` };
+              }
+            }
+            return withBadge(p, TAG, v, items, stat);
           },
         };
       },
@@ -1296,4 +1465,4 @@ export function guideIndicators(T) {
 }
 
 /** 지표 창 순서 (맨 위에 모아서 보여 준다) */
-export const GUIDE_ORDER = ["rplan", "regime", "sixma", "pull20", "setup50", "pistol", "lshape", "vwapswing", "barread", "autofib", "hlpct", "nanyotti"];
+export const GUIDE_ORDER = ["rplan", "regime", "sixma", "pull20", "setup50", "pistol", "lshape", "vwapswing", "barread", "autofib", "hlpct", "nanyotti", "wonyotti"];

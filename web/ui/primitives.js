@@ -124,7 +124,8 @@ export class BandFill extends Base {
 
 /**
  * 가로 구간선 (피벗·전일 고저·삼각수렴 꼭짓점 등).
- * segs: [{from: 봉 번호, to: 봉 번호(없으면 오른쪽 끝까지), price, color, label, dash}]
+ * segs: [{from: 봉 번호, to: 봉 번호(없으면 오른쪽 끝까지), price, color, label, dash, nudge}]
+ * nudge (0.41.0 워뇨띠 사다리): 같은 끝(x)에 글자가 붙는 nudge 선끼리는 글자가 겹치지 않게 아래로 민다 (선은 제자리)
  */
 export class Levels extends Base {
   constructor() {
@@ -146,6 +147,7 @@ export class Levels extends Base {
     target.useBitmapCoordinateSpace(({ context: ctx, horizontalPixelRatio: hr, verticalPixelRatio: vr }) => {
       ctx.font = `${Math.round(12 * vr)}px "Segoe UI", "Malgun Gothic", sans-serif`;
       ctx.textBaseline = "bottom";
+      const nudged = []; // {x2, y, s}: 다 그은 뒤 글자만 겹치지 않게 놓는다
       for (const s of this.segs) {
         const y = this.series.priceToCoordinate(s.price);
         if (y == null) continue;
@@ -162,13 +164,28 @@ export class Levels extends Base {
         ctx.moveTo(x1 * hr, Math.round(y * vr) + 0.5);
         ctx.lineTo(x2 * hr, Math.round(y * vr) + 0.5);
         ctx.stroke();
-        if (s.label) {
+        if (s.label && s.nudge) nudged.push({ x2, y, s });
+        else if (s.label) {
           ctx.fillStyle = s.color;
           ctx.textAlign = "right";
           ctx.fillText(s.label, x2 * hr - 4 * hr, y * vr - 2 * vr);
         }
       }
       ctx.setLineDash([]);
+      if (nudged.length) {
+        const LH = 14; // 글자 한 줄 높이 (css px)
+        nudged.sort((a, b) => a.x2 - b.x2 || a.y - b.y);
+        for (let k = 1; k < nudged.length; k++) {
+          const a = nudged[k - 1];
+          const b = nudged[k];
+          if (b.x2 === a.x2 && b.y - a.y < LH) b.y = a.y + LH;
+        }
+        ctx.textAlign = "right";
+        for (const { x2, y, s } of nudged) {
+          ctx.fillStyle = s.color;
+          ctx.fillText(s.label, x2 * hr - 4 * hr, y * vr - 2 * vr);
+        }
+      }
     });
   }
 }
