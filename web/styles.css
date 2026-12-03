@@ -247,6 +247,10 @@ button.tb-wl.on { background: var(--btn); border-color: #4a525e; color: var(--te
 .st-sources { display: flex; gap: 8px; font-size: 13px; }
 .src.ok::before { content: "● "; color: #3ccf6e; }
 .src.bad::before { content: "● "; color: #ff5b5b; }
+.src.wait::before { content: "● "; color: #ffb020; }
+.src.wait { color: #ffb020; }
+.src.act { cursor: pointer; }
+.src.act:hover { text-decoration: underline; }
 .st-refresh { font-size: 18px; }
 .st-refresh.spin { animation: none; border-color: var(--primary); }
 
@@ -734,3 +738,22 @@ button.jr-edit { min-width: 34px; min-height: 32px; padding: 0; font-size: 15px;
 .tr-lv { display: inline-flex; align-items: center; gap: 6px; }
 button.tr-tog { min-width: 54px; min-height: 36px; padding: 0 8px; font-size: 14px; font-weight: 700; color: #a7adb5; }
 button.tr-tog.on { background: #123526; border-color: #2b7a4b; color: #4fd69c; }
+
+/* 🔎 조건 검색 (0.39.0) */
+.scan { width: min(860px, 96vw); }
+.scan-sub { font-size: 14px; color: var(--muted); font-weight: 400; }
+.scan-form .set-label { width: 80px; }
+.scan-go { min-width: 120px; font-size: 17px; }
+.scan-sum { margin: 12px 0 4px; font-size: 18px; }
+.scan-row { display: flex; align-items: center; gap: 12px; padding: 10px 8px; border-bottom: 1px solid #1f242b; cursor: pointer; font-size: 17px; }
+.scan-row:hover { background: #172034; }
+.scan-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.scan-badge { border: 1px solid; border-radius: 6px; padding: 2px 8px; font-weight: 700; white-space: nowrap; }
+.scan-dist { color: #c9ced6; white-space: nowrap; min-width: 120px; text-align: right; }
+.scan-price { color: var(--muted); min-width: 100px; text-align: right; font-variant-numeric: tabular-nums; }
+.scan-state { color: #ffb020; font-size: 13px; min-width: 32px; }
+.scan-row.miss { font-size: 15px; }
+.scan-row.miss .scan-name { font-weight: 400; flex: 0 1 220px; }
+.scan-row.miss .hint { flex: 1 1 auto; margin: 0; }
+.scan-miss summary { cursor: pointer; color: var(--muted); padding: 12px 0 8px; font-size: 15px; }
+.scan-from { color: var(--muted); font-size: 13px; font-weight: 400; }

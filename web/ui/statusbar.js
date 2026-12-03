@@ -1,7 +1,7 @@
 // 하단 상태줄 (SPEC §3.1): 기간 버튼 · 받는 중인 작업 · 마지막 갱신 · 연결 상태 · 🔄 지금 업데이트
 import { h } from "./dom.js";
 import { clock, setText } from "./format.js";
-import { onSourceStatus } from "../sources/status.js";
+import { onSourceStatus, sourceStatus as sourceState } from "../sources/status.js";
 import { tzOffset } from "../core/tz.js";
 
 import { econWeek, macroOutlook, forceEconRefresh } from "../core/events.js";
@@ -39,7 +39,16 @@ export function usMarketText(t = Date.now() / 1000) {
 const DAILY = [["1M", "1M"], ["3M", "3M"], ["6M", "6M"], ["YTD", "YTD"], ["1Y", "1Y"], ["3Y", "3Y"], ["5Y", "5Y"], ["10Y", "10Y"], ["all", "전체"]];
 const INTRA = [["1D", "1일"], ["5D", "5일"], ["1M", "1M"], ["3M", "3M"]];
 
-export function createStatusbar(root, { data, onRange, onRefresh }) {
+// 상태줄 불에 마우스를 올리면 나오는 말 (누르면 onSource)
+const SOURCE_TIP = {
+  Toss: {
+    ok: "● 토스 연결됨 · 국내 주식이 장중에 실시간으로 움직여요",
+    wait: "⏸ 토스 대기 · 고장이 아니에요\n다른 PC(또는 다른 앱)가 토스를 가져가서, 국내 주식은 Yahoo 시세(늦게 오는 값)로 보여 줘요\n눌러서 '이 PC에서 쓰기'를 하면 바로 실시간으로 돌아와요",
+    bad: "토스 연결 실패 · 10초 뒤에 다시 해요\n잠깐 들어왔다 꺼지면 괜찮아요 (호출이 몰릴 때)\n계속 빨간불이면 눌러서 '이 PC에서 쓰기'로 다시 받아 보세요",
+  },
+};
+
+export function createStatusbar(root, { data, onRange, onRefresh, onSource }) {
   const ranges = h("div.sb-ranges");
   const jobs = h("span.st-jobs");
   const last = h("span.st-last");
@@ -184,15 +193,20 @@ export function createStatusbar(root, { data, onRange, onRefresh }) {
     if (first) fit();
   });
 
+  // ok: true(초록) · false(빨강) · "wait"(노랑, 0.39.0: 토스를 다른 PC가 쓰는 중 — 고장이 아님)
   const dots = {};
   onSourceStatus((name, ok) => {
     let s = dots[name];
     if (!s) {
-      s = dots[name] = h("span.src", name);
+      s = dots[name] = h("span.src", { onclick: () => onSource?.(name, sourceState(name)) }, name);
       sources.append(s);
       fit();
     }
-    s.className = `src ${ok ? "ok" : "bad"}`;
+    s.className = `src ${ok === "wait" ? "wait" : ok ? "ok" : "bad"}`;
+    const tip = SOURCE_TIP[name]?.[ok === "wait" ? "wait" : ok ? "ok" : "bad"];
+    if (tip) s.dataset.tipText = tip;
+    else delete s.dataset.tipText;
+    s.classList.toggle("act", !!SOURCE_TIP[name]);
   });
 
   const net = () => {

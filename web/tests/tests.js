@@ -1227,10 +1227,58 @@ section("저장소 읽기 · 소수 시각 (0.38.1)");
   await db.deleteSymbol(sym);
 }
 
+// ── 🔎 조건 검색 (0.39.0): 종가 N일선 돌파·이탈, 장중 오늘 봉 고치기 ──
+section("조건 검색 (일봉 이평 돌파)");
+{
+  const { maCross, withQuote } = await import("../core/scan.js");
+  const D = 20000 * 86400;
+  const mk = (cs) => cs.map((c, i) => ({ t: D + (i - cs.length + 1) * 86400, o: c, h: c, l: c, c, v: 1 }));
+  const enc = (r) => (r ? [r.hit ? 1 : 0, r.ago ?? -1, r.back ? 1 : 0] : [-9]);
+  // 3일선: 앞 봉 9 ≤ 9.67, 마지막 12 > 10.33 → 오늘 돌파
+  check("3일선 위로 돌파 · 오늘", enc(maCross(mk([10, 10, 10, 10, 9, 12]), { len: 3 })), [1, 0, 0]);
+  // 2봉 전에 돌파하고 아직 위 → 최근 3일 안이면 걸림, 오늘만이면 안 걸림
+  check("2봉 전 돌파 · 최근 3일 안 → 걸림 (2봉 전)", enc(maCross(mk([10, 10, 10, 9, 12, 13, 14]), { len: 3, within: 3 })), [1, 2, 0]);
+  check("2봉 전 돌파 · 오늘만 → 안 걸림", enc(maCross(mk([10, 10, 10, 9, 12, 13, 14]), { len: 3, within: 1 })), [0, -1, 0]);
+  // 돌파했다가 마지막 봉이 다시 아래 → 안 걸림 (back)
+  check("돌파 뒤 다시 아래로 → 안 걸림 · 되돌아감 표시", enc(maCross(mk([10, 10, 10, 9, 12, 8]), { len: 3, within: 3 })), [0, 1, 1]);
+  check("3일선 아래로 이탈 · 오늘", enc(maCross(mk([10, 10, 10, 11, 8]), { len: 3, dir: "down" })), [1, 0, 0]);
+  check("봉이 이평 길이 + 1보다 적으면 null", enc(maCross(mk([10, 10, 10]), { len: 3 })), [-9]);
+  const r = maCross(mk([10, 10, 10, 10, 9, 12]), { len: 3 });
+  check("이평에서 몇 % (12 ÷ 10.33 − 1)", r.dist, (12 / (31 / 3) - 1) * 100);
+
+  // 장중 오늘 봉: 국내 09:00~15:30 = D ~ D + 6.5시간 (UTC로 D가 한국 09:00)
+  const span = { open: D, close: D + 6.5 * 3600 };
+  const bars = mk([100, 101]);
+  const at = (h) => D + h * 3600; // 한국 9 + h시
+  check("장 밖(span 없음)은 그대로", withQuote(bars, { price: 105, ts: at(1) }, "Asia/Seoul", null).bars.at(-1).c, 101);
+  const lv = withQuote(bars, { price: 105, ts: at(1) }, "Asia/Seoul", span);
+  check("장중 가격으로 오늘 종가·고가 고침", [lv.live ? 1 : 0, lv.bars.at(-1).c, lv.bars.at(-1).h, lv.bars.length], [1, 105, 105, 2]);
+  check("장 시작 전 가격(프리·넥스트레이드)은 안 씀", withQuote(bars, { price: 105, ts: at(-0.5) }, "Asia/Seoul", span).bars.at(-1).c, 101);
+  check("마감 정각(15:30:00)에 찍힌 종가는 씀 · 그 뒤(애프터)는 안 씀", [withQuote(bars, { price: 106, ts: at(6.5) }, "Asia/Seoul", span).bars.at(-1).c, withQuote(bars, { price: 107, ts: at(6.5) + 60 }, "Asia/Seoul", span).bars.at(-1).c], [106, 101]);
+  const next = withQuote(bars, { price: 99, ts: at(25) }, "Asia/Seoul", { open: D + 86400, close: D + 86400 + 6.5 * 3600 });
+  check("오늘 봉이 아직 없으면 새 봉 (다음 날 10시)", [next.bars.length, next.bars.at(-1).t, next.bars.at(-1).c], [3, D + 86400, 99]);
+
+  // 24h 선물 → 본장 주식: 바이낸스 미국 주식(EQUITY), 국내 종목 선물(krxOf). 코인·원자재·지수 선물은 뺀다
+  const { stockOf, scanTargets } = await import("../core/scan.js");
+  const bn = new Map([
+    ["NVDAUSDT", { underlying: "EQUITY", base: "NVDA" }],
+    ["QQQUSDT", { underlying: "EQUITY", base: "QQQ" }],
+    ["BRKBUSDT", { underlying: "EQUITY", base: "BRKB" }],
+    ["XAUUSDT", { underlying: "COMMODITY", base: "XAU" }],
+    ["BTCUSDT", { underlying: "COIN", base: "BTC" }],
+  ]);
+  const so = ["bn:NVDAUSDT", "bn:BRKBUSDT", "bn:SKHYNIXUSDT", "ok:SAMSUNG-USDT-SWAP", "bn:XAUUSDT", "bn:BTCUSDT", "hl:xyz:XYZ100"].map((id) => stockOf(id, bn));
+  const soWant = ["NVDA", "BRK-B", "000660.KS", "005930.KS", null, null, null];
+  check(`선물 → 본장 주식 (${so.map(String).join(", ")})`, so.every((x, i) => x === soWant[i]) ? 1 : 0, 1);
+  const st = scanTargets(["bn:QQQUSDT", "QQQ", "^NDX", "bn:BTCUSDT", "KRW=X", "bn:NVDAUSDT"], bn);
+  const stGot = `${st.targets.map((x) => `${x.id}${x.from ? `<${x.from}` : ""}`).join(" ")} | ${st.skipped.join(" ")}`;
+  check(`관심종목 → 찾을 종목, 같은 주식은 한 번 (${stGot})`, stGot === "QQQ<bn:QQQUSDT ^NDX NVDA<bn:NVDAUSDT | bn:BTCUSDT KRW=X" ? 1 : 0, 1);
+}
+
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {
-  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/series", "core/session", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "ui/welcome"];
+  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/scan", "core/series", "core/session", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "ui/welcome"];
   const broken = [];
   for (const m of MODULES) {
     try {

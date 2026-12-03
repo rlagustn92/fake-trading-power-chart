@@ -35,6 +35,7 @@ export function createToolbar(root, app) {
   const indMatch = h("button", { onclick: () => matchIndicators(), "data-tip-text": "지표 맞추기\n선택한 칸(파란 테두리)의 지표를 다른 칸 모두에 똑같이\nCtrl+클릭으로 칸을 몇 개 고르면(주황 테두리) 그 칸들에만" }, ...lbl("지표 맞추기", "≡지표"));
   const viewBtn = h("button", { onclick: () => viewMenu() }, lbl("보기 ▾", "보기"));
   const alertBtn = h("button.icon", { onclick: () => app.openAlerts(), "data-tip-text": "🔔 알림\n가격이 선·지표를 넘으면 알려줘요" }, "🔔");
+  const scanBtn = h("button.icon", { onclick: () => app.openScan(), "data-tip-text": "🔎 조건 검색\n관심종목 중 '종가가 20일선 위로 돌파' 같은 종목만 찾아요 (본장 일봉 기준)" }, "🔎");
   const fsBtn = h("button.icon", { onclick: () => app.toggleFullscreen(), "data-tip-text": "전체화면 (F11)" }, "⛶");
   const gearBtn = h("button.icon", { onclick: () => app.openSettings(), "data-tip-text": "설정 (Ctrl+,)" }, "⚙");
 
@@ -42,7 +43,7 @@ export function createToolbar(root, app) {
     wlBtn,
     h("div.tb-group", modeChart, modeBt),
     h("div.tb-sep"),
-    h("div.tb-chart", symBtn, h("div.tb-group.tfs", tfBtns), tradeBtn, indBtn, indClear, drawBtn, measureBtn, gotoBtn, splitBtn, indMatch, matchBtn, viewBtn, alertBtn),
+    h("div.tb-chart", symBtn, h("div.tb-group.tfs", tfBtns), tradeBtn, indBtn, indClear, drawBtn, measureBtn, gotoBtn, splitBtn, indMatch, matchBtn, viewBtn, alertBtn, scanBtn),
     h("div.grow"),
     fsBtn,
     gearBtn

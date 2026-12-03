@@ -1,7 +1,7 @@
 // 토스증권 (국내·미국 주식, 코스피·코스닥 현재가 1순위). 모든 호출은 Rust 관문 `toss_get`(조회 전용, 시세 3개 경로)으로만.
 // 키·토큰은 같은 PC의 Market Board와 같이 쓴다 (src-tauri/src/toss.rs) → 서로 끊지 않는다.
 // 다른 PC가 토큰을 가져가면 '대기' → Yahoo로 대신 보여준다.
-import { invoke, inTauri } from "../platform.js";
+import { invoke, inTauri, logInfo } from "../platform.js";
 import { setSourceStatus } from "./status.js";
 
 let key = { saved: false, hint: null, standby: false };
@@ -19,6 +19,17 @@ export async function saveKey(clientId, clientSecret) {
   return key;
 }
 
+/**
+ * 이 PC에서 쓰기 (0.39.0): 대기 중일 때 사용자가 누르면 토큰을 새로 받아 가져온다.
+ * 다른 PC가 꺼져 있어도 그 PC의 토큰이 살아 있으면 대기가 저절로 풀리지 않는다 → 버튼으로 푼다.
+ * 다른 PC의 앱·Market Board는 대기(Yahoo)로 바뀐다.
+ */
+export async function take() {
+  key = (await invoke("toss_take", {})) ?? key;
+  logInfo("[toss] 이 PC에서 쓰기 → 토큰 새로 받음 (다른 PC는 대기로)");
+  return key;
+}
+
 export const hasKey = () => !!key.saved;
 export const isStandby = () => !!key.standby;
 export const keyInfo = () => key;
@@ -31,8 +42,12 @@ async function call(path, query) {
     return JSON.parse(text).result;
   } catch (e) {
     const msg = String(e?.message ?? e);
-    if (msg.startsWith("standby")) key.standby = true;
-    setSourceStatus("Toss", false);
+    if (msg.startsWith("standby")) {
+      // 고장이 아니라 다른 PC(또는 다른 앱)가 토큰을 가져간 것 → 노란 '대기' (상태줄을 누르면 이 PC에서 쓰기)
+      if (!key.standby) logInfo("[toss] 대기: 다른 PC나 앱이 토큰을 가져감 → 국내 시세는 Yahoo로");
+      key.standby = true;
+      setSourceStatus("Toss", "wait");
+    } else setSourceStatus("Toss", false);
     throw new Error(msg);
   }
 }

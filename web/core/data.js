@@ -546,10 +546,17 @@ export function createData(cfg) {
     const info = describe(id);
     return info.kind === "us" ? usTossHours() : TS.tossable(id) && marketOpen(info);
   };
+  let tossTimer = null;
+  const schedToss = (ms) => {
+    clearTimeout(tossTimer);
+    tossTimer = setTimeout(pollToss, ms);
+  };
   async function pollToss() {
     let wait = 2000;
     try {
-      if (TS.hasKey() && !TS.isStandby()) {
+      // 대기 중에도 부른다: Rust가 네트워크 없이 바로 'standby'를 돌려주거나,
+      // 같은 PC의 Market Board가 토큰을 새로 받아 뒀으면 그걸로 바꿔 대기를 푼다 (0.39.0 전에는 대기면 아예 안 불러서 안 풀렸다)
+      if (TS.hasKey()) {
         const shown = [...live.values()].map((s) => s.info.id);
         const ids = [...new Set([...watch, ...shown])].filter(tossNow);
         // 분봉 차트가 보이면 1초마다 (봉이 1초마다 움직인다)
@@ -573,21 +580,31 @@ export function createData(cfg) {
             if (rows.length) s.cbs.forEach((f) => f({ type: "tail", rows }));
           }
         }
-      } else if (TS.isStandby()) wait = 60000; // 다른 PC가 쓰는 중: 1분마다 돌아왔는지만
-      else wait = 60000;
+      } else wait = 60000;
     } catch (e) {
-      if (!String(e.message).startsWith("standby")) console.warn("[toss]", e.message);
-      wait = 10000;
+      if (String(e.message).startsWith("standby")) wait = 60000; // 다른 PC가 쓰는 중: 1분마다 돌아왔는지만
+      else {
+        console.warn("[toss]", e.message);
+        wait = 10000;
+      }
     }
-    setTimeout(pollToss, wait);
+    schedToss(wait);
   }
-  TS.keyStatus().then(() => setTimeout(pollToss, 800));
+  TS.keyStatus().then(() => schedToss(800));
+
+  /** 이 PC에서 쓰기 (0.39.0): 토큰을 새로 받고 바로 시세를 다시 받는다 */
+  async function takeToss() {
+    const k = await TS.take();
+    schedToss(0);
+    return k;
+  }
 
   logInfo("data manager ready");
   return {
     on,
     restartStream: () => ((streamSig = null), updateStream()),
     tossKey: () => TS.keyStatus(),
+    takeToss,
     fillGaps,
     ensure,
     repairNow, // 0.31.0 선물 빈 곳 다시 받기

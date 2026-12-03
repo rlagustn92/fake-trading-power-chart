@@ -477,6 +477,7 @@ fn main() {
             alpaca_stream::alpaca_stream_set,
             toss::toss_key_status,
             toss::toss_save_key,
+            toss::toss_take,
             toss::toss_get,
             update::update_check,
             update::update_install,

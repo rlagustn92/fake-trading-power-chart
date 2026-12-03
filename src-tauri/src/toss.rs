@@ -231,6 +231,19 @@ pub async fn toss_save_key(state: State<'_, Toss>, client_id: String, client_sec
     Ok(state.status())
 }
 
+/// 이 PC에서 쓰기 (0.39.0): 대기 중이어도 토큰을 새로 받아 가져온다. 사용자가 버튼을 눌렀을 때만 부른다.
+/// 다른 PC가 꺼져 있어도 그 PC가 받은 토큰이 살아 있으면 이 앱은 스스로 대기를 풀지 않아서 생긴 버튼이다.
+/// 새 토큰은 함께 쓰는 곳에도 넣으므로 같은 PC의 Market Board도 따라오고, 다른 PC의 앱은 대기로 바뀐다.
+#[tauri::command]
+pub async fn toss_take(state: State<'_, Toss>) -> Result<KeyStatus, String> {
+    let creds = load_creds().ok_or("토스 키가 없습니다")?;
+    let tok = issue_token(&creds).await?;
+    *state.token.lock().await = Some(tok);
+    *state.dead.lock().await = None;
+    state.standby.store(false, Ordering::Relaxed);
+    Ok(state.status())
+}
+
 /// 조회 전용 관문
 #[tauri::command]
 pub async fn toss_get(state: State<'_, Toss>, path: String, query: Vec<(String, String)>) -> Result<String, String> {

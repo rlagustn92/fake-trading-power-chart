@@ -143,9 +143,18 @@ export function createSettings(root, app) {
       tossBox.replaceChildren(
         h("h3", "토스 (국내 주식 실시간)"),
         ...(s.saved
-          ? [row("키", h("b", s.hint ?? "••••"), h("span.hint", s.standby ? "⏸ 다른 PC에서 쓰는 중 → Yahoo로 대신 보여줘요 (그 PC가 놓으면 자동으로 돌아와요)" : "✓ 사용 중 · Market Board와 같은 키"))]
+          ? [
+              row("키", h("b", s.hint ?? "••••"), h("span.hint", s.standby ? "⏸ 다른 PC(또는 다른 앱)가 쓰는 중 → 국내 주식은 Yahoo 시세(늦게 오는 값)로 보여 줘요" : "✓ 사용 중 · Market Board와 같은 키")),
+              s.standby
+                ? h(
+                    "div.set-row",
+                    h("button.primary", { onclick: async () => (await app.takeToss?.(), paintToss()) }, "이 PC에서 쓰기"),
+                    h("span.hint", "다른 PC가 꺼져 있어도 대기가 저절로 풀리지 않아요. 누르면 이 PC가 가져오고 다른 PC는 대기로 바뀌어요")
+                  )
+                : null,
+            ].filter(Boolean)
           : [note("Market Board에 토스 키를 넣었다면 여기서는 따로 넣지 않아도 돼요(같은 키를 같이 써요). 없으면 여기서 넣어도 Market Board와 같이 쓰게 저장돼요."), row("client_id", idIn), row("client_secret", secIn), h("div.set-row", save), out]),
-        h("div.safe", "🔐 Market Board와 토큰 하나를 같이 써서 서로 끊지 않아요. 다른 PC가 가져가면 이 앱은 물러나고(Yahoo로 대신), 스스로 다시 뺏지 않아요.", h("ul", h("li", "시세(현재가·1분봉) 주소 3개만 부를 수 있고, 계좌·주문 주소는 아예 없어요."), h("li", "장중(09:00~15:30)에만 2초마다 현재가를 받아요.")))
+        h("div.safe", "🔐 Market Board와 토큰 하나를 같이 써서 서로 끊지 않아요. 다른 PC가 가져가면 이 앱은 물러나고(Yahoo로 대신), 스스로 다시 뺏지 않아요. 되찾을 때는 '이 PC에서 쓰기'(아래 상태줄의 노란 Toss를 눌러도 돼요).", h("ul", h("li", "시세(현재가·1분봉) 주소 3개만 부를 수 있고, 계좌·주문 주소는 아예 없어요."), h("li", "장중(09:00~15:30)에만 2초마다 현재가를 받아요.")))
       );
     };
     paintToss();

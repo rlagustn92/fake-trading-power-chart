@@ -21,6 +21,7 @@ import { createDrawbar } from "./ui/drawbar.js";
 import { createReplay } from "./ui/replay.js";
 import { createUpdater } from "./ui/update.js";
 import { createAlertPanel } from "./ui/alerts.js";
+import { createScanPanel } from "./ui/scan.js";
 import { createAlerts, alertText, IND_NAME } from "./alerts/engine.js";
 import { loadDrawings } from "./drawings/store.js";
 import { toast, ask, confirmBox } from "./ui/dialog.js";
@@ -342,7 +343,23 @@ const status = createStatusbar($("#status"), {
     toast("빠진 부분을 이어 받는 중이에요");
     data.catchUpAll([...cfg.watchlist, ...grid.symbols()]).then(() => grid.cells.forEach((c) => c.reload()));
   },
+  onSource: (name, state) => {
+    if (name === "Toss" && state !== true) takeToss();
+  },
 });
+
+/** 토스 이 PC에서 쓰기 (0.39.0): 상태줄 노란·빨간 Toss 불, ⚙ 설정 토스 칸에서 */
+async function takeToss() {
+  if (!TS.hasKey()) return settings.open("데이터");
+  const ok = await confirmBox("토스를 이 PC에서 쓸까요?", "국내 주식이 바로 실시간으로 돌아와요. 다른 PC의 이 앱·Market Board는 대기(Yahoo 시세)로 바뀌고, 그 PC에서 같은 버튼을 누르면 다시 그쪽으로 넘어가요.", { ok: "이 PC에서 쓰기" });
+  if (!ok) return;
+  try {
+    await data.takeToss();
+    toast("토스를 이 PC에서 써요 ✓ 국내 주식이 실시간으로 움직여요");
+  } catch (e) {
+    toast(`토스 가져오기 실패 · ${String(e?.message ?? e)}`, 6000);
+  }
+}
 
 const indpanel = createIndicatorPanel($("#indpanel"), {
   cfg,
@@ -361,6 +378,7 @@ const settings = createSettings($("#settings"), {
   showWelcome: () => maybeWelcome(welcomeApp, true),
   repaintWatch: () => sidebar.paintAll(),
   data,
+  takeToss: () => takeToss(),
   setFontScale,
   setSidebar,
   toggleFullscreen,
@@ -390,6 +408,7 @@ const toolbar = createToolbar($("#toolbar"), {
   openIndicators: () => indpanel.open(),
   openSettings: () => settings.open(),
   openAlerts: () => alertPanel.open(),
+  openScan: () => scanPanel.open(),
   toggleDrawBar: () => drawbar.toggle(),
   startReplay: () => (mode !== "chart" && setMode("chart"), replay.start()),
   toggleTrade: () => (mode !== "chart" && setMode("chart"), trading?.toggle()),
@@ -468,6 +487,28 @@ const alertPanel = createAlertPanel($("#alerts"), {
       cb(id);
       alertPanel.open({ keepForm: true });
     });
+  },
+});
+
+// 🔎 조건 검색 (0.39.0): 걸린 종목을 누르면 선택된 칸이 그 종목 일봉으로
+const scanPanel = createScanPanel($("#scan"), {
+  cfg,
+  data,
+  onPick: (id) => {
+    if (mode !== "chart") setMode("chart");
+    grid.setSymbol(id);
+    const c = grid.current;
+    if (c && c.tf !== "1D") c.setTimeframe("1D");
+    // 20일선 돌파가 보이게 최근 6개월로 (칸의 기본 범위 맞추기가 끝난 다음 프레임에)
+    c?.whenReady?.().then(() =>
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (c.info?.id !== id) return;
+          c.setRange("6M");
+          if (c === grid.current) status.setMode(true, "6M"); // 아래 기간 버튼 표시도
+        })
+      )
+    );
   },
 });
 
@@ -618,7 +659,7 @@ addEventListener("pc:save", (e) => {
 });
 
 // ── 키보드 (SPEC §3.1, §3.9) ──
-const overlays = () => [picker, indpanel, settings, alertPanel, trading?.journal].filter((o) => o?.isOpen);
+const overlays = () => [picker, indpanel, settings, alertPanel, scanPanel, trading?.journal].filter((o) => o?.isOpen);
 const DRAW_KEYS = { t: "trend", i: "info", h: "hline", j: "hray", f: "fib", g: "triangle", a: "avwap", b: "brush", x: "text" };
 // ── CSV 가져오기 (SPEC §2.7): 일봉 CSV 파일을 창에 끌어다 놓으면 그 종목 일봉으로 저장 (Yahoo가 막혀도 차트·백테스트) ──
 addEventListener("dragover", (e) => {
