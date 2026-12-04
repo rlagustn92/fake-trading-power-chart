@@ -440,6 +440,65 @@ check("XIRR: 1년 뒤 10% → 10%", xirr([[0, -1000], [365 * day, 1100]]), 0.1, 
       const avg3 = 596.8 / 6;
       check("사다리 손익비 (수수료 빼기 전): 1칸 0.3 ÷ 1.5 = 0.2 → 본전 승률 83.3% · 3칸 평단 99.467 → 0.309 → 76.4% · 손절 0.6%면 ③을 안 써서 2칸까지", [wrr.length, wrr[0].rr, wrr[0].need, wrr[2].rr, wrr[2].need, WY.ladderRR({ sl: 0.6 }).length], [3, 0.2, 1 / 1.2, (avg3 * 0.003) / (avg3 - 98.5), 1 / (1 + (avg3 * 0.003) / (avg3 - 98.5)), 2], 1e-9);
       check("워뇨띠 딱지에 거래량 평소의 몇 배: 400번 신호 = '거래량 평소의 1.0배' · 300번 기다리는 중에도 · 지난 성적에 이긴 %", [yes(/거래량 평소의 1\.0배/.test(wl[0].value)), yes(/기다리는 중.*거래량 평소의 1\.0배/.test(why(whd, 300).value)), yes(/이김 \d+ \(\d+%\)/.test(why(whd, 520).value))], [1, 1, 1]);
+      // ── 0.45.0 급변 기준 1·4·24시간 (켠 것 중 하나라도) · 따라 숏 ──
+      const toH1 = (bs) => {
+        const o = [];
+        for (const b of bs) {
+          const t = Math.floor(b.t / 3600) * 3600;
+          const c = o[o.length - 1];
+          if (!c || c.t !== t) o.push({ t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v ?? 0 });
+          else {
+            c.h = Math.max(c.h, b.h);
+            c.l = Math.min(c.l, b.l);
+            c.c = b.c;
+            c.v += b.v ?? 0;
+          }
+        }
+        return o;
+      };
+      const wk = (cs, vol) => cs.map((c, k) => { const o = k ? cs[k - 1] : c; return { t: k * 300, o, c, h: Math.max(o, c) + 0.05, l: Math.min(o, c) - 0.05, v: vol ? vol(k) : 1 }; });
+      const w48 = m5([...Array(48).fill(100), 110]);
+      check("4시간 변화: 48봉(4시간) 전 대비 +10% · 4시간이 안 찼으면 없음", [WY.windowChanges(w48, 49, 4 * 3600)[48], WY.windowChanges(w48, 49, 4 * 3600)[47]], [0.1, null], 1e-12);
+      const hh = Array.from({ length: 40 }, (_, k) => ({ t: k * 3600, o: 0, h: 0, l: 0, c: 100 * 1.001 ** k }));
+      const hm = WY.hourlyMoves(hh, 4);
+      check("평소 4시간 움직임 (1시간봉): 1시간마다 잰 |4시간 변화|의 가운데 = 1.001⁴ − 1 · 표본(36개)이 모자라면 없음", [WY.typicalAt(hm, 40 * 3600, 7 * 86400, 24), WY.typicalAt(hm, 40 * 3600, 7 * 86400, 37)], [1.001 ** 4 - 1, null], 1e-12);
+      // 물결 400봉 → 48봉 동안 봉마다 −0.03 (1시간씩은 평소만큼) → 40분 반등 → 또 봉마다 −0.05
+      const wa = [];
+      for (let k = 0; k < 600; k++) wa.push(k < 400 ? 100 + 0.3 * Math.sin(k / 5) : k < 448 ? wa[k - 1] - 0.03 : k < 456 ? wa[k - 1] + 0.05 : k < 500 ? wa[k - 1] - 0.05 : wa[k - 1]);
+      const wab = wk(wa);
+      const wah = toH1(wab);
+      const s4 = WY.findSpikes(wab, { wins: [4], h1: wah });
+      check("급변 기준 4시간: 1시간 기준만이면 신호 없음 · 4시간 켜면 424번 · 반등 뒤 또 내린 463번은 4시간 안이라 '추가' · 1시간봉이 없으면 4시간은 못 잼", [WY.findSpikes(wab).length, s4.length, s4[0]?.i, yes(!s4[0]?.add), s4[1]?.i, yes(s4[1]?.add), yes(s4.every((s) => s.hits.length === 1 && s.hits[0].w === 4 && s.hits[0].x >= 2)), WY.findSpikes(wab, { wins: [4] }).length], [0, 2, 424, 1, 463, 1, 1, 0]);
+      const s4f = WY.findSpikes(wab, { wins: [4], h1: wah, from: 450 });
+      check("급변 기준: 1·4시간 켜면 하나라도 맞은 424·463번 · from부터만 내도 4시간 앞을 봐서 463번 '추가' 그대로 · 24시간은 1시간봉 168개(7일)도 없으면 안 잼", [yes(WY.findSpikes(wab, { wins: [1, 4], h1: wah }).map((s) => s.i).join() === "424,463"), s4f.length, s4f[0]?.i, yes(s4f[0]?.add), WY.findSpikes(wab, { wins: [24], h1: wah }).length], [1, 1, 463, 1, 0]);
+      const g4 = WY.spikeCheck(wab, 430, { wins: [1, 4], h1: wah });
+      check("조건 확인 (기다리는 중 글자): 430번 봉 = 1시간은 평소의 1배 남짓 · 4시간은 2배 넘음 → 롱 쪽, 가장 크게 움직인 4시간 기준", [yes(!g4.short), g4.w, g4.wins.length, yes(g4.wins[0].x < 2), yes(g4.wins[1].x >= 2)], [1, 4, 2, 1, 1]);
+      let w4marks = [];
+      const w4hd = IND.wonyotti.make({ ...mkCtx("5m"), htf: (t) => (t === "1h" ? wah : null), setMarkers: (_, m) => (w4marks = m) }, wd({ id: "wonyotti", params: { w4: true } }));
+      w4hd.render(wab, 0);
+      check("워뇨띠 지표 4시간 켬: 신호 424·463번 · 화살표에 맞은 기준 '롱 ① 4h'와 '추가' · 기다리는 중에 1시간·4시간 둘 다", [yes(w4hd.signals().map((e) => e.i).join() === "424,463"), yes(w4marks.some((m) => m.text === "롱 ① 4h")), yes(w4marks.some((m) => m.text === "롱 ① 4h 추가")), yes(/1시간 .*✗ · 4시간 /.test(why(w4hd, 300).value))], [1, 1, 1, 1]);
+      check("워뇨띠 지표: 1시간봉을 아직 못 읽었으면 기다리는 중에 '1시간봉 읽는 중' (따라 숏이 기본으로 켜져 있어서)", yes(/1시간봉 읽는 중/.test(why(whd, 300).value)), 1);
+      // 따라 숏: 17일 조용한 물결 끝에 12봉 급락 (봉마다 −0.4, 거래량 30) → 쉼
+      const FN = 17 * 288;
+      const wf = [];
+      for (let k = 0; k < FN + 120; k++) wf.push(k < FN ? 100 + 0.3 * Math.sin(k / 5) : k < FN + 12 ? wf[k - 1] - 0.4 : wf[k - 1]);
+      const wfb = wk(wf, (k) => (k >= FN && k < FN + 12 ? 30 : 1));
+      const wfh = toH1(wfb);
+      const fsg = WY.findFollowShorts(wfb, { h1: wfh });
+      const f0 = fsg[0] ?? { i: FN, entry: 1, stop: 1 };
+      check("따라 숏: 조용하던 끝 급락 3번째 봉에 1번 (1시간 평소의 3배 · 거래량 5배 넘음 · ATR 평소 수준) · 손절 = 최근 1시간 고점 · 1시간봉이 없으면 안 냄", [fsg.length, f0.i - FN, yes(f0.x >= 3 && f0.vx >= 5 && f0.ar < 1.3), f0.stop, WY.findFollowShorts(wfb).length], [1, 2, 1, Math.max(...wfb.slice(FN + 2 - 11, FN + 3).map((b) => b.h)), 0], 1e-9);
+      const frun = WY.runFollow(wfb, f0);
+      const fmid = WY.runFollow(wfb, f0, {}, f0.i + 10);
+      check("따라 숏 진행: 손절에 안 닿으면 4시간(48봉) 뒤 종가로 정리 → 진입 대비 + · 10봉째까지만 보면 아직 (3시간 10분 남음)", [frun.end?.k - f0.i, yes(frun.end?.kind === "time"), frun.end?.ret, yes(fmid.end == null), fmid.left], [48, 1, (1 - wf[FN + 11] / wf[FN + 2]) * 100, 1, 38 * 300], 1e-9);
+      const fsl = WY.runFollow(wb([[100, 100, 100], [101.2, 99.9, 101]]), { i: 0, entry: 100, stop: 101 });
+      check("따라 숏 손절: 고가가 손절선 101에 닿으면 손절 −1%", [yes(fsl.end?.kind === "sl"), fsl.end?.ret, fsl.end?.full], [1, -1, -1], 1e-9);
+      const fctx = { ...mkCtx("5m"), htf: (t) => (t === "1h" ? wfh : null) };
+      const fhd = IND.wonyotti.make(fctx, wd({ id: "wonyotti" }));
+      fhd.render(wfb, 0);
+      const fl = why(fhd, f0.i);
+      const fhdOff = IND.wonyotti.make(fctx, wd({ id: "wonyotti", params: { follow: false } }));
+      fhdOff.render(wfb, 0);
+      check("워뇨띠 지표 따라 숏: 신호 봉 딱지 = ▼ 따라 숏 1칸 진입 · 신호 목록에 숏·손절 (자동 멈춤·📝용) · 따라 숏 끄면 숏 없음", [yes(fl.badge === "short" && /따라 숏 1칸 진입/.test(fl.label)), yes(fhd.signals().some((e) => e.i === f0.i && e.short && e.stop === f0.stop)), yes(!fhdOff.signals().some((e) => e.short))], [1, 1, 1]);
     }
   }
   // 오프닝 레인지: 9:30~9:45(15분) 고가·저가는 9:45 봉부터, 다음 날은 다시

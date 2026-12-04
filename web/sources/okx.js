@@ -11,8 +11,9 @@ import { createLimiter } from "../core/limit.js";
 import { setSourceStatus } from "./status.js";
 
 const REST = "https://www.okx.com";
-const WS_BIZ = "wss://ws.okx.com:8443/ws/v5/business";
-const WS_PUB = "wss://ws.okx.com:8443/ws/v5/public";
+// 443 포트로 (OKX가 8443을 곧 닫는다고 공지, 2026-12-04 웹소켓 메시지로 받음). CSP에는 0.44.0부터 wss://ws.okx.com이 있다
+const WS_BIZ = "wss://ws.okx.com/ws/v5/business";
+const WS_PUB = "wss://ws.okx.com/ws/v5/public";
 export const TF = { "1m": "1m", "3m": "3m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "4h": "4H", "1D": "1Dutc", "1W": "1Wutc" };
 const SEC = { "1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400, "1D": 86400, "1W": 7 * 86400 };
 const PAGE = 100; // history-candles 한 번에 최대

@@ -12,6 +12,14 @@ const D1 = 86400;
 const WEEK = 7 * D1;
 const REARM = 1800; // 같은 쪽 신호가 30분 안에 또 맞으면 같은 쏠림으로 보고 새 신호로 안 센다
 const MIN_SAMPLES = 24; // '평소 1시간 움직임'을 재려면 1시간 변화가 최소 24개(하루) 있어야 한다
+/**
+ * 급변 기준 창 (시간): 켜 둔 창 중 하나라도 '평소의 k배'를 넘으면 ①이 맞는다 (② ③은 늘 필요).
+ * 1시간은 차트 봉으로 잰다 (typicalMove). 4·24시간의 '평소'는 1시간봉으로 잰다: 1시간마다 잰 |창 변화|의 가운데 값,
+ * 4시간 = 앞 7일 (24개 넘게), 24시간 = 앞 30일 (168개 넘게)
+ */
+export const W_WINS = { 1: { look: WEEK, minp: MIN_SAMPLES }, 4: { look: WEEK, minp: MIN_SAMPLES }, 24: { look: 30 * D1, minp: 168 } };
+/** 따라 숏: 1시간 급락이 평소의 k배 넘게 · 거래량 평소의 vol배 넘게 · 1시간 ATR이 평소의 calm배 미만 · 1시간 바닥 → 손절 = 최근 1시간 고점, hold시간이면 정리 */
+export const F_DEF = { k: 3, vol: 5, calm: 1.3, hold: 4 };
 
 /** 시작 시각이 t 이하인 마지막 봉 번호 (없으면 −1) */
 function atOrBefore(bars, t, hi = bars.length - 1) {
@@ -32,14 +40,47 @@ function atOrBefore(bars, t, hi = bars.length - 1) {
  * 그 봉이 2시간보다 더 떨어져 있으면 (장이 닫혔던 시간·빈 곳) 잴 수 없어 null
  */
 export function hourChanges(bars, n = bars.length) {
+  return windowChanges(bars, n, H1);
+}
+
+/** w초 변화 (hourChanges를 넓힌 것): 봉 i 종가 ÷ 시작이 (봉 i 시작 − w) 이하인 마지막 봉 종가 − 1. 그 봉이 w + 1시간보다 더 떨어져 있으면 null */
+export function windowChanges(bars, n = bars.length, w = H1) {
   const ch = new Array(n).fill(null);
   let j = 0;
   for (let i = 0; i < n; i++) {
-    const t0 = bars[i].t - H1;
+    const t0 = bars[i].t - w;
     while (j + 1 < i && bars[j + 1].t <= t0) j++;
-    if (j < i && bars[j].t <= t0 && bars[i].t - bars[j].t <= 2 * H1 && bars[j].c > 0) ch[i] = bars[i].c / bars[j].c - 1;
+    if (j < i && bars[j].t <= t0 && bars[i].t - bars[j].t <= w + H1 && bars[j].c > 0) ch[i] = bars[i].c / bars[j].c - 1;
   }
   return ch;
+}
+
+/** 끝나는 시각 목록(오름차순)에서 t 이하인 마지막 번호 (없으면 −1) */
+function lastEndAtOrBefore(ends, t) {
+  let lo = 0;
+  let hi = ends.length - 1;
+  let r = -1;
+  while (lo <= hi) {
+    const m = (lo + hi) >> 1;
+    if (ends[m] <= t) {
+      r = m;
+      lo = m + 1;
+    } else hi = m - 1;
+  }
+  return r;
+}
+
+/** 1시간봉 h1로 '평소 w시간 움직임' 재기 준비: 1시간봉마다 끝나는 시각과 |w시간 변화| (못 재면 null) */
+export function hourlyMoves(h1, wHours) {
+  const ch = windowChanges(h1, h1.length, wHours * H1);
+  return { end: h1.map((b) => b.t + H1), v: ch.map((x) => (x == null ? null : Math.abs(x))) };
+}
+
+/** 시각 t(차트 봉이 끝난 때)까지 끝난 1시간봉 가운데 look초 안의 값들의 가운데 값 (minp개 미만이면 null) */
+export function typicalAt(m, t, look, minp) {
+  const vals = [];
+  for (let k = lastEndAtOrBefore(m.end, t); k >= 0 && m.end[k] > t - look; k--) if (m.v[k] != null) vals.push(m.v[k]);
+  return vals.length >= minp ? median(vals) : null;
 }
 
 const median = (a) => {
@@ -63,20 +104,25 @@ export function typicalMove(bars, ch, i) {
 
 /**
  * 급변 끝 신호. 봉 i가 끝났을 때 (롱 기준, 숏은 위아래 반대):
- *  ① 급변: 최근 1시간 변화 ≤ −k × 평소 1시간 움직임
+ *  ① 급변: 켜 둔 창(wins, 시간) 중 하나라도 최근 w시간 변화 ≤ −k × 평소 w시간 움직임 (W_WINS. 4·24시간은 1시간봉 h1이 있어야 잰다)
  *  ② 1시간 바닥: 봉 i 저가가 최근 1시간(봉 i 포함) 최저
  *  ③ 하루 바닥 쪽: 종가가 최근 24시간 범위의 아래 edge% 안 (24시간치 봉이 모자라면 안 냄)
  * 같은 쪽으로 30분 안에 또 맞으면 새 신호가 아니다 (쏠림이 이어지는 동안은 첫 봉만).
- * opt: {span(봉 초), k, edge(%), shorts, upto(이 봉까지만), from(이 봉부터 낸다)} → [{i, short, entry, ch(%), x(평소의 몇 배)}]
+ * 추가 자리(add) = 이번에 맞은 가장 긴 창 안에 같은 쪽 앞 신호가 있다 (같은 쏠림이 이어지는 중의 다음 자리).
+ * opt: {span(봉 초), k, edge(%), shorts, wins([1]), h1(1시간봉), upto(이 봉까지만), from(이 봉부터 낸다)}
+ * → [{i, short, entry, ch(%), x(평소의 몇 배), hits:[{w, ch, x}] (맞은 창, 1시간이 있으면 맨 앞), add}]. ch·x = hits[0]
  */
 export function findSpikes(bars, opt = {}) {
-  const { span = 300, k = W_DEF.k, edge = W_DEF.edge, shorts = true, upto = bars.length - 1, from = 0 } = opt;
+  const { span = 300, k = W_DEF.k, edge = W_DEF.edge, shorts = true, upto = bars.length - 1, from = 0, wins = [1], h1: hourBars = null } = opt;
   const n = Math.min(bars.length, upto + 1);
   if (n < 2) return [];
+  const use1 = wins.includes(1);
   const ch = hourChanges(bars, n);
+  const big = hourBars?.length ? wins.filter((w) => w !== 1 && W_WINS[w]).map((w) => ({ w, ch: windowChanges(bars, n, w * H1), m: hourlyMoves(hourBars, w), ...W_WINS[w] })) : [];
   const ef = edge / 100;
-  // 30분 앞의 맞음까지 봐야 '이어지는 쏠림'을 알 수 있어서 from보다 조금 앞부터 센다
-  const evalFrom = Math.max(0, atOrBefore(bars, (bars[Math.min(from, n - 1)]?.t ?? 0) - REARM - span, n - 1));
+  // 30분 앞의 맞음까지 봐야 '이어지는 쏠림'을 알 수 있어서 from보다 조금 앞부터 센다 (추가 자리를 알려면 가장 긴 창만큼 더)
+  const back = Math.max(REARM, ...big.map((g) => g.w * H1), use1 ? H1 : 0);
+  const evalFrom = Math.max(0, atOrBefore(bars, (bars[Math.min(from, n - 1)]?.t ?? 0) - back - span, n - 1));
   // 1시간·24시간 창의 최저·최고 (시각 기준, 오른쪽 끝 = 봉 i)
   const q1lo = [];
   const q1hi = [];
@@ -93,6 +139,7 @@ export function findSpikes(bars, opt = {}) {
     q.push(i);
   };
   const lastHit = { 1: -Infinity, [-1]: -Infinity };
+  const lastSig = { 1: -Infinity, [-1]: -Infinity };
   const out = [];
   for (let i = 0; i < n; i++) {
     const b = bars[i];
@@ -107,7 +154,7 @@ export function findSpikes(bars, opt = {}) {
     while (q1hi[h1b] < s1) h1b++;
     while (q24lo[h24] < s24) h24++;
     while (q24hi[h24b] < s24) h24b++;
-    if (i < evalFrom || ch[i] == null) continue;
+    if (i < evalFrom) continue;
     if (bars[0].t > end - D1) continue; // 24시간치 봉이 아직 없다
     const lo1 = bars[q1lo[h1]].l;
     const hi1 = bars[q1hi[h1b]].h;
@@ -118,33 +165,149 @@ export function findSpikes(bars, opt = {}) {
     const pos = (b.c - lo24) / rng;
     for (const d of shorts ? [1, -1] : [1]) {
       const atEdge = d > 0 ? b.l <= lo1 && pos <= ef : b.h >= hi1 && pos >= 1 - ef;
-      if (!atEdge || !(d * ch[i] < 0)) continue;
-      const typ = typicalMove(bars, ch, i);
-      if (!(typ > 0) || -d * ch[i] < k * typ) continue;
+      if (!atEdge) continue;
+      const hits = [];
+      if (use1 && ch[i] != null && d * ch[i] < 0) {
+        const typ = typicalMove(bars, ch, i);
+        if (typ > 0 && -d * ch[i] >= k * typ) hits.push({ w: 1, ch: ch[i] * 100, x: Math.abs(ch[i]) / typ });
+      }
+      for (const g of big) {
+        const c = g.ch[i];
+        if (c == null || !(d * c < 0)) continue;
+        const typ = typicalAt(g.m, end, g.look, g.minp);
+        if (typ > 0 && -d * c >= k * typ) hits.push({ w: g.w, ch: c * 100, x: Math.abs(c) / typ });
+      }
+      if (!hits.length) continue;
       const fresh = b.t - lastHit[d] > REARM;
       lastHit[d] = b.t;
-      if (fresh && i >= from) out.push({ i, short: d < 0, entry: b.c, ch: ch[i] * 100, x: Math.abs(ch[i]) / typ });
+      if (!fresh) continue;
+      const add = b.t - lastSig[d] < Math.max(...hits.map((h) => h.w)) * H1;
+      lastSig[d] = b.t;
+      if (i >= from) out.push({ i, short: d < 0, entry: b.c, ch: hits[0].ch, x: hits[0].x, hits, add });
     }
   }
   return out;
 }
 
 /**
+ * 1시간봉 ATR(14, 참값 범위의 단순 평균) — 1시간봉마다. 앞 봉 종가가 없으면 고가 − 저가. → {end:[끝나는 시각], atr:[값 또는 null]}
+ */
+export function hourAtrs(h1) {
+  const atr = new Array(h1.length).fill(null);
+  const tr = h1.map((b, k) => {
+    const pc = k ? h1[k - 1].c : null;
+    return pc == null ? b.h - b.l : Math.max(b.h - b.l, Math.abs(b.h - pc), Math.abs(b.l - pc));
+  });
+  let sum = 0;
+  for (let k = 0; k < h1.length; k++) {
+    sum += tr[k];
+    if (k >= 14) sum -= tr[k - 14];
+    if (k >= 13) atr[k] = sum / 14;
+  }
+  return { end: h1.map((b) => b.t + H1), atr };
+}
+
+/** 시각 t까지 끝난 마지막 1시간봉 ATR ÷ 그 봉까지 30일 동안 1시간봉 ATR의 가운데 값 (360개 미만이면 null) */
+export function atrRatioAt(a, t) {
+  const e = lastEndAtOrBefore(a.end, t);
+  if (e < 0 || !(a.atr[e] > 0)) return null;
+  const vals = [];
+  for (let k = e; k >= 0 && a.end[k] > a.end[e] - 30 * D1; k--) if (a.atr[k] != null) vals.push(a.atr[k]);
+  const med = vals.length >= 360 ? median(vals) : null;
+  return med > 0 ? a.atr[e] / med : null;
+}
+
+/**
+ * 따라 숏 신호 (급락에 올라타는 숏 — 받아 롱과 따로). 봉 i가 끝났을 때:
+ *  1시간 변화 ≤ −k × 평소 1시간 움직임 · 거래량 평소의 vol배 이상 (volumeX) · 1시간 ATR이 평소(30일 가운데)의 calm배 미만 (조용하다가 터짐)
+ *  · 봉 i 저가가 최근 1시간 최저. 진입 = 종가, 손절 = 최근 1시간(봉 i 포함) 최고가. 30분 다시 무장은 findSpikes와 같다.
+ * ATR은 1시간봉 h1로 잰다 (없으면 신호 없음). opt: {span, h1, k, vol, calm, upto, from} → [{i, short: true, follow: true, entry, stop, ch(%), x, vx, ar}]
+ */
+export function findFollowShorts(bars, opt = {}) {
+  const { span = 300, h1 = null, k = F_DEF.k, vol = F_DEF.vol, calm = F_DEF.calm, upto = bars.length - 1, from = 0 } = opt;
+  const n = Math.min(bars.length, upto + 1);
+  if (n < 2 || !h1?.length) return [];
+  const ch = hourChanges(bars, n);
+  const atr = hourAtrs(h1);
+  const evalFrom = Math.max(0, atOrBefore(bars, (bars[Math.min(from, n - 1)]?.t ?? 0) - REARM - span, n - 1));
+  const qlo = [];
+  const qhi = [];
+  let s1 = 0;
+  let hl = 0;
+  let hh = 0;
+  let lastHit = -Infinity;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const b = bars[i];
+    const end = b.t + span;
+    while (bars[s1].t < end - H1) s1++;
+    while (qlo.length > hl && bars[i].l <= bars[qlo[qlo.length - 1]].l) qlo.pop();
+    qlo.push(i);
+    while (qhi.length > hh && bars[i].h >= bars[qhi[qhi.length - 1]].h) qhi.pop();
+    qhi.push(i);
+    while (qlo[hl] < s1) hl++;
+    while (qhi[hh] < s1) hh++;
+    if (i < evalFrom || ch[i] == null || !(ch[i] < 0) || b.l > bars[qlo[hl]].l) continue;
+    const typ = typicalMove(bars, ch, i);
+    if (!(typ > 0) || -ch[i] < k * typ) continue;
+    const vx = volumeX(bars, i);
+    if (vx == null || vx < vol) continue;
+    const ar = atrRatioAt(atr, end);
+    if (ar == null || ar >= calm) continue;
+    const fresh = b.t - lastHit > REARM;
+    lastHit = b.t;
+    if (fresh && i >= from) out.push({ i, short: true, follow: true, entry: b.c, stop: bars[qhi[hh]].h, ch: ch[i] * 100, x: -ch[i] / typ, vx, ar });
+  }
+  return out;
+}
+
+/**
+ * 따라 숏 진행 (1칸, 사다리 없음): 신호 다음 봉부터 손절선(최근 1시간 고점) 닿음이면 손절 → hold시간이 다 됐으면 그 봉 종가로 정리 (끝난 봉만).
+ * → {stop, left(남은 초), end: null | {k, kind:"sl"|"time", price, ret(%), full(= ret, 1칸이 전부)}}. 수수료는 넣지 않는다
+ */
+export function runFollow(bars, sig, opt = {}, upto = bars.length - 1, closed = upto) {
+  const { span = 300, hold = F_DEF.hold } = opt;
+  const endT = bars[sig.i].t + span + hold * H1;
+  for (let j = sig.i + 1; j <= upto && j < bars.length; j++) {
+    const b = bars[j];
+    const fin = (kind, price) => {
+      const ret = (1 - price / sig.entry) * 100;
+      return { stop: sig.stop, left: 0, end: { k: j, kind, price, ret, full: ret } };
+    };
+    if (b.h >= sig.stop) return fin("sl", sig.stop);
+    if (j <= closed && b.t + span >= endT) return fin("time", b.c);
+  }
+  const j = Math.min(upto, bars.length - 1);
+  return { stop: sig.stop, left: Math.max(0, endT - ((bars[j]?.t ?? bars[sig.i].t) + span)), end: null };
+}
+
+/**
  * 지금(i번 봉이 끝났을 때) 신호 조건이 얼마나 찼나 — 범례의 '기다리는 중' 글자용.
- * 쪽은 1시간 변화가 내렸으면 롱, 올랐으면 숏. → null | {short, ch(%), typ(%), x(평소의 몇 배), edge1(1시간 끝), pos(24시간 범위 안 위치 0~1), edge24}
+ * 켜 둔 창(wins)마다 변화와 평소의 몇 배를 잰다 (4·24시간은 1시간봉 h1로). 쪽은 평소 대비 가장 크게 움직인 창이 내렸으면 롱, 올랐으면 숏.
+ * → null | {short, w, ch(%), typ(%), x(평소의 몇 배) — 그 창 값, wins:[{w, ch, typ, x}], edge1(1시간 끝), pos(24시간 범위 안 위치 0~1), edge24}
  */
 export function spikeCheck(bars, i, opt = {}) {
-  const { span = 300, edge = W_DEF.edge } = opt;
+  const { span = 300, edge = W_DEF.edge, wins = [1], h1 = null } = opt;
   if (!bars[i]) return null;
   const t = bars[i].t;
   const s = Math.max(0, atOrBefore(bars, t - WEEK - 2 * H1, i));
   const sub = bars.slice(s, i + 1);
-  const ch = hourChanges(sub);
-  const c = ch[sub.length - 1];
-  if (c == null) return null;
-  const typ = typicalMove(sub, ch, sub.length - 1);
-  const short = c > 0;
+  const at = sub.length - 1;
   const end = t + span;
+  const ws = [];
+  const pct = (c, typ) => ({ ch: c == null ? null : c * 100, typ: typ == null ? null : typ * 100, x: c != null && typ > 0 ? Math.abs(c) / typ : null });
+  if (wins.includes(1)) {
+    const ch = hourChanges(sub);
+    if (ch[at] != null) ws.push({ w: 1, ...pct(ch[at], typicalMove(sub, ch, at)) });
+  }
+  for (const w of wins) {
+    if (w === 1 || !W_WINS[w]) continue;
+    const c = windowChanges(sub, sub.length, w * H1)[at];
+    ws.push({ w, ...pct(c, h1?.length ? typicalAt(hourlyMoves(h1, w), end, W_WINS[w].look, W_WINS[w].minp) : null) });
+  }
+  const best = ws.filter((x) => x.ch != null).sort((a, b) => (b.x ?? -1) - (a.x ?? -1))[0];
+  if (!best) return null;
+  const short = best.ch > 0;
   let lo1 = Infinity;
   let hi1 = -Infinity;
   let lo24 = Infinity;
@@ -162,9 +325,11 @@ export function spikeCheck(bars, i, opt = {}) {
   const pos = hi24 > lo24 ? (b.c - lo24) / (hi24 - lo24) : 0.5;
   return {
     short,
-    ch: c * 100,
-    typ: typ == null ? null : typ * 100,
-    x: typ > 0 ? Math.abs(c) / typ : null,
+    w: best.w,
+    ch: best.ch,
+    typ: best.typ,
+    x: best.x,
+    wins: ws,
     edge1: short ? b.h >= hi1 : b.l <= lo1,
     pos,
     edge24: short ? pos >= 1 - edge / 100 : pos <= edge / 100,
