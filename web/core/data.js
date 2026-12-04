@@ -17,6 +17,7 @@ import { isDailyTf, isLongTf, TIMEFRAMES, TF_SEC, splitList } from "./bars.js";
 import * as H from "./holes.js";
 import * as SP from "./splits.js";
 import { stockOf } from "./scan.js";
+import { getStockList } from "./stocklist.js";
 import { DAY, tzOffset } from "./tz.js";
 import { logInfo, listen, invoke, inTauri } from "../platform.js";
 import { marketOpen, noteLastBar } from "./session.js";
@@ -180,10 +181,32 @@ export function createData(cfg) {
     return run(`${info.id}|splitcheck`, FRESH.splits, false, () => ensure(info, "1D"));
   }
 
-  /** 24h 주식 선물 → 본장 주식 id (바이낸스 미국 주식 선물, 국내 종목 선물) | null */
+  /**
+   * 24h 주식 선물 → 본장 주식 id: 바이낸스 미국 주식 선물, 국내 종목 선물 (stockOf),
+   * 하이퍼리퀴드·OKX 미국 주식 선물 (0.43.1, 이름이 미국 종목 목록에 있을 때 — check: 가격도 맞춰 본다)
+   */
   async function stockFor(info) {
     const bn = info.id.startsWith("bn:") ? await BN.symbols().catch(() => new Map()) : null;
-    return { stock: stockOf(info.id, bn), since: bn?.get(info.symbol)?.since ?? null };
+    const stock = stockOf(info.id, bn);
+    if (stock) return { stock, since: bn?.get(info.symbol)?.since ?? null, check: false };
+    const ok = info.id.startsWith("ok:") ? (await OK.symbols().catch(() => new Map())).get(info.symbol) : null;
+    const t = SP.usTickerOf(info.id, ok);
+    if (!t) return { stock: null };
+    const us = (await getStockList().catch(() => [])).find((x) => x.id === t && !x.builtin && x.market !== "KOSPI" && x.market !== "KOSDAQ");
+    return us ? { stock: t, since: ok?.listTime ? Math.floor(ok.listTime / 1000) : null, check: true } : { stock: null };
+  }
+
+  /**
+   * 이름만 같은 다른 것인가: 주식 마지막 일봉 종가(실제 거래가)와 그날 미국 정규장 마감(20·21시 UTC, 서머타임) 앞뒤 선물 1시간봉 종가.
+   * 같은 때끼리 봐야 ±5%로 가를 수 있다 (선물 일봉 종가는 마감 3~4시간 뒤라 더 벌어진다)
+   */
+  const notSame = new Set(); // 가격이 달라 안 이은 선물 (로그를 한 번만)
+  async function samePriceAsStock(info, stock) {
+    const last = (await db.range(stock, "1D"))?.last;
+    if (last == null) return false;
+    const s = (await db.getBars(stock, "1D", { after: last - 1, limit: 1 }))[0];
+    const hours = await I.perpPage(info)("1h", last + 13 * 3600, last + 22 * 3600).catch(() => []);
+    return hours.some((b) => SP.samePrice(b.c, s?.c));
   }
 
   /**
@@ -196,15 +219,28 @@ export function createData(cfg) {
     return SP.planOf(info.id);
   }
   async function refreshPerpSplits(info) {
-    const { stock, since } = await stockFor(info);
+    const { stock, since, check } = await stockFor(info);
     if (!stock) return 0;
     await ensure(describe(stock), "1D"); // 분할 기록 (Yahoo, 10분 안에 받았으면 그대로)
-    const nowSec = Math.floor(Date.now() / 1000);
-    const listed = since ?? (await db.range(info.id, "1D"))?.first ?? null;
     const old = await SP.planOf(info.id);
+    if (check && !(await samePriceAsStock(info, stock))) {
+      if (!notSame.has(info.id)) logInfo(`[splits] ${info.id} ↔ ${stock} 가격이 달라 다른 것으로 봄 (분할 안 맞춤)`);
+      notSame.add(info.id);
+      // 전에 이어 둔 것이면 끊는다 (나누던 봉이 있었으면 칸이 다시 읽는다)
+      if (old?.stock) {
+        await SP.savePlan(info.id, null);
+        if (old.list?.length) emit("splits", { id: info.id });
+      }
+      return 0;
+    }
+    notSame.delete(info.id);
+    const nowSec = Math.floor(Date.now() / 1000);
+    const page = I.perpPage(info);
+    // 상장일: 바이낸스·OKX는 목록에, 하이퍼리퀴드는 저장된 일봉 또는 거래소 일봉의 첫 봉 (그 앞 분할은 볼 봉이 없다)
+    let listed = since ?? (await db.range(info.id, "1D"))?.first ?? null;
+    if (listed == null) listed = (await page("1D", nowSec - 5 * 365 * DAY, nowSec).catch(() => []))[0]?.t ?? null;
     const weekRow = (await db.getBars(info.id, "1W", { limit: 1 }).catch(() => []))[0];
     const weekOff = weekRow ? ((weekRow.t % (7 * DAY)) + 7 * DAY) % (7 * DAY) : 4 * DAY;
-    const page = I.perpPage(info);
     const list = [];
     for (const s of splitList(await db.getEvents(stock))) {
       if (listed != null && s.t < listed - 2 * DAY) continue; // 선물이 생기기 전 분할 (그 앞 봉이 없다)
@@ -228,6 +264,7 @@ export function createData(cfg) {
   async function tradfiPerp(info) {
     if (info?.kind !== "perp") return false;
     if (info.id.startsWith("hl:")) return info.symbol.includes(":"); // HIP-3 거래소 (xyz:SNDK 등)
+    if (info.id.startsWith("ok:")) return ["3", "4"].includes(String((await OK.symbols().catch(() => new Map())).get(info.symbol)?.cat)); // 주식·원자재
     if (!info.id.startsWith("bn:")) return false;
     const x = (await BN.symbols().catch(() => new Map())).get(info.symbol);
     return x?.type === "TRADIFI_PERPETUAL" || x?.underlying === "EQUITY";

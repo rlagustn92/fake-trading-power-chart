@@ -7,11 +7,34 @@
 //   보정값이 실제 가격 자리에 들어가 화면에서 한 번 더 나뉘었다 (알테오젠 1시간봉 8/5 이전) → staleDays로 찾아 고친다.
 // - 24h 주식 선물(거래소 무기한선물): 거래소는 같은 계약에서 가격만 바꾸고 옛 봉을 그대로 둔다.
 //   본장 주식의 분할 기록(날짜·비율)을 빌리고, 거래소에서 가격이 실제로 그 비율만큼 끊긴 시각 T를 찾아
-//   T 전의 봉을 나눈다. 미국 날짜로 자르면 안 된다: 바이낸스 SNDK는 11/20 02:00 UTC, 하이퍼리퀴드는 00:00 UTC에 바꿨다.
+//   T 전의 봉을 나눈다. 미국 날짜로 자르면 안 된다: SNDK는 바이낸스 11/20 02:00 UTC, 하이퍼리퀴드 01:00, OKX 03:00에 바꿨다 (거래소마다 다르다).
 //   T가 봉 한가운데 있는 봉(4시간·일·주봉)은 잘게 쪼갠 봉(1시간, T가 든 시간은 1분)으로 다시 만든다.
 import * as db from "./db.js";
 import { TF_SEC, isLongTf, periodEnd, splitFactorAt } from "./bars.js";
 import { DAY } from "./tz.js";
+
+/**
+ * 하이퍼리퀴드 HIP-3(hl:xyz:SNDK)·OKX 주식 선물(instCategory 3) → 미국 종목 id 후보 (0.43.1).
+ * 이름만 보고 고른다: 원자재·지수·환율 이름(CL 원유 ↔ 콜게이트, GOLD)도 걸리므로 data.js가 종목 목록과 가격(samePrice)으로 한 번 더 거른다
+ * ok = OKX 종목 정보 {cat, base}
+ */
+export function usTickerOf(id, ok = null) {
+  let t = null;
+  const m = /^hl:[a-z0-9]+:([A-Z]+)$/.exec(id);
+  if (m) t = m[1];
+  else if (id.startsWith("ok:")) {
+    if (String(ok?.cat) !== "3") return null;
+    t = ok.base;
+  }
+  if (!t || !/^[A-Z]{1,5}$/.test(t)) return null;
+  return /^BRK[AB]$/.test(t) ? `BRK-${t[3]}` : t;
+}
+
+/**
+ * 선물 가격과 주식 가격(둘 다 실제 거래가, 같은 때)이 같은 것으로 볼 만큼 가까운가 (±5%).
+ * ±20%로는 모자랐다: 하이퍼리퀴드 CL(원유) 85 ↔ 콜게이트 CL 98 (16%)이 같은 것으로 잡혔다
+ */
+export const samePrice = (a, b) => a > 0 && b > 0 && Math.abs(Math.log(a / b)) < 0.05;
 
 /** 분할로 볼 만큼 비율이 맞나 (로그 차이): 5% 무상증자는 ±1.6%, 2:1 넘는 분할은 ±20% */
 export const cutTol = (r) => Math.min(0.2, Math.abs(Math.log(r)) / 3);

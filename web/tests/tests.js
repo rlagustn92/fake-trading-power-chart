@@ -1565,6 +1565,19 @@ section("주식 분할 — 24h 선물 · 분할 기록 (0.43.0)");
   const nf = await SP.locateCut(flat, { t: S, r: 8 }, { now: S + DD, tfs: ["1h"] });
   check("거래소에서 안 끊겼으면 T 없음 (아직 안 바꿨을 수 있다 → 나중에 다시)", [nf.T ?? -1, nf.why === "none" ? 1 : 0, nf.at], [-1, 1, S + DD]);
 
+  // 0.43.1 하이퍼리퀴드·OKX 미국 주식 선물 → 미국 종목 (이름 후보 → 종목 목록·가격으로 거름)
+  const tick = [
+    SP.usTickerOf("hl:xyz:SNDK"),
+    SP.usTickerOf("hl:xyz:ALUMINIUM"),
+    SP.usTickerOf("hl:BTC"),
+    SP.usTickerOf("ok:SNDK-USDT-SWAP", { cat: "3", base: "SNDK" }),
+    SP.usTickerOf("ok:CL-USDT-SWAP", { cat: "4", base: "CL" }),
+    SP.usTickerOf("ok:BRKB-USDT-SWAP", { cat: "3", base: "BRKB" }),
+    SP.usTickerOf("ok:BTC-USDT-SWAP", { cat: "1", base: "BTC" }),
+  ];
+  check(`미국 종목 후보: 하이퍼리퀴드 xyz:SNDK · OKX 주식(BRKB → BRK-B)만, 긴 이름·코인·원자재 분류는 아님 (${tick.join(" ")})`, tick.join(" ") === "SNDK   SNDK  BRK-B " ? 1 : 0, 1);
+  check("같은 것인지 같은 때 가격으로 (±5%): SNDK 선물 96 ↔ 주식 98 같음, 원유 CL 85 ↔ 콜게이트 98 다름, 금 4,000 ↔ 배릭 30 다름", [SP.samePrice(96, 98), SP.samePrice(85, 98.46), SP.samePrice(4000, 30), SP.samePrice(null, 30)].map(Number), [1, 0, 0, 0]);
+
   check("일봉 받기: 새로 알게 된 분할만 센다 (배당 · 이미 있던 것 뺌)", newSplits([{ kind: "split", t: 1, a: 2, b: 1 }], [{ kind: "split", t: 1, a: 2, b: 1 }, { kind: "split", t: 9, a: 8, b: 1 }, { kind: "div", t: 9, a: 0.5, b: 0 }]), 1);
 
   // 저장소 → 차트 봉: 저장된 분할 목록으로 나누고, 실제 거래가로 보면 그대로 (분할 표시는 둘 다)
