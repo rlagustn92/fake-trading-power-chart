@@ -1593,10 +1593,125 @@ section("주식 분할 — 24h 선물 · 분할 기록 (0.43.0)");
   await SP.savePlan(pid, null);
 }
 
+// ── 🐋 고래 데이터 (0.44.0): 거래소 6곳 메시지 → 한 모양 (2026-12-04에 실제로 받은 메시지 그대로) ──
+section("🐋 고래 데이터 (0.44.0, 거래소 6곳 체결·청산·롱숏 비율)");
+{
+  const W = await import("../whales/parse.js");
+  const one = (ex, msg, ctx) => W.parse(ex, typeof msg === "string" ? msg : JSON.stringify(msg), ctx);
+  const t1 = (r) => r?.trades?.[0] ?? {};
+  const l1 = (r) => r?.liqs?.[0] ?? {};
+  let r = one("binance", { stream: "btcusdt@aggTrade", data: { e: "aggTrade", s: "BTCUSDT", p: "50720.20", q: "0.002", T: 1796378013007, m: true } });
+  check("바이낸스 체결: m=true → 매도, 금액 = 가격 × 수량", [t1(r).side, t1(r).usd, t1(r).px, t1(r).t], [-1, 101.4404, 50720.2, 1796378013007], 1e-6);
+  r = one("binance", { stream: "btcusdt@forceOrder", data: { e: "forceOrder", o: { s: "BTCUSDT", S: "SELL", q: "0.004", z: "0.004", ap: "50697.30", p: "50400", T: 1796378032189 } } }, { inst: "BTCUSDT", mult: 1 });
+  check("바이낸스 청산: S=SELL → 롱 청산 (평균 체결가 × 체결 수량)", [l1(r).side === "L" ? 1 : 0, l1(r).usd], [1, 202.7892], 1e-6);
+  check("바이낸스 표시가격(살아 있는지 보는 용)은 줄이 안 생김", one("binance", { data: { e: "markPriceUpdate", p: "50000" } }) == null ? 1 : 0, 1);
+  r = one("bybit", { topic: "publicTrade.BTCUSDT", data: [{ S: "Sell", v: "0.100", p: "50717.20", T: 1796378013234 }] });
+  check("바이비트 체결: Sell → 매도", [t1(r).side, t1(r).usd], [-1, 5071.72], 1e-6);
+  r = one("bybit", { topic: "allLiquidation.BTCUSDT", data: [{ S: "Buy", v: "0.028", p: "50532.10", T: 1796378053377, s: "BTCUSDT" }] });
+  check("바이비트 청산: S=Buy → 롱 청산", [l1(r).side === "L" ? 1 : 0, l1(r).usd], [1, 1414.8988], 1e-6);
+  check("바이비트 구독 거절 → 다시 맺지 않는 오류", one("bybit", { success: false, ret_msg: "Invalid symbol", op: "subscribe" })?.fatal ? 1 : 0, 1);
+  r = one("okx", { arg: { channel: "trades", instId: "BTC-USDT-SWAP" }, data: [{ px: "50717.4", sz: "1.97", side: "buy", ts: "1796378013194" }] }, { inst: "BTC-USDT-SWAP", mult: 0.01 });
+  check("OKX 체결: 계약 1.97개 × 0.01 BTC", [t1(r).side, t1(r).usd], [1, 999.13278], 1e-6);
+  const okLiq = {
+    arg: { channel: "liquidation-orders", instType: "SWAP" },
+    data: [
+      { instId: "TSLA-USDT-SWAP", details: [{ bkPx: "414.5", posSide: "long", side: "sell", sz: "0.97", ts: "1796361675024" }] },
+      { instId: "BTC-USDT-SWAP", details: [{ bkPx: "50000", posSide: "short", side: "buy", sz: "1", ts: "1796361675024" }] },
+    ],
+  };
+  r = one("okx", okLiq, { inst: "TSLA-USDT-SWAP", mult: 1 });
+  check("OKX 청산: 모든 종목이 한 채널 → 이 종목만 · posSide long → 롱 청산", [r.liqs.length, l1(r).side === "L" ? 1 : 0, l1(r).usd], [1, 1, 402.065], 1e-6);
+  r = one("okx", { arg: { channel: "liquidation-orders" }, data: [{ instId: "X-USDT-SWAP", details: [{ bkPx: "2", posSide: "net", side: "buy", sz: "10", ts: "1796361675024" }] }] }, { inst: "X-USDT-SWAP", mult: 1 });
+  check("OKX 청산 (한 방향 모드 net): 사서 정리 = 숏 청산", l1(r).side === "S" ? 1 : 0, 1);
+  r = one("gate", { channel: "futures.trades", event: "update", result: [{ size: 2388, price: "50718.9", create_time_ms: 1796378013125, contract: "BTC_USDT" }] }, { inst: "BTC_USDT", mult: 0.0001 });
+  check("게이트 체결: 크기 + = 매수, 계약 × 0.0001 BTC", [t1(r).side, t1(r).usd], [1, 12111.67332], 1e-6);
+  r = one("gate", { channel: "futures.public_liquidates", event: "update", result: [{ contract: "BTC_USDT", price: "50532.6", time: 1796378051366, size: -1920 }] }, { inst: "BTC_USDT", mult: 0.0001 });
+  check("게이트 청산: 크기 − = 롱 청산, 계약 1920개 × 0.0001 BTC (부호는 바이낸스·OKX와 같은 순간 14번 맞춰 본 것)", [l1(r).side === "L" ? 1 : 0, l1(r).usd], [1, 9702.2592], 1e-6);
+  r = one("bitget", { action: "update", arg: { instType: "usdt-futures", topic: "publicTrade", symbol: "BTCUSDT" }, data: [{ p: "50467.6", v: "0.072", S: "sell", T: "1796378416472" }] });
+  check("비트겟 체결: sell → 매도", [t1(r).side, t1(r).usd], [-1, 3633.6672], 1e-6);
+  check("비트겟 구독 직후 지난 기록(snapshot)은 건너뜀", one("bitget", { action: "snapshot", arg: { topic: "publicTrade" }, data: [{ p: "1", v: "1", S: "buy", T: "1" }] }) == null ? 1 : 0, 1);
+  r = one("bitget", { action: "update", arg: { topic: "liquidation" }, data: [{ symbol: "BTCUSDT", side: "buy", price: "50214.3", amount: "215.92", ts: "1796378335680" }] }, { inst: "BTCUSDT", mult: 1 });
+  check("비트겟 청산: buy → 롱 청산, 금액은 이미 달러", [l1(r).side === "L" ? 1 : 0, l1(r).usd], [1, 215.92], 1e-6);
+  r = one("hl", { channel: "trades", data: [{ coin: "BTC", side: "A", px: "50731.0", sz: "0.0015", time: 1796378003151 }] });
+  check("하이퍼리퀴드 체결: A → 매도", [t1(r).side, t1(r).usd], [-1, 76.0965], 1e-6);
+  check("핑 답 · 깨진 글 · 모르는 거래소는 그냥 넘김 (던지지 않음)", [one("okx", "pong"), one("gate", "{oops"), one("zz", {})].every((x) => x == null) ? 1 : 0, 1);
+  check("값이 이상한 체결(가격 0 · 숫자 아님)은 뺌", one("hl", { channel: "trades", data: [{ side: "B", px: "0", sz: "1", time: 1 }, { side: "B", px: "x", sz: "1", time: 1 }] })?.trades.length, 0);
+
+  // 연결 계획
+  const pb = W.plan("binance", "BTCUSDT", { trades: true, liqs: false });
+  check("바이낸스 연결: 체결 + 살아있음 표시만 (청산 끔)", pb.url === "wss://fstream.binance.com/market/stream?streams=btcusdt@aggTrade/btcusdt@markPrice" ? 1 : 0, 1);
+  check("하이퍼리퀴드: 청산만 켜면 연결 안 함 (청산 자료 없음) · 둘 다 끄면 어디도 안 맺음", [W.plan("hl", "BTC", { trades: false, liqs: true }), W.plan("okx", "BTC-USDT-SWAP", { trades: false, liqs: false })].every((x) => x == null) ? 1 : 0, 1);
+  const pg = W.plan("gate", "SOXL_USDT", { trades: true, liqs: true });
+  check("게이트 구독 2개 (체결 · 청산) · 핑 있음", [pg.subs(1).length, pg.ping() ? 1 : 0], [2, 1]);
+  check("OKX 고래 연결은 443 포트 (8443 아님)", W.plan("okx", "BTC-USDT-SWAP").url === "wss://ws.okx.com/ws/v5/public" ? 1 : 0, 1);
+
+  // 잘게 나뉜 체결 합치기
+  let g = null;
+  let done = null;
+  const rows = [];
+  for (const f of [{ side: 1, t: 5, usd: 100, px: 10 }, { side: 1, t: 5, usd: 300, px: 12 }, { side: -1, t: 5, usd: 50, px: 11 }]) {
+    [g, done] = W.addFill(g, f);
+    if (done) rows.push(W.groupRow(done));
+  }
+  rows.push(W.groupRow(g));
+  check("같은 순간 · 같은 방향 체결 = 주문 하나 (금액 합, 가격은 금액 가중 평균)", [rows.length, rows[0].usd, rows[0].px, rows[1].usd], [2, 400, 11.5, 50]);
+
+  // 종목 맞추기
+  const b = (id) => {
+    const x = W.baseOf(id);
+    return x ? `${x.base}|${x.ex}|${x.inst}` : "null";
+  };
+  const ids = ["bn:BTCUSDT", "ok:SOXL-USDT-SWAP", "hl:BTC", "hl:xyz:SOXL", "bn:BTCUSDC", "AAPL", "005930.KS"].map(b).join(" ");
+  check(`차트 종목 → 이름 뿌리, 지원 안 하는 종목은 없음 (${ids})`, ids === "BTC|binance|BTCUSDT SOXL|okx|SOXL-USDT-SWAP BTC|hl|BTC SOXL|hl|xyz:SOXL null null null" ? 1 : 0, 1);
+  const cand = W.candidates("SOXL");
+  check("거래소마다 찾아볼 이름 (게이트만 밑줄)", [cand.bybit, cand.okx, cand.gate, cand.bitget].join(" ") === "SOXLUSDT SOXL-USDT-SWAP SOXL_USDT SOXLUSDT" ? 1 : 0, 1);
+  check("같은 종목인지 가격으로: 1000PEPE ↔ PEPE(1000배) 다름 · 4% 차이 같음 · 6% 차이 다름", [W.samePx(0.012, 0.000012), W.samePx(100, 104), W.samePx(100, 106)].map(Number), [0, 1, 0]);
+
+  // 롱/숏 비율 (REST 응답 모양)
+  check(
+    "롱/숏 비율 → 롱 계정 비중 (바이낸스 · 바이비트 · OKX 비율 1.5 · 비트겟 최신 것 · 게이트 비율 3)",
+    [
+      W.longShare("binance", [{ longAccount: "0.6512" }]),
+      W.longShare("bybit", { result: { list: [{ buyRatio: "0.55" }] } }),
+      W.longShare("okx", { data: [["1796378400000", "1.5"]] }),
+      W.longShare("bitget", { data: [{ ts: "2", longAccountRatio: "0.6" }, { ts: "1", longAccountRatio: "0.4" }] }),
+      W.longShare("gate", [{ lsr_account: 3 }]),
+    ],
+    [0.6512, 0.55, 0.6, 0.6, 0.75]
+  );
+  check("자료 모양이 다르면 없음 (NaN, 던지지 않음)", [W.longShare("okx", { data: [] }), W.longShare("binance", null), W.longShare("hl", {})].every(Number.isNaN) ? 1 : 0, 1);
+
+  // 보기
+  const wt = [1.35e9, 8e8, 1.5e7, 7e6, 8e5, 1.23e12, 0].map(W.wonText).join(" ");
+  check(`원화 줄여 쓰기 (${wt})`, wt === "13.5억 8억 1.5천만 700만 80만 12,300억 —" ? 1 : 0, 1);
+  const pt = [50720.2, 414.5, 0.0123456].map(W.pxText).join(" ");
+  check(`가격 보기 (${pt})`, pt === "50,720 414.5 0.01235" ? 1 : 0, 1);
+
+  // 따로 떼어 둔 기능: main.js 맨 위에서 whales/를 불러오지 않는다 (버튼 누를 때만) → 이 폴더가 깨져도 차트는 켜진다
+  const mainSrc = await (await fetch("../main.js")).text();
+  check("main.js는 whales/를 🐋 버튼 누를 때만 불러옴 (맨 위 import 없음)", /^import[^\n]*whales\//m.test(mainSrc) || !mainSrc.includes('import("./whales/panel.js")') ? 0 : 1, 1);
+
+  // 작업 칸: 뜨면 "준비됨", 맡긴 종목이 없으면 연결 0개 (거래소마다 off)
+  const wk = await new Promise((res) => {
+    let ready = false;
+    const w = new Worker(new URL("../whales/worker.js", import.meta.url), { type: "module" });
+    const end = (v) => (clearTimeout(t), w.terminate(), res(v));
+    const t = setTimeout(() => end(null), 6000);
+    w.onmessage = (e) => {
+      if (e.data?.type === "ready") {
+        ready = true;
+        w.postMessage({ type: "set", markets: {}, sec: { trades: true, liqs: true }, exOn: {}, min: { trade: 1e5, liq: 1e4 } });
+      } else if (e.data?.type === "status" && ready) end(e.data.st);
+    };
+    w.onerror = () => end(null);
+  });
+  check("작업 칸(worker.js)이 뜨고 상태를 보냄 · 맡긴 종목이 없으면 거래소 6곳 모두 연결 안 함", wk ? W.EX_KEYS.filter((k) => wk[k]?.state === "off").length : -1, 6);
+}
+
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {
-  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "ui/welcome"];
+  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "ui/welcome", "whales/markets", "whales/panel", "whales/parse"];
   const broken = [];
   for (const m of MODULES) {
     try {

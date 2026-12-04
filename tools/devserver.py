@@ -31,6 +31,9 @@ ALLOWED_HOSTS = {
     "api.stock.naver.com",
     "www.okx.com",
     "api.hyperliquid.xyz",
+    "api.bybit.com",  # 0.44.0 🐋 고래 데이터 (종목 확인 · 롱숏 비율)
+    "api.bitget.com",
+    "api.gateio.ws",
     "cdn.cboe.com",
     "production.dataviz.cnn.io",
     "api.nasdaq.com",

@@ -1,0 +1,110 @@
+/* 🐋 고래 데이터 패널 (0.44.0) — panel.js가 처음 열릴 때만 불러온다. styles.css는 건드리지 않는다 */
+.wh-panel {
+  position: absolute;
+  top: 6px;
+  right: 70px;
+  bottom: 32px;
+  z-index: 5;
+  width: 312px;
+  max-width: calc(100% - 90px);
+  display: flex;
+  flex-direction: column;
+  background: rgba(16, 19, 24, 0.95);
+  border: 1px solid #343b45;
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow: hidden;
+}
+.wh-panel[hidden], .wh-tab[hidden], .wh-panel [hidden] { display: none !important; }
+.wh-panel.short { bottom: auto !important; max-height: calc(100% - 40px); }
+
+/* 단추: 차트 앱 기본 단추(48px)보다 작게 */
+.wh-panel button { min-height: 0; min-width: 0; padding: 0 8px; border-radius: 6px; font-size: 12px; line-height: 20px; }
+.wh-panel button.wh-pill { min-height: 24px; padding: 0 10px; border-radius: 12px; color: #a7adb5; background: #1b2028; border-color: #2c333d; font-weight: 600; }
+.wh-panel button.wh-pill.on { background: #1f6f43; border-color: #2e9c60; color: #fff; }
+.wh-panel button.wh-pill.small { min-height: 20px; padding: 0 7px; font-size: 11px; }
+.wh-panel button.wh-icon { min-height: 22px; min-width: 22px; padding: 0 4px; background: transparent; border-color: transparent; color: #a7adb5; font-size: 13px; }
+.wh-panel button.wh-icon:hover { border-color: #3a414b; }
+.wh-panel button.wh-icon.snd:not(.on) { opacity: 0.35; }
+
+.wh-top { display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 10px; border-bottom: 1px solid #262c35; flex: 0 0 auto; }
+.wh-title { font-size: 14px; color: #f5c542; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.wh-top .grow { flex: 1 1 auto; }
+.wh-mlabel { color: #8e99a6; font-size: 12px; }
+.wh-msg { padding: 8px 10px; color: #ffb020; white-space: pre-line; border-bottom: 1px solid #262c35; flex: 0 0 auto; }
+
+.wh-sec { display: flex; flex-direction: column; min-height: 0; border-bottom: 1px solid #262c35; }
+.wh-sec.ratio { flex: 0 0 auto; }
+.wh-sec.trades { flex: 3 1 0; }
+.wh-sec.liqs { flex: 2 1 0; }
+.wh-sec.off { flex: 0 0 auto; }
+.wh-panel.short .wh-sec { flex: 0 0 auto; }
+.wh-sechead { display: flex; align-items: center; gap: 4px; padding: 3px 6px 3px 10px; flex: 0 0 auto; background: rgba(255, 255, 255, 0.025); }
+.wh-secname { font-weight: 700; color: #e8eaed; white-space: nowrap; }
+.wh-sec.off .wh-secname { color: #6b737d; }
+.wh-sum { flex: 1 1 auto; color: #8e99a6; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wh-secbody { overflow-y: auto; min-height: 0; flex: 1 1 auto; }
+.wh-sec.ratio .wh-secbody { cursor: pointer; overflow: visible; }
+.wh-sec.ratio .wh-secbody:hover { background: rgba(255, 255, 255, 0.03); }
+.wh-empty { padding: 8px 10px; color: #6b737d; }
+
+/* 체결 · 청산 한 줄: 거래소 | 매수·매도 | 금액 | 가격 | 시각 */
+.wh-row { display: grid; grid-template-columns: 24px 50px 1fr auto 60px; align-items: center; gap: 6px; padding: 1px 8px 1px 8px; border-top: 1px solid rgba(255, 255, 255, 0.04); white-space: nowrap; }
+.wh-row:hover { background: rgba(255, 255, 255, 0.06); }
+.wh-row.buy .wh-side, .wh-row.buy .wh-amt { color: var(--up); }
+.wh-row.sell .wh-side, .wh-row.sell .wh-amt { color: var(--down); }
+.wh-row.new { animation: wh-flash 1.4s ease-out; }
+@keyframes wh-flash { from { background: rgba(245, 197, 66, 0.22); } to { background: transparent; } }
+.wh-side { font-size: 12px; overflow: hidden; }
+.wh-amt { text-align: right; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.wh-px { text-align: right; color: #c8ccd2; }
+.wh-time { text-align: right; color: #8e99a6; font-size: 12px; }
+
+/* 거래소 표시 (두 글자 색 딱지, 로고 없음) */
+.wh-ex { display: inline-block; width: 24px; text-align: center; border-radius: 4px; font-size: 10px; font-weight: 800; line-height: 16px; color: #0b0d10; background: #a0a6ae; }
+.wh-ex.binance { background: #f0b90b; }
+.wh-ex.bybit { background: #ff9c2e; }
+.wh-ex.okx { background: #e8eaed; }
+.wh-ex.gate { background: #2f6bff; color: #fff; }
+.wh-ex.bitget { background: #00c2c2; }
+.wh-ex.hl { background: #97fce4; }
+
+/* 롱/숏 비율 */
+.wh-rline { display: grid; grid-template-columns: 74px 1fr 44px 44px 34px; align-items: center; gap: 6px; padding: 2px 8px 2px 10px; white-space: nowrap; }
+.wh-rline.big { font-weight: 700; }
+.wh-rname { color: #c8ccd2; overflow: hidden; text-overflow: ellipsis; }
+.wh-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--down); }
+.wh-bar i { display: block; height: 100%; }
+.wh-bar i.l { background: var(--up); }
+.wh-bar i.s { flex: 1 1 auto; background: var(--down); }
+.wh-rl { color: var(--up); text-align: right; }
+.wh-rs { color: var(--down); text-align: right; }
+.wh-rr { color: #8e99a6; text-align: right; font-size: 12px; }
+.wh-rnote { padding: 0 10px 4px; color: #6b737d; font-size: 11px; }
+
+/* ⚙ 설정 (기준 금액 · 소리) */
+.wh-settings { padding: 4px 8px 6px; background: rgba(0, 0, 0, 0.25); border-top: 1px solid #262c35; flex: 0 0 auto; }
+.wh-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin: 2px 0; }
+.wh-clabel { color: #8e99a6; font-size: 11px; margin-right: 4px; min-width: 92px; }
+.wh-panel button.wh-chip { min-height: 20px; padding: 0 6px; font-size: 11px; }
+.wh-panel button.wh-chip.on { background: #e8eaed; color: #0b0d10; border-color: #e8eaed; }
+.wh-vol { width: 140px; }
+
+/* 아래: 거래소 켜고 끄기 = 상태 불 */
+.wh-foot { display: flex; align-items: center; gap: 4px; padding: 4px 6px 5px 8px; flex: 0 0 auto; margin-top: auto; }
+.wh-exbar { display: flex; gap: 3px; flex: 1 1 auto; flex-wrap: wrap; }
+.wh-panel button.wh-exchip { min-height: 20px; padding: 0 5px 0 13px; font-size: 10px; font-weight: 800; position: relative; color: #c8ccd2; }
+.wh-panel button.wh-exchip::before { content: ""; position: absolute; left: 4px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: #5b636d; }
+.wh-panel button.wh-exchip.ok::before { background: #2ecc71; }
+.wh-panel button.wh-exchip.wait::before { background: #f5c542; }
+.wh-panel button.wh-exchip.warn::before { background: #ff8a3d; }
+.wh-panel button.wh-exchip.bad::before { background: #ff4d4f; }
+.wh-panel button.wh-exchip.off { opacity: 0.45; text-decoration: line-through; }
+.wh-panel button.wh-exchip.none { opacity: 0.25; cursor: default; }
+.wh-fx { color: #6b737d; font-size: 11px; white-space: nowrap; }
+
+/* 접었을 때 남는 작은 🐋 (받는 중일 때만) */
+.wh-tab { position: absolute; top: 6px; right: 70px; z-index: 5; min-height: 30px !important; min-width: 30px !important; padding: 0 !important; font-size: 16px; border-radius: 15px !important; background: rgba(16, 19, 24, 0.9); border: 1px solid #343b45; }
+.wh-tab.live { border-color: #2e9c60; box-shadow: 0 0 0 2px rgba(46, 204, 113, 0.18); }

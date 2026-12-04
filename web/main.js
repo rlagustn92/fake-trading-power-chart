@@ -409,6 +409,7 @@ const toolbar = createToolbar($("#toolbar"), {
   openSettings: () => settings.open(),
   openAlerts: () => alertPanel.open(),
   openScan: () => scanPanel.open(),
+  toggleWhales: () => toggleWhales(),
   toggleDrawBar: () => drawbar.toggle(),
   startReplay: () => (mode !== "chart" && setMode("chart"), replay.start()),
   toggleTrade: () => (mode !== "chart" && setMode("chart"), trading?.toggle()),
@@ -419,6 +420,30 @@ const toolbar = createToolbar($("#toolbar"), {
   reloadAll: () => grid.cells.forEach((c) => c.reload()),
   redrawAll: () => grid.cells.forEach((c) => c.redraw()),
 });
+
+// 🐋 고래 데이터 (0.44.0): 버튼을 처음 누를 때만 whales/ 폴더를 불러온다. 못 불러와도 차트는 그대로 (이 기능만 빠짐)
+let whales = null;
+let whalesLoading = false;
+async function toggleWhales() {
+  if (whales) return whales.toggle();
+  if (whalesLoading) return;
+  whalesLoading = true;
+  try {
+    const { createWhales } = await import("./whales/panel.js");
+    whales = createWhales({
+      grid,
+      cfg,
+      isLive: (c) => mode === "chart" && !c?.replaying,
+      onState: (on) => toolbar.whaleBtn.classList.toggle("on", on),
+    });
+    whales.toggle();
+  } catch (e) {
+    console.warn("[whales] 불러오기 실패", e);
+    toast("🐋 고래 데이터를 불러오지 못했어요 (차트는 그대로예요)", 4000);
+  } finally {
+    whalesLoading = false;
+  }
+}
 
 const drawbar = createDrawbar($("#drawbar"), { cfg, grid, onToggle: (on) => toolbar.drawBtn.classList.toggle("on", on) });
 toolbar.drawBtn.classList.toggle("on", drawbar.visible);

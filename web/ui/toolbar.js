@@ -36,6 +36,8 @@ export function createToolbar(root, app) {
   const viewBtn = h("button", { onclick: () => viewMenu() }, lbl("보기 ▾", "보기"));
   const alertBtn = h("button.icon", { onclick: () => app.openAlerts(), "data-tip-text": "🔔 알림\n가격이 선·지표를 넘으면 알려줘요" }, "🔔");
   const scanBtn = h("button.icon", { onclick: () => app.openScan(), "data-tip-text": "🔎 조건 검색\n관심종목 중 '종가가 20일선 위로 돌파' 같은 종목만 찾아요 (본장 일봉 기준)" }, "🔎");
+  // 🐋 고래 데이터 (0.44.0): 누르면 선택한 칸 위에 패널이 열리고 접힌다. 받기는 패널 안 "전체" 스위치를 켜야 시작
+  const whaleBtn = h("button.icon", { onclick: () => app.toggleWhales?.(), "data-tip-text": "🐋 고래 데이터\n이 종목의 큰 체결 · 청산 · 롱숏 비율 (거래소 6곳 모아서)\n바이낸스 · OKX · 하이퍼리퀴드 선물 차트에서만 · 패널 안 '전체'를 켜야 받아요" }, "🐋");
   const fsBtn = h("button.icon", { onclick: () => app.toggleFullscreen(), "data-tip-text": "전체화면 (F11)" }, "⛶");
   const gearBtn = h("button.icon", { onclick: () => app.openSettings(), "data-tip-text": "설정 (Ctrl+,)" }, "⚙");
 
@@ -43,7 +45,7 @@ export function createToolbar(root, app) {
     wlBtn,
     h("div.tb-group", modeChart, modeBt),
     h("div.tb-sep"),
-    h("div.tb-chart", symBtn, h("div.tb-group.tfs", tfBtns), tradeBtn, indBtn, indClear, drawBtn, measureBtn, gotoBtn, splitBtn, indMatch, matchBtn, viewBtn, alertBtn, scanBtn),
+    h("div.tb-chart", symBtn, h("div.tb-group.tfs", tfBtns), tradeBtn, indBtn, indClear, drawBtn, measureBtn, gotoBtn, splitBtn, indMatch, matchBtn, viewBtn, alertBtn, scanBtn, whaleBtn),
     h("div.grow"),
     fsBtn,
     gearBtn
@@ -262,5 +264,5 @@ export function createToolbar(root, app) {
     ]);
   }
 
-  return { paint, setMode, measureBtn, drawBtn, tradeBtn, openGoto: () => openGoto({ grid: app.grid, toast: app.toast }) };
+  return { paint, setMode, measureBtn, drawBtn, tradeBtn, whaleBtn, openGoto: () => openGoto({ grid: app.grid, toast: app.toast }) };
 }
