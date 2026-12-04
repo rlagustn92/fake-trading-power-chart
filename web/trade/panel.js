@@ -899,6 +899,17 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
   }
 
   // ── 차트 위 선·표시 ──
+  /**
+   * 익절선 이름표 꼬리 (0.42.0, 사용자 "손익비 표시"): " 손익비 2.0 · 본전 승률 37%".
+   * 본전 승률은 수수료·미끄러짐까지 넣은 값 (E.rrRead) — 이보다 자주 이겨야 남는다
+   */
+  function rrTail(p) {
+    const x = E.rrRead(p, R());
+    if (!x) return "";
+    const need = x.need > 0 && x.need < 1 ? ` · 본전 승률 ${Math.round(x.need * 100)}%` : "";
+    return ` 손익비 ${x.rr.toFixed(1)}${need}`;
+  }
+
   function lineList() {
     if (!ses) return [];
     return [...posLines(), ...pendLines()];
@@ -917,8 +928,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     if (!o.add && o.tp != null) {
       const sim = E.open({ side: o.side, price: o.price, exact: true, maker: o.type === "limit", margin, lev, t: 0, tick: tick(), r, tp: o.tp, sl: o.sl });
       if (sim) {
-        const prr = E.rrOf({ entry: o.price, tp: o.tp, sl: o.sl });
-        out.push({ key: "ptp", price: o.tp, color: o.tpOn ? tpColor() : OFF_C, style: o.tpOn ? 3 : 1, drag: true, toggle: true, text: `대기 익절${o.tpOn ? "" : " 꺼짐"} ${usd(E.netAt(sim, o.tp, "tp", r))}${prr ? ` 손익비 ${prr.toFixed(1)}` : ""}` });
+        out.push({ key: "ptp", price: o.tp, color: o.tpOn ? tpColor() : OFF_C, style: o.tpOn ? 3 : 1, drag: true, toggle: true, text: `대기 익절${o.tpOn ? "" : " 꺼짐"} ${usd(E.netAt(sim, o.tp, "tp", r))}${rrTail(sim)}` });
         out.push({ key: "psl", price: o.sl, color: o.slOn ? SL_C : OFF_C, style: o.slOn ? 3 : 1, drag: true, toggle: true, text: `대기 손절${o.slOn ? "" : " 꺼짐"} ${usd(E.netAt(sim, o.sl * (1 - o.side * r.slip), "sl", r))}` });
       }
     }
@@ -930,8 +940,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     const r = R();
     const c = cur();
     const mv = (p) => `${signed(((pos.side * (p - pos.entry)) / pos.entry) * 100, 2)}%`;
-    const rr = E.rrOf(pos);
-    const rrTxt = rr ? ` 손익비 ${rr.toFixed(1)}` : "";
+    const rrTxt = rrTail(pos);
     const lev = pos.lev > 1.001 ? ` ${levText(pos.lev)}` : "";
     // 가격은 눈금 쪽 꼬리표에 보이므로 이름표에는 "그 가격에 나가면 얼마" (수수료 뺀 돈)와 평단에서 몇 % 떨어졌나.
     // 꺼진 선에도 돈·%·손익비를 다 보여 준다 (0.8.1 사용자 요청: 선이 처음에 꺼진 채로 바뀐 뒤 손익비가 안 보였다)
@@ -1053,6 +1062,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
   const pnlEl = h("span.tr-num");
   const heldEl = h("span.tr-num");
   const rrEl = h("span.tr-num");
+  const needEl = h("span.tr-num"); // 0.42.0 본전 승률 · 손절 손실 중 수수료 몫
   const riskEl = h("span.tr-num");
   // 메모: 들고 있는 동안 "왜 들어갔나"를 적어 두면 거래 기록에 같이 남는다 (일지에서 고칠 수 있다)
   const memoIn = h("input.tr-memo", { type: "text", placeholder: "메모 — 왜 들어갔나 (기록에 남아요)", spellcheck: false, autocomplete: "off", maxLength: 200, oninput: () => pos && (pos.memo = memoIn.value.trim()) });
@@ -1117,7 +1127,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     pendInfo,
     h("div.tr-close", h("span.tr-label", "정리"), ...partBtns, flatBtn),
     h("div.tr-close", h("span.tr-label", "원하는 양"), partIn, h("span.tr-label", "주"), partOk),
-    h("div.tr-card", h("div.tr-cap", "포지션"), row("방향 · 수량", sideEl), row("평단", entryEl), row("증거금", marginEl), row(h("span.liq", "청산가"), liqEl), row("지금 손익", pnlEl), row(h("span.tp", "익절 가격"), h("span.tr-lv", tpIn, tpTog)), tpWarnEl, row(h("span.sl", "손절 가격"), h("span.tr-lv", slIn, slTog)), row("손절에 닿으면", riskEl), row("손익비", rrEl), row("들고 있은 시간", heldEl), memoIn),
+    h("div.tr-card", h("div.tr-cap", "포지션"), row("방향 · 수량", sideEl), row("평단", entryEl), row("증거금", marginEl), row(h("span.liq", "청산가"), liqEl), row("지금 손익", pnlEl), row(h("span.tp", "익절 가격"), h("span.tr-lv", tpIn, tpTog)), tpWarnEl, row(h("span.sl", "손절 가격"), h("span.tr-lv", slIn, slTog)), row("손절에 닿으면", riskEl), row(h("span", { "data-tip-text": "익절까지 거리 ÷ 손절까지 거리\n'수수료 빼면' = 익절에서 남는 돈 ÷ 손절에서 잃는 돈 (수수료·미끄러짐까지)" }, "손익비"), rrEl), row(h("span", { "data-tip-text": "이 익절·손절이면 몇 % 넘게 이겨야 본전인지\n= 손절에서 잃는 돈 ÷ (익절에서 남는 돈 + 손절에서 잃는 돈), 수수료·미끄러짐까지 넣은 값\n예: 손익비 2면 약 33% · 1이면 50% · 0.2면 83%\n'수수료 몫' = 손절에서 잃는 돈 중 수수료·미끄러짐\n손절이 좁으면 이 몫이 커져서 본전 승률이 올라가요" }, "본전 승률"), needEl), row("들고 있은 시간", heldEl), memoIn),
     h("p.tr-hint", "매수·매도를 누르면 ", h("b.tp", "익절선"), "과 ", h("b.sl", "손절선"), "이 ", h("b", "꺼진 채(회색 점선)"), "로 생겨요. ", h("b", "선이나 이름표를 마우스로 잡고 위아래로 끌어"), " 자리를 잡고, ", h("b", "선을 오른쪽 클릭"), "하면 켜져요 (켜진 선만 닿으면 정리돼요). 숫자를 고쳐도 돼요. 들고 있는 쪽 버튼을 한 번 더 누르면 ", h("b", "분할 매수"), "(평단이 바뀌어요). ", h("b", "미리 깔기"), "는 원하는 가격에 진입선을 그어 두면 가격이 닿을 때 들어가요 (점선, 끌어서 옮김). 레버리지를 쓰면 ", h("b.liq", "청산가선"), "(자홍색)이 생기고, 가격이 닿으면 강제로 정리돼 증거금의 큰 부분을 잃어요 (20배면 약 절반, 10배면 약 ¾). 단축키: B 매수 · S 매도 · X 전부 종료 · Space 재생 · → 한 칸"),
     h("div.tr-card", h("div.tr-cap", "거래 기록"), tilesBox, listEl, journalBtn),
     settings,
@@ -1334,8 +1344,11 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     // 지금 손익: 돈 + 증거금 대비 % (레버리지를 쓰면 이 %가 크게 움직인다)
     pnlEl.textContent = pos && c != null ? `${usd(u)} (${signed((u / pos.margin) * 100, 2)}%)` : "—";
     pnlEl.className = `tr-num ${cls(u)}`;
-    const rr = pos ? E.rrOf(pos) : null;
-    rrEl.textContent = rr ? rr.toFixed(2) : "—";
+    // 손익비 (가격 거리) + 수수료 뺀 손익비 · 본전 승률 · 손절 손실 중 수수료 몫 (0.42.0)
+    const rx = pos ? E.rrRead(pos, R()) : null;
+    rrEl.textContent = rx ? `${rx.rr.toFixed(2)}${rx.net != null && rx.need > 0 && rx.need < 1 ? ` · 수수료 빼면 ${rx.net.toFixed(2)}` : ""}` : "—";
+    needEl.textContent = !rx ? "—" : rx.need <= 0 ? "손절해도 이익이에요" : rx.need >= 1 ? "익절해도 손해예요 (수수료)" : `${Math.round(rx.need * 100)}% · 수수료 몫 ${Math.round(rx.cost * 100)}%`;
+    needEl.style.color = rx && rx.need >= 1 ? WARN_C : "";
     // 손절에 닿으면 잃는 돈 (계좌 대비 %) — 손절선을 끌면 바로 바뀐다
     if (pos) {
       const r = R();

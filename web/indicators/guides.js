@@ -688,7 +688,12 @@ export function guideIndicators(T) {
         const runAt = (s, i) => (i >= last.length - 1 ? runs[sigs.indexOf(s)] : W.runLadder(last, s, opt(), i, closedIdx(i)));
         const statOf = (i) => {
           const st = W.ladderStats(runs, i);
-          return st.n ? ` · 지난 ${st.n}번: 이김 ${st.w} · 짐 ${st.l} · 평균 ${pctText(st.avg, 2)}${st.n < 20 ? " (표본 적음)" : ""}` : "";
+          return st.n ? ` · 지난 ${st.n}번: 이김 ${st.w} (${Math.round((st.w / st.n) * 100)}%) · 짐 ${st.l} · 평균 ${pctText(st.avg, 2)}${st.n < 20 ? " (표본 적음)" : ""}` : "";
+        };
+        // 거래량 평소의 몇 배 (0.42.0, 사용자: "지표 규칙에는 넣지 말고 그냥 거래량 평소의 x배") — 보여 주기만
+        const volTxt = (i) => {
+          const x = i >= 0 ? W.volumeX(last, i) : null;
+          return x == null ? "" : ` · 거래량 평소의 ${x.toFixed(1)}배`;
         };
         return {
           series: [],
@@ -744,9 +749,12 @@ export function guideIndicators(T) {
             const k = closedIdx(i);
             const s = lastOf(sigs.filter((x) => x.i <= k));
             const stat = statOf(i);
+            const rrs = W.ladderRR(o);
+            const rrOne = (x) => `${x.n}칸 ${x.rr.toFixed(2)} (본전 승률 ${Math.round(x.need * 100)}%)`;
             const items = [
               { label: "신호 조건", value: `1시간 움직임 평소의 ${o.k}배 넘게 · 1시간 ${o.shorts ? "바닥(숏은 꼭대기)" : "바닥"} · 하루 범위 끝 ${o.edge}% 안`, color: inst.color },
               { label: "사다리", value: `1:2:3 · ② ${o.gap}% · ③ ${o.gap * 2}% 더 불리한 곳 · 익절 평단 +${o.tp}% · 손절 ${o.sl}% · ${o.hold}시간이면 정리`, color: "#c9ced6" },
+              { label: "손익비", value: `${rrs.length > 1 ? `${rrOne(rrs[0])} → ${rrOne(rrs[rrs.length - 1])}` : rrOne(rrs[0])} · 수수료 빼기 전`, color: "#c9ced6" },
             ];
             let v = null;
             if (s) {
@@ -754,13 +762,13 @@ export function guideIndicators(T) {
               const long = !s.short;
               const arrow = long ? "▲ 롱" : "▼ 숏";
               const act = long ? "사기" : "팔기";
-              if (s.x != null) items.push({ br: true }, { label: `최근 신호 ${i - s.i}봉 전`, value: `1시간 ${pctText(s.ch, 2)} (평소의 ${s.x.toFixed(1)}배)`, color: long ? upColor() : downColor() });
+              if (s.x != null) items.push({ br: true }, { label: `최근 신호 ${i - s.i}봉 전`, value: `1시간 ${pctText(s.ch, 2)} (평소의 ${s.x.toFixed(1)}배)${volTxt(s.i)}`, color: long ? upColor() : downColor() });
               if (r && !r.end) {
                 const next = r.plan.steps.filter((st) => st.ok && st.n > r.stage);
                 const nextTxt = next.map((st) => `${NUM[st.n - 1]} ${f(st.price)}에 ${st.w}칸`).join(" · ");
                 const endT = last[s.i].t + span() + o.hold * 3600;
                 const at = i >= last.length - 1 ? (nowT() ?? last[i].t + span()) : last[i].t + span();
-                if (r.stage === 1 && i - s.i <= 1) v = { kind: long ? "long" : "short", text: `${arrow} ① 1칸 진입`, why: `지금 ${f(s.entry)} 근처에 1칸만 · ${nextTxt} 더 ${act} · 익절 ${f(r.tp)} · 손절 ${f(r.plan.stop)}` };
+                if (r.stage === 1 && i - s.i <= 1) v = { kind: long ? "long" : "short", text: `${arrow} ① 1칸 진입`, why: `지금 ${f(s.entry)} 근처에 1칸만 · ${nextTxt} 더 ${act} · 익절 ${f(r.tp)} · 손절 ${f(r.plan.stop)}${volTxt(s.i)}` };
                 else v = { kind: long ? "long" : "short", text: `${arrow} ${r.stage}칸 들고 있음`, why: `평단 ${f(r.avg)} → 익절 ${f(r.tp)} · 손절 ${f(r.plan.stop)}${nextTxt ? ` · 다음 ${nextTxt}` : ""} · ${leftText(endT - at)} 남음` };
               } else if (r?.end && i - r.end.k <= FRESH) {
                 const e = r.end;
@@ -771,10 +779,10 @@ export function guideIndicators(T) {
               const g = W.spikeCheck(last, k, o);
               const yes = (b) => (b ? "✓" : "✗");
               if (!g || g.x == null) v = { kind: "rest", why: "기다리는 중 · 평소 움직임을 재려면 하루치 넘는 봉이 필요해요" };
-              else if (g.short && !o.shorts) v = { kind: "rest", why: `기다리는 중 · 1시간 ${pctText(g.ch, 2)} 올랐어요 (롱은 급하게 내린 끝에서만)` };
+              else if (g.short && !o.shorts) v = { kind: "rest", why: `기다리는 중 · 1시간 ${pctText(g.ch, 2)} 올랐어요 (롱은 급하게 내린 끝에서만)${volTxt(k)}` };
               else {
                 const sh = g.short;
-                v = { kind: "rest", why: `기다리는 중 · ${sh ? "▼ 숏" : "▲ 롱"} 조건: 1시간 ${pctText(g.ch, 1)}(평소 ${g.x.toFixed(1)}배) ${yes(g.x >= o.k)} · 1시간 ${sh ? "꼭대기" : "바닥"} ${yes(g.edge1)} · 하루 ${sh ? "위" : "아래"}쪽 ${yes(g.edge24)}` };
+                v = { kind: "rest", why: `기다리는 중 · ${sh ? "▼ 숏" : "▲ 롱"} 조건: 1시간 ${pctText(g.ch, 1)}(평소 ${g.x.toFixed(1)}배) ${yes(g.x >= o.k)} · 1시간 ${sh ? "꼭대기" : "바닥"} ${yes(g.edge1)} · 하루 ${sh ? "위" : "아래"}쪽 ${yes(g.edge24)}${volTxt(k)}` };
               }
             }
             return withBadge(p, TAG, v, items, stat);

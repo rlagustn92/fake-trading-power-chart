@@ -216,6 +216,7 @@ export function record(p, { why, t, sym }) {
     mfe: pct(p.side > 0 ? p.hi : p.lo), // 가장 유리했을 때 %
     mae: pct(p.side > 0 ? p.lo : p.hi), // 가장 불리했을 때 %
     rr: rrOf(p),
+    armed: !!(p.tpOn && p.slOn), // 0.42.0: 익절·손절선을 둘 다 켠 채 끝났나 (켠 것만 '계획한 손익비'로 센다)
   };
 }
 
@@ -233,6 +234,25 @@ export function rrOf(p) {
 }
 
 /**
+ * 손익비를 돈으로 읽기 (0.42.0, 사용자 "손익비 표시"): 익절·손절에서 다 나갈 때 수수료·미끄러짐까지 뺀 돈으로
+ *  win = 익절에서 남는 돈 · loss = 손절(시장가 → 미끄러짐)에서 잃는 돈
+ *  need = 본전 승률 = loss ÷ (win + loss): 이보다 자주 이겨야 남는다 (수수료가 없으면 1 ÷ (1 + 손익비))
+ *  cost = 손절 손실 중 수수료·미끄러짐 몫 (0~1). 손절이 좁을수록 커진다
+ * → null | {rr(가격 거리), net(수수료 뺀 손익비), need, cost, win, loss}. 손절해도 이익이면 need = 0, 익절해도 손해면 need = 1
+ */
+export function rrRead(p, r) {
+  const rr = rrOf(p);
+  if (rr == null || !(p.qty > 0)) return null;
+  const win = netAt(p, p.tp, "tp", r);
+  const loss = -netAt(p, p.sl * (1 - p.side * r.slip), "sl", r);
+  if (!(loss > 0)) return { rr, net: null, need: 0, cost: null, win, loss };
+  const bare = Math.max(0, p.side * (p.entry - p.sl) * p.qty); // 수수료·미끄러짐 없이 가격만으로 잃는 돈
+  const cost = Math.min(1, Math.max(0, (loss - bare) / loss));
+  if (!(win > 0)) return { rr, net: win / loss, need: 1, cost, win, loss };
+  return { rr, net: win / loss, need: loss / (win + loss), cost, win, loss };
+}
+
+/**
  * 익절·손절 가격 바꾸기 (끌기·숫자 입력). 현재가를 넘어가면 바로 체결되므로 현재가 한 틱 앞에서 멈춘다.
  * 롱 익절·숏 손절은 현재가 위, 롱 손절·숏 익절은 현재가 아래.
  */
@@ -243,7 +263,12 @@ export function clampLevel(key, raw, p, cur, tick) {
   return above ? Math.max(v, roundTick(cur + tick, tick)) : Math.min(v, roundTick(cur - tick, tick));
 }
 
-/** 통계: 거래 수, 승률, 합계, 평균 이익·손실, 손익비(평균), 최대 낙폭(누적 손익 기준) */
+/**
+ * 통계: 거래 수, 승률, 합계, 평균 이익·손실, 손익비(평균), 최대 낙폭(누적 손익 기준)
+ * need (0.42.0) = 본전 승률 = 1 ÷ (1 + 평균 이익 ÷ 손실): 승률이 이보다 높으면 합계가 +, 낮으면 − (수수료 뺀 실제 손익이라 수수료도 들어 있다).
+ *   이긴 거래와 진 거래가 다 있어야 계산 (아니면 null)
+ * planRR (0.42.0) = 익절·손절선을 둘 다 켜고 끝낸 거래의 선 손익비 가운데 값 (planN개), 없으면 null
+ */
 export function stats(trades) {
   const n = trades.length;
   const wins = trades.filter((x) => x.net > 0);
@@ -259,5 +284,11 @@ export function stats(trades) {
   }
   const avgWin = wins.length ? sum(wins) / wins.length : 0;
   const avgLoss = losses.length ? sum(losses) / losses.length : 0;
-  return { n, wins: wins.length, winRate: n ? wins.length / n : 0, net: sum(trades), avgWin, avgLoss, payoff: avgLoss ? avgWin / -avgLoss : null, maxDD: dd };
+  const payoff = avgLoss ? avgWin / -avgLoss : null;
+  // 이긴 거래와 (0보다 크게) 진 거래가 다 있어야 평균 이익 ÷ 손실을 알 수 있다 — 한쪽만 있으면 없음
+  const need = wins.length && avgLoss < 0 ? 1 / (1 + payoff) : null;
+  const plans = trades.filter((x) => x.armed && x.rr > 0).map((x) => x.rr).sort((a, b) => a - b);
+  const mid = plans.length >> 1;
+  const planRR = !plans.length ? null : plans.length % 2 ? plans[mid] : (plans[mid - 1] + plans[mid]) / 2;
+  return { n, wins: wins.length, winRate: n ? wins.length / n : 0, net: sum(trades), avgWin, avgLoss, payoff, need, planRR, planN: plans.length, maxDD: dd };
 }

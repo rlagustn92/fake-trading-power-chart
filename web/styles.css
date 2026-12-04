@@ -710,7 +710,7 @@ button.tr-journal { margin-top: 6px; min-height: 42px; font-weight: 700; }
 .jr-panel { width: min(1180px, 96vw); height: min(860px, 94vh); display: flex; flex-direction: column; gap: 10px; }
 .jr-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .jr-sel { min-height: 42px; max-width: 420px; }
-.jr-summary .jr-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.jr-summary .jr-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .jr-more { color: var(--muted); font-size: 14px; }
 .jr-curve { position: relative; height: 150px; flex: 0 0 auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
 .jr-curve svg { width: 100%; height: 100%; display: block; }

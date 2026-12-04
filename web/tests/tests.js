@@ -431,6 +431,15 @@ check("XIRR: 1년 뒤 10% → 10%", xirr([[0, -1000], [365 * day, 1100]]), 0.1, 
       const whd1 = IND.wonyotti.make(mkCtx("1D"), wd({ id: "wonyotti" }));
       whd1.render(wsp, 0);
       check("워뇨띠 지표: 1·3·5·15분봉 전용 (일봉이면 쉼 + 안내, 신호 없음)", [yes(why(whd1, 400).badge === "rest" && /분봉/.test(why(whd1, 400).value)), whd1.signals().length], [1, 0]);
+      // ── 0.42.0 거래량 평소의 몇 배 (딱지에 보여 주기만) · 사다리 손익비 ──
+      const wvol = wsp.map((b, k) => ({ ...b, v: k >= 389 && k <= 400 ? 5 : 1 }));
+      check("거래량 평소의 몇 배: 1시간(12봉) 거래량 ÷ 지난 7일 1시간 거래량 가운데 값 → 389~400번 봉만 5배면 400번 = 5배 · 412번(1시간 지남) = 1배 · 고르면 1배", [WY.volumeX(wvol, 400), WY.volumeX(wvol, 412), WY.volumeX(wsp, 400)], [5, 1, 1], 1e-12);
+      const wnov = wsp.map(({ v, ...b }) => b);
+      check("거래량 평소의 몇 배: 거래량이 없는 종목 · 하루치(1시간 24개) 안 되는 앞쪽 봉 → 없음", [WY.volumeX(wnov, 400), WY.volumeX(wsp, 100)], [null, null]);
+      const wrr = WY.ladderRR();
+      const avg3 = 596.8 / 6;
+      check("사다리 손익비 (수수료 빼기 전): 1칸 0.3 ÷ 1.5 = 0.2 → 본전 승률 83.3% · 3칸 평단 99.467 → 0.309 → 76.4% · 손절 0.6%면 ③을 안 써서 2칸까지", [wrr.length, wrr[0].rr, wrr[0].need, wrr[2].rr, wrr[2].need, WY.ladderRR({ sl: 0.6 }).length], [3, 0.2, 1 / 1.2, (avg3 * 0.003) / (avg3 - 98.5), 1 / (1 + (avg3 * 0.003) / (avg3 - 98.5)), 2], 1e-9);
+      check("워뇨띠 딱지에 거래량 평소의 몇 배: 400번 신호 = '거래량 평소의 1.0배' · 300번 기다리는 중에도 · 지난 성적에 이긴 %", [yes(/거래량 평소의 1\.0배/.test(wl[0].value)), yes(/기다리는 중.*거래량 평소의 1\.0배/.test(why(whd, 300).value)), yes(/이김 \d+ \(\d+%\)/.test(why(whd, 520).value))], [1, 1, 1]);
     }
   }
   // 오프닝 레인지: 9:30~9:45(15분) 고가·저가는 9:45 봉부터, 다음 날은 다시
@@ -754,6 +763,28 @@ section("모의매매 체결 규칙 (기획서 §6·§12)");
   check("선 끌기 제한: 숏 익절을 위로 → 현재가−1틱 · 숏 손절을 아래로 → 현재가+1틱", [E.clampLevel("tp", 101, S, 99.5, 0.01), E.clampLevel("sl", 99, S, 99.5, 0.01)], [99.49, 99.51]);
   const st = E.stats([10, -5, 20, -5].map((net, i) => ({ net, t1: i })));
   check("통계: 승률 50% · 합계 20 · 평균 이익/손실 3 · 최대 낙폭 −5", [st.winRate, st.net, st.payoff, st.maxDD], [0.5, 20, 3, -5]);
+
+  // 0.42.0 손익비 표시: 본전 승률 · 수수료 몫 · 기록의 본전 승률 · 선 손익비
+  const q2 = { side: 1, qty: 10, entry: 100, fee: 100 * 10 * 0.0009, tp: 101, sl: 99 };
+  const rq = E.rrRead(q2, r);
+  const lossQ = 10 * (100 - 99 * 0.9999) + 0.9 + 99 * 0.9999 * 10 * 0.0009; // 손절 99 → 미끄러짐 98.9901 · 들어올 때 0.9 · 나갈 때 시장가 0.09%
+  check("손익비 돈으로: 롱 100 → 익절 101 · 손절 99 (수수료 0.09/0.03% · 미끄러짐 0.01%) = 손익비 1 · 익절 +8.797 · 손절 −11.89 · 본전 승률 57.5% · 수수료 몫 15.9%", [rq.rr, rq.win, rq.loss, rq.need, rq.cost, rq.net], [1, 8.797, lossQ, lossQ / (8.797 + lossQ), (lossQ - 10) / lossQ, 8.797 / lossQ], 1e-9);
+  const rz = E.rules({ fee_taker: 0, fee_maker: 0, slip: 0 });
+  const rrL = E.rrRead({ side: 1, qty: 1, entry: 100, fee: 0, tp: 102, sl: 99 }, rz);
+  const rrS = E.rrRead({ side: -1, qty: 1, entry: 100, fee: 0, tp: 97, sl: 101 }, rz);
+  check("수수료가 없으면 본전 승률 = 1 ÷ (1 + 손익비): 롱 손익비 2 → 33.3% · 숏 손익비 3 → 25% · 수수료 몫 0", [rrL.rr, rrL.need, rrS.rr, rrS.need, rrL.cost], [2, 1 / 3, 3, 0.25, 0], 1e-12);
+  const rrUp = E.rrRead({ side: 1, qty: 1, entry: 100, fee: 0, tp: 102, sl: 100.5 }, rz);
+  const rrTiny = E.rrRead({ side: 1, qty: 10, entry: 100, fee: 0.9, tp: 100.05, sl: 99 }, r);
+  check("손절선이 이익 쪽이면 본전 승률 0 · 익절이 수수료보다 작으면 1 (익절해도 손해) · 선이 없으면 없음", [rrUp.need, rrTiny.need, E.rrRead({ side: 1, qty: 1, entry: 100, fee: 0, tp: null, sl: 99 }, rz)], [0, 1, null]);
+  const stN = E.stats([
+    { net: 1, rr: 2, armed: true, t1: 0 },
+    { net: -1, rr: 1, armed: true, t1: 1 },
+    { net: 1, rr: 5, armed: false, t1: 2 },
+  ]);
+  check("기록의 본전 승률 = 1 ÷ (1 + 평균 이익 ÷ 손실): 이익 10·20 손실 5·5 → 25% · 1·1 대 1 → 50% · 다 이기거나 다 지면 · 거래 없으면 없음 (평균 이익이나 손실을 모름) · 선 손익비 = 선을 켜고 끝낸 것만 가운데 값 (2·1 → 1.5, 2개)", [st.need, stN.need, E.stats([{ net: 3, t1: 0 }]).need, E.stats([{ net: -3, t1: 0 }]).need, E.stats([]).need, stN.planRR, stN.planN], [0.25, 0.5, null, null, null, 1.5, 2], 1e-12);
+  const trA = E.close({ ...q2, tpOn: true, slOn: true }, { price: 101, why: "tp", t: 60, sym: "T", r });
+  const trB = E.close({ ...q2, tpOn: true, slOn: false }, { price: 101, why: "tp", t: 60, sym: "T", r });
+  check("거래 기록에 '선을 둘 다 켜고 끝났나'가 남음 (켠 것만 선 손익비로 셈)", [trA.armed, trB.armed], [true, false]);
 
   // 레버리지·청산 (격리, 최대 20배 → 유지증거금 2.5%) · 분할 매수 · 일부 정리 (사용자 요청 2026-10-30)
   const rl = E.rules({ fee_taker: 0.09, fee_maker: 0.03, slip: 0, max_lev: 20 });

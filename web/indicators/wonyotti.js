@@ -172,6 +172,47 @@ export function spikeCheck(bars, i, opt = {}) {
 }
 
 /**
+ * 거래량 평소의 몇 배 (0.42.0, 딱지에 보여 주기만 — 신호 조건이 아니다):
+ * 봉 i까지 1시간 거래량 ÷ 봉 i 앞 7일 동안 1시간마다 잰 1시간 거래량의 가운데 값.
+ * 1시간 거래량 = 시작이 (그 봉 시작 − 1시간)보다 뒤인 봉들의 합 (5분봉이면 12봉). 2시간 넘게 빈 곳을 건너는 1시간은 안 센다.
+ * 공개 기록에서 워뇨띠 진입의 약 31%가 평소의 2배 넘는 1시간이었다 (아무 때나 15%). 하지만 2배 넘는 신호만 골라도
+ * 사다리 성적은 같았다 (바이낸스 BTC 선물 5분봉 2024-10~2026-12: 남긴 것 −0.026% · 뺀 것 −0.025%, 수수료 뺀 뒤) → 규칙에는 안 넣는다.
+ * 거래량이 없는 종목·하루치 미만이면 null
+ */
+export function volumeX(bars, i) {
+  if (!bars[i]) return null;
+  const t = bars[i].t;
+  const s = Math.max(0, atOrBefore(bars, t - WEEK - H1, i));
+  const cum = new Float64Array(i - s + 2); // cum[k − s + 1] = s번 ~ k번 봉 거래량 합
+  for (let k = s; k <= i; k++) {
+    const v = bars[k].v;
+    if (!Number.isFinite(v) || v < 0) return null;
+    cum[k - s + 1] = cum[k - s] + v;
+  }
+  /** 봉 m에서 끝나는 1시간 거래량 (그 앞 1시간이 저장 범위 밖이거나 2시간 넘게 비었으면 null) */
+  const hourVol = (m) => {
+    const a = atOrBefore(bars, bars[m].t - H1, m);
+    if (a < s || bars[m].t - bars[a].t > 2 * H1) return null;
+    return cum[m - s + 1] - cum[a - s + 1];
+  };
+  const now = hourVol(i);
+  if (now == null) return null;
+  const v = [];
+  let prev = -1;
+  for (let h = 0; h < 168; h++) {
+    const m = h === 0 ? i : atOrBefore(bars, t - h * H1, i);
+    if (m < 0 || bars[m].t < t - WEEK) break;
+    if (m !== prev) {
+      const x = hourVol(m);
+      if (x != null) v.push(x);
+    }
+    prev = m;
+  }
+  const med = v.length >= MIN_SAMPLES ? median(v) : null;
+  return med > 0 ? now / med : null;
+}
+
+/**
  * 사다리 계획: ① 신호 봉 종가 · ② gap% 불리한 곳 · ③ 2×gap% 불리한 곳, 비율 1:2:3.
  * 손절 = ① 가격에서 sl% · 익절 = 지금까지 찬 칸의 평단 + tp% (칸이 찰수록 익절선이 내려온다 — 롱 기준).
  * 손절보다 너머에 있는 칸은 쓰지 않는다 (ok: false). → {d, steps:[{n, w, price, ok}], stop, tpAt:[칸 1·2·3까지 찼을 때 익절가]}
@@ -196,6 +237,26 @@ export function ladderPlan(sig, opt = {}) {
     tpAt.push((v / q) * (1 + (d * tp) / 100));
   }
   return { d, steps, stop, tpAt };
+}
+
+/**
+ * 사다리 손익비 (0.42.0): 칸이 n개 찼을 때 (익절 − 평단) ÷ (평단 − 손절)과 본전 승률 1 ÷ (1 + 손익비). 수수료 빼기 전.
+ * 기본값이면 1칸 0.2 (본전 승률 83%) · 3칸 0.31 (76%) — 아주 자주 이겨야 남는 구조. → [{n, rr, need}] (쓰는 칸만)
+ */
+export function ladderRR(opt = {}) {
+  const plan = ladderPlan({ entry: 100 }, opt);
+  const out = [];
+  let q = 0;
+  let v = 0;
+  plan.steps.forEach((s, k) => {
+    if (!s.ok) return;
+    q += s.w;
+    v += s.w * s.price;
+    const avg = v / q;
+    const rr = (plan.d * (plan.tpAt[k] - avg)) / (plan.d * (avg - plan.stop));
+    out.push({ n: s.n, rr, need: 1 / (1 + rr) });
+  });
+  return out;
 }
 
 /**

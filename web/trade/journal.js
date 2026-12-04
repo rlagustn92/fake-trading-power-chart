@@ -1,5 +1,5 @@
 // 📒 매매 일지 (기획서 §4-4, 사용자가 고른 시안 A + C, 2026-10-30)
-// - 오른쪽 💰 창: 숫자 칸 4개 + 최근 거래 두 줄 카드 (tradeRow, statTiles를 panel.js가 쓴다)
+// - 오른쪽 💰 창: 숫자 칸 6개 (0.42.0 본전 승률·선 손익비 더함) + 최근 거래 두 줄 카드 (tradeRow, statTiles를 panel.js가 쓴다)
 // - 큰 일지 창(차트 위): 누적 손익 곡선 + 표 + 걸러 보기(종목·방향·연습 판). 줄을 누르면 그 시점 차트로 (복기)
 // 색: 손익만 빨강(이익)·파랑(손실) — 차트 봉 색과 같게. 방향은 색 없이 ▲ ▼
 // 메모(왜 들어갔나·배운 것)는 줄의 ✎로 고치고, 📄 CSV 저장 = 문서\FAKE TRADING POWER CHART\ (엑셀에서 바로 열림)
@@ -92,16 +92,36 @@ export function toCsv(trades) {
   return [head, ...rows].map((r) => r.map(q).join(",")).join("\r\n");
 }
 
-/** 숫자 칸 4개: 거래 · 승률 · 합계 손익 · 평균 이익 ÷ 손실 */
+/**
+ * 숫자 칸 6개: 거래 · 승률 · 합계 손익 · 평균 이익 ÷ 손실 · 본전 승률 · 선 손익비
+ * 본전 승률·선 손익비는 0.42.0 (사용자 "손익비 표시"): 실제 승률이 본전 승률보다 높아야 남는 매매
+ */
 export function statTiles(trades) {
   const st = E.stats(trades);
-  const tile = (label, value, c = "", tip = "") => h("div.jr-tile", tip ? { "data-tip-text": tip } : null, h("span.jr-lab", label), h(`b.jr-big${c ? `.${c}` : ""}`, value));
+  const tile = (label, value, c = "", tip = "", sub = "") => h("div.jr-tile", tip ? { "data-tip-text": tip } : null, h("span.jr-lab", label), h(`b.jr-big${c ? `.${c}` : ""}`, value), sub ? h("span.jr-lab", sub) : null);
+  const pc = (x) => `${Math.round(x * 100)}%`;
+  const gap = st.need != null ? Math.round((st.winRate - st.need) * 100) : null;
+  const planNeed = st.planRR ? 1 / (1 + st.planRR) : null;
   return h(
     "div.jr-tiles",
     tile("거래", `${st.n}번`),
-    tile("승률", st.n ? `${Math.round(st.winRate * 100)}%` : "—", "", "이긴 거래 ÷ 전체 (수수료 뺀 손익이 0보다 크면 이김)"),
+    tile("승률", st.n ? pc(st.winRate) : "—", "", "이긴 거래 ÷ 전체 (수수료 뺀 손익이 0보다 크면 이김)"),
     tile("합계 손익", st.n ? usd(st.net) : "—", cls(st.net)),
-    tile("평균 이익 ÷ 손실", st.payoff ? st.payoff.toFixed(2) : "—", "", "이긴 거래의 평균 이익 ÷ 진 거래의 평균 손실\n1보다 크면 이길 때 더 크게 벌어요")
+    tile("평균 이익 ÷ 손실", st.payoff ? st.payoff.toFixed(2) : "—", "", "이긴 거래의 평균 이익 ÷ 진 거래의 평균 손실\n1보다 크면 이길 때 더 크게 벌어요"),
+    tile(
+      "본전 승률",
+      st.need != null ? pc(st.need) : "—",
+      gap != null ? cls(gap) : "",
+      "지금까지의 평균 이익 ÷ 손실이면 몇 % 넘게 이겨야 본전인지\n= 1 ÷ (1 + 평균 이익 ÷ 손실), 수수료 뺀 실제 손익으로 계산\n승률이 이보다 높으면 합계가 +, 낮으면 −예요",
+      gap == null ? (st.n ? "이긴 것·진 것이 다 있어야 해요" : "") : `${gap >= 0 ? `승률이 ${gap}%p 높아요` : `승률이 ${-gap}%p 모자라요`}${st.n < 20 ? " · 표본 적음" : ""}`
+    ),
+    tile(
+      "선 손익비",
+      st.planRR ? st.planRR.toFixed(2) : "—",
+      "",
+      "익절·손절선을 둘 다 켜고 끝낸 거래의 '익절까지 ÷ 손절까지' 가운데 값 (0.42.0부터 셈)\n선대로만 끝났다면 필요한 본전 승률이 아래 % (수수료 빼기 전)\n'평균 이익 ÷ 손실'이 이보다 많이 작으면 익절 전에 일찍 나왔거나 손절선을 뒤로 옮긴 거예요 (수수료 몫도 있어요)",
+      planNeed != null ? `본전 ${pc(planNeed)} · ${st.planN}번` : "켜고 끝낸 거래가 없어요"
+    )
   );
 }
 
