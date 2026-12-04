@@ -13,13 +13,15 @@ import * as BN from "../sources/binance.js";
 import * as OK from "../sources/okx.js";
 import * as TS from "../sources/toss.js";
 import * as db from "./db.js";
-import { isDailyTf, isLongTf, TIMEFRAMES, TF_SEC } from "./bars.js";
+import { isDailyTf, isLongTf, TIMEFRAMES, TF_SEC, splitList } from "./bars.js";
 import * as H from "./holes.js";
+import * as SP from "./splits.js";
+import { stockOf } from "./scan.js";
 import { DAY, tzOffset } from "./tz.js";
 import { logInfo, listen, invoke, inTauri } from "../platform.js";
 import { marketOpen, noteLastBar } from "./session.js";
 
-const FRESH = { daily: 10 * 60e3, sentiment: 30 * 60e3, intraday: 55e3, yahooIntraday: 60e3, perp: 55e3 };
+const FRESH = { daily: 10 * 60e3, sentiment: 30 * 60e3, intraday: 55e3, yahooIntraday: 60e3, perp: 55e3, splits: 6 * 3600e3 };
 const PERP_TFS = TIMEFRAMES.filter((t) => !isLongTf(t)); // 월봉·년봉은 거래소에서 받지 않고 일봉을 묶는다
 
 export function createData(cfg) {
@@ -166,11 +168,83 @@ export function createData(cfg) {
   const holeState = (id, tf) => holeStates.get(`${id}|${tf}`) ?? null;
   const exchangeEmpty = (id, tf) => emptyHoles.get(`${id}|${tf}`) ?? new Set();
 
+  // ── 분할 (0.43.0, core/splits.js) ──
+  const repaired = new Set(); // Yahoo 분봉 고치기를 이번에 본 것 (`종목|봉`)
+  on("splits", ({ id }) => {
+    for (const k of [...repaired]) if (k.startsWith(`${id}|`)) repaired.delete(k); // 새 기록이 왔다 → 다음 받기 때 다시 본다
+  });
+
+  /** 본장 주식: 분할 기록(Yahoo 일봉과 같이 온다)을 6시간에 한 번 최신으로. 새 분할이 오면 일봉 받기가 "splits"를 알린다 */
+  function splitCheck(info) {
+    if (!info.splits || info.daily !== "yahoo") return Promise.resolve(0);
+    return run(`${info.id}|splitcheck`, FRESH.splits, false, () => ensure(info, "1D"));
+  }
+
+  /** 24h 주식 선물 → 본장 주식 id (바이낸스 미국 주식 선물, 국내 종목 선물) | null */
+  async function stockFor(info) {
+    const bn = info.id.startsWith("bn:") ? await BN.symbols().catch(() => new Map()) : null;
+    return { stock: stockOf(info.id, bn), since: bn?.get(info.symbol)?.since ?? null };
+  }
+
+  /**
+   * 24h 주식 선물 분할: 본장 주식의 분할 기록 + 거래소에서 실제로 끊긴 시각 → meta `종목|splits`.
+   * 6시간에 한 번 (force면 바로). 바뀌면 "splits" → 그 종목 칸이 다시 읽는다. 반환: 저장된 것 {stock, list} | null
+   */
+  async function perpSplits(info, { force = false } = {}) {
+    if (info.kind !== "perp") return null;
+    await run(`${info.id}|splits`, FRESH.splits, force, () => refreshPerpSplits(info));
+    return SP.planOf(info.id);
+  }
+  async function refreshPerpSplits(info) {
+    const { stock, since } = await stockFor(info);
+    if (!stock) return 0;
+    await ensure(describe(stock), "1D"); // 분할 기록 (Yahoo, 10분 안에 받았으면 그대로)
+    const nowSec = Math.floor(Date.now() / 1000);
+    const listed = since ?? (await db.range(info.id, "1D"))?.first ?? null;
+    const old = await SP.planOf(info.id);
+    const weekRow = (await db.getBars(info.id, "1W", { limit: 1 }).catch(() => []))[0];
+    const weekOff = weekRow ? ((weekRow.t % (7 * DAY)) + 7 * DAY) % (7 * DAY) : 4 * DAY;
+    const page = I.perpPage(info);
+    const list = [];
+    for (const s of splitList(await db.getEvents(stock))) {
+      if (listed != null && s.t < listed - 2 * DAY) continue; // 선물이 생기기 전 분할 (그 앞 봉이 없다)
+      const prev = old?.list?.find((e) => e.day === s.t && Math.abs(e.r - s.r) < 1e-9);
+      if (prev && !SP.needsRedo(prev, nowSec)) {
+        list.push(prev);
+        continue;
+      }
+      const e = await SP.locateCut(page, s, { now: nowSec, tfs: PERP_TFS, weekOff });
+      logInfo(`[splits] ${info.id} ← ${stock} ${s.r >= 1 ? `${+s.r.toFixed(3)}:1` : `1:${+(1 / s.r).toFixed(3)}`} ${e.T != null ? `끊긴 시각 ${new Date(e.T * 1000).toISOString().slice(0, 16)}Z` : "거래소에서 끊긴 곳을 못 찾음"}`);
+      list.push(e);
+    }
+    const same = JSON.stringify(list) === JSON.stringify(old?.list ?? []);
+    if (same && old?.stock === stock) return 0;
+    await SP.savePlan(info.id, { v: 1, stock, list });
+    if (!same) emit("splits", { id: info.id });
+    return list.length;
+  }
+
+  /** 주식·원자재 같은 24h 선물인가 (칸의 "분할 같은 끊김" 경고는 이것만 본다 — 코인은 하루에 2배·반토막도 난다) */
+  async function tradfiPerp(info) {
+    if (info?.kind !== "perp") return false;
+    if (info.id.startsWith("hl:")) return info.symbol.includes(":"); // HIP-3 거래소 (xyz:SNDK 등)
+    if (!info.id.startsWith("bn:")) return false;
+    const x = (await BN.symbols().catch(() => new Map())).get(info.symbol);
+    return x?.type === "TRADIFI_PERPETUAL" || x?.underlying === "EQUITY";
+  }
+
+  /** 🔎 조건 검색이 거래소에서 바로 받은 24h 선물 봉도 차트와 같이 맞춘다 */
+  async function adjustPerpBars(info, tf, rows) {
+    const plan = await perpSplits(info).catch(() => null);
+    return SP.adjustPerp(rows, plan?.list, tf);
+  }
+
   /** 이 칸이 그릴 데이터를 저장소에 준비 (없으면 받고, 오래됐으면 이어 받기) */
   function ensure(info, tf, { force = false, front = false } = {}) {
     if (isLongTf(tf)) tf = "1D"; // 월봉·년봉 = 일봉을 묶은 것
     if (info.kind === "ratio") return Promise.all(info.partInfos.map((p) => ensure(p, tf, { force, front }))).then((ns) => ns.reduce((a, b) => a + b, 0));
     if (info.kind === "perp") {
+      perpSplits(info).catch(() => {}); // 0.43.0: 24h 주식 선물이면 본장 주식의 분할을 확인 (6시간에 한 번, 바뀌면 "splits" → 칸이 다시 읽음)
       const key = `${info.id}|${tf}`;
       return run(key, FRESH.perp, force, async () => {
         const j = job(`받는 중 ${label(info)} ${tfName(tf)}`);
@@ -211,6 +285,7 @@ export function createData(cfg) {
           const r = await updateDaily(info, { front });
           emit("bars", { id: info.id, tf: "1D" });
           if (r.meta) emit("meta", { id: info.id, meta: r.meta });
+          if (r.splitsAdded) emit("splits", { id: info.id }); // 0.43.0: 이 종목 분봉 차트도 다시 맞춘다
           return r.added;
         } finally {
           j.done();
@@ -220,6 +295,9 @@ export function createData(cfg) {
     const base = I.baseTf(info, tf);
     if (!base) return Promise.resolve(0);
     const key = `${info.id}|${base}`;
+    // 0.43.0: 분봉을 보기 전에 분할 기록부터 (일봉을 한 번도 안 연 종목은 기록이 없어서 SNDK 4시간봉이 분할 전 가격 그대로였다).
+    // Yahoo 분봉은 받을 때 이 기록으로 실제 가격으로 바꾸므로 기다렸다가 받는다
+    const splitsReady = splitCheck(info);
     if (info.intraday === "alpaca") {
       if (!A.hasKey()) {
         if (!needKeyShown) emit("need-key", info.id);
@@ -248,6 +326,11 @@ export function createData(cfg) {
     }
     if (info.intraday === "yahoo") {
       return run(key, FRESH.yahooIntraday, force, async () => {
+        await splitsReady;
+        if (!repaired.has(key)) {
+          repaired.add(key);
+          if (await I.repairYahooSplits(info, base).catch((e) => (console.warn("[data] 분할 고치기", key, e?.message ?? e), 0))) emit("splits", { id: info.id });
+        }
         const n = await I.ensureYahooIntraday(info, base);
         if (n) emit("bars", { id: info.id, tf: base });
         noteLastBar(info, (await db.range(info.id, base))?.last);
@@ -608,6 +691,9 @@ export function createData(cfg) {
     fillGaps,
     ensure,
     repairNow, // 0.31.0 선물 빈 곳 다시 받기
+    perpSplits, // 0.43.0 24h 주식 선물 분할
+    adjustPerpBars,
+    tradfiPerp,
     holeState,
     exchangeEmpty,
     catchUpAll,

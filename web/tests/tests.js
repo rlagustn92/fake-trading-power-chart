@@ -1449,10 +1449,141 @@ section("조건 검색 (골크·데크 · 순위 · 대상)");
   check(`24시간: 선물·코인 그대로, 주식 뺌 (${s2.targets.map(tag).join(" ")} | ${s2.skipped.join(" ")})`, `${s2.targets.map(tag).join(" ")} | ${s2.skipped.join(" ")}` === "bn:NVDAUSDT[관심] bn:BTCUSDT[관심,코인 1위] bn:ETHUSDT[코인 2위] | QQQ" ? 1 : 0, 1);
 }
 
+// ── 주식 분할 (0.43.0): 24h 선물은 거래소에서 실제로 끊긴 시각에 맞춰 나누고, 그 시각이 든 봉은 쪼갠 봉으로 다시 만든다 ──
+section("주식 분할 — 24h 선물 · 분할 기록 (0.43.0)");
+{
+  const SP = await import("../core/splits.js");
+  const { newSplits } = await import("../core/daily.js");
+  const { splitList } = await import("../core/bars.js");
+  const H = 3600;
+  const DD = 86400;
+  const S = 20000 * DD; // UTC 자정 (금요일)
+  const bar = (t, o, c, v = 10) => ({ t, o, h: Math.max(o, c) * 1.02, l: Math.min(o, c) * 0.99, c, v });
+
+  // 끊긴 곳 찾기
+  const h1 = [0, 1, 2, 3, 4].map((k) => bar(S + k * H, 800, 800)).concat([5, 6].map((k) => bar(S + k * H, 100, 100)));
+  const c1 = SP.findCut(h1, 8);
+  check("끊긴 곳: 봉 사이 (앞 봉 종가 800 → 이 봉 시가 100 = 8:1)", [c1?.t, c1?.inside ? 1 : 0], [S + 5 * H, 0]);
+  const c2 = SP.findCut([bar(S, 800, 800), bar(S + H, 800, 100), bar(S + 2 * H, 100, 100)], 8);
+  check("끊긴 곳: 봉 안 (시가 800 → 종가 100) → 더 잘게 다시 봄", [c2?.t, c2?.inside ? 1 : 0], [S + H, 1]);
+  check("4배 끊김은 8:1 분할이 아님 · 찾는 구간 밖도 아님", [SP.findCut([bar(S, 800, 800), bar(S + H, 200, 200)], 8) ? 1 : 0, SP.findCut(h1, 8, { to: S + 4 * H }) ? 1 : 0], [0, 0]);
+
+  // 4시간봉 [S, S+4h) 안 S+2h에 8:1 — 1시간봉 둘은 800, 둘은 100
+  const T = S + 2 * H;
+  const fine = [bar(S, 800, 800), bar(S + H, 800, 800), bar(S + 2 * H, 100, 100, 80), bar(S + 3 * H, 100, 100, 80)].map((b) => ({ ...b, d: H }));
+  const fx = SP.buildFixes(fine, T, 8, { "4h": S });
+  const f4 = fx["4h"];
+  check("쪼갠 1시간봉으로 다시 만든 4시간봉: 시 고 저 종 · 거래량(앞 10×8 둘 + 80 둘) · 분할 전 실제 거래량 · 쓴 자료 끝", [f4.o, f4.h, f4.l, f4.c, f4.v, f4.preV, f4.upto], [100, 102, 99, 100, 320, 20, S + 4 * H], 1e-6);
+
+  // 저장된 거래소 봉 → 지금 기준
+  const plan = [{ day: S, r: 8, T, fixes: fx }];
+  const exA = bar(S - 4 * H, 800, 800); // 분할 전
+  const exB = { t: S, o: 800, h: 816, l: 99, c: 100, v: 180 }; // 거래소가 준 섞인 봉 (고가는 옛 가격)
+  const exC = bar(S + 4 * H, 100, 100); // 분할 뒤
+  const adj = SP.adjustPerp([exA, exB, exC], plan, "4h");
+  check("분할 전 봉 ÷8 · 거래량 ×8 · k = 1/8 (범례 '실제 800')", [adj[0].o, adj[0].h, adj[0].c, adj[0].v, adj[0].k], [100, 102, 100, 80, 1 / 8], 1e-6);
+  check("섞인 봉 → 쪼갠 봉 (k 1: 이미 지금 기준)", [adj[1].o, adj[1].h, adj[1].l, adj[1].c, adj[1].v, adj[1].k], [100, 102, 99, 100, 320, 1], 1e-6);
+  check("분할 뒤 봉 · 실제 거래가(목록 없음) · 끊긴 곳 못 찾은 분할 → 같은 봉 그대로", [adj[2] === exC, SP.adjustPerp([exA], [], "4h")[0] === exA, SP.adjustPerp([exA], [{ day: S, r: 8, T: null, why: "none" }], "4h")[0] === exA].map(Number), [1, 1, 1]);
+  const cuts = SP.activeCuts(plan);
+  check("1시간봉: 끝이 T인 봉은 ÷8, T에 시작한 봉은 그대로", [SP.adjustPerpRow(bar(S + H, 800, 800), cuts, "1h").c, SP.adjustPerpRow(fine[2], cuts, "1h") === fine[2] ? 1 : 0], [100, 1], 1e-6);
+  const r2 = SP.adjustPerp([bar(S - DD, 600, 600), bar(S, 300, 300), bar(S + DD, 100, 100)], [{ T: S, r: 2 }, { T: S + DD, r: 3 }], "1D");
+  check("분할 두 번 (2:1 뒤 3:1): 앞 봉 ÷6 · 가운데 ÷3 · 뒤 그대로", r2.map((b) => b.c), [100, 100, 100], 1e-6);
+  check("병합 (1:10): 앞 봉 ×10", SP.adjustPerp([bar(S - 4 * H, 1, 1)], [{ T: S, r: 0.1 }], "4h")[0].c, 10, 1e-6);
+
+  // 아직 자라는 섞인 봉 (실시간·조건 검색)
+  const stale = { ...f4, upto: S + 3 * H };
+  const mb = SP.mixedBar({ t: S, o: 800, h: 816, l: 90, c: 95, v: 300 }, 8, stale, S + 4 * H);
+  check("자라는 섞인 봉: 쪼갠 봉 + 그 뒤 저가·종가, 거래량 = 거래소 + 분할 전 몫 ×7", [mb.o, mb.h, mb.l, mb.c, mb.v], [100, 102, 90, 95, 440], 1e-6);
+  const mb0 = SP.mixedBar({ t: S, o: 800, h: 816, l: 90, c: 95, v: 300 }, 8, null, S + 4 * H);
+  check("쪼갠 봉이 없으면: 시가만 ÷8, 고가 = 시가·종가 중 큰 것 (옛 가격 고가는 못 씀)", [mb0.o, mb0.h, mb0.l, mb0.c], [100, 100, 90, 95]);
+
+  // 기록 없는 끊김 경고
+  check("딱 떨어지는 배수: 8.1→8 · 1/2.02→1/2 · 7→없음 · 1.5→없음", [SP.niceRatio(8.1), SP.niceRatio(1 / 2.02), SP.niceRatio(7) ?? 0, SP.niceRatio(1.5) ?? 0], [8, 0.5, 0, 0]);
+  const walk = [];
+  let p = 100;
+  for (let i = 0; i < 6; i++) {
+    const c = p * (i % 2 ? 1.03 : 0.98);
+    walk.push(bar(S + i * H, p, c));
+    p = c;
+  }
+  check("분할 같은 끊김: 1/8로 끊긴 봉 하나만", SP.splitLikeJumps([...walk, bar(S + 6 * H, p / 8, (p / 8) * 1.01)]).flatMap((j) => [j.t, j.ratio]), [S + 6 * H, 8]);
+  check("보통 움직임(±3%)은 끊김 아님", SP.splitLikeJumps(walk).length, 0);
+
+  // Yahoo 분봉을 기록 없이 받은 날 (알테오젠 1시간봉 8/5 이전): 첫 시가가 일봉 ÷2와 딱 맞고 끝 종가도 ÷2 쪽에 가까운 날
+  const spl = splitList([{ kind: "split", t: S + 12 * DD, a: 2, b: 1 }]);
+  const dly = new Map([
+    [S, { o: 100, c: 102 }], // ÷2로 저장됨
+    [S + DD, { o: 100, c: 102 }], // 제대로
+    [S + 2 * DD, { o: 100, c: 102 }], // 장중에 두 배 (시가만 ÷2 같음)
+    [S + 3 * DD, { o: 100, c: 102 }], // ÷2인데 마감 동시호가로 끝 종가가 2% 넘게 다름
+    // S+4일: 일봉 없음, ÷2 (앞뒤도 ÷2)
+    [S + 5 * DD, { o: 102, c: 102 }], // ÷2
+    // S+6일: 일봉 없음, 제대로
+    [S + 7 * DD, { o: 103, c: 104 }], // 제대로
+    [S + 9 * DD, { o: 104, c: 105 }], // 제대로
+    // S+10일: 일봉 없음, ÷2 (앞뒤는 이미 고쳐 둔 날 — 두 번째로 볼 때)
+    [S + 11 * DD, { o: 106, c: 107 }], // 제대로
+    [S + 13 * DD, { o: 51, c: 51.5 }], // 분할 뒤
+  ]);
+  const two = (d, a, b, c) => [bar(S + d * DD + H, a, b), bar(S + d * DD + 2 * H, b, c)];
+  const rowsY = [...two(0, 50, 50.5, 51), ...two(1, 100, 101, 102), ...two(2, 50, 80, 102), ...two(3, 50, 50, 49), ...two(4, 49, 50, 51), ...two(5, 51, 51, 51), ...two(6, 102, 103, 103), ...two(7, 103, 103, 104), ...two(9, 104, 104, 105), ...two(10, 52.5, 52.5, 53), ...two(11, 106, 106, 107), ...two(13, 51, 51, 51.5)];
+  const st = SP.staleDays(rowsY, dly, spl, (t) => Math.floor(t / DD) * DD);
+  check(
+    "기록 없이 받은 날만 ×2: 마감 동시호가 날 · 일봉 없는 날은 앞뒤와 이어지는지로 (제대로 받은 날 · 장중 두 배 · 분할 뒤는 그대로)",
+    [...st].sort((a, b) => a[0] - b[0]).flat(),
+    [S, 2, S + 3 * DD, 2, S + 4 * DD, 2, S + 5 * DD, 2, S + 10 * DD, 2]
+  );
+
+  // 쪼갤 봉 고르기 · 다시 찾기
+  const MON = 704 * DD; // 1971-12-06 월요일 00:00 UTC
+  check("주봉 시작 (월요일)", SP.weekStartOf(MON + 3 * DD + 5 * H), MON);
+  check("2시에 끊기면 4시간·일·주봉이 섞임 (1시간봉·월봉은 아님)", Object.keys(SP.mixedStarts(MON + 2 * H, ["1h", "4h", "1D", "1W", "1M"], 4 * DD)).join(",") === "4h,1D,1W" ? 1 : 0, 1);
+  const none = { day: S, r: 8, T: null, why: "none", at: S + DD };
+  check("못 찾은 분할: 30분 안엔 그대로 · 사흘 안이면 다시 · 사흘 지나 찾은 것은 그만", [SP.needsRedo(none, S + DD + 600), SP.needsRedo(none, S + DD + H), SP.needsRedo({ ...none, at: S + 4 * DD }, S + 5 * DD)].map(Number), [0, 1, 0]);
+  const grow = { day: S, r: 8, T, at: S + 3 * H, fixes: { "4h": { t: S, upto: S + 3 * H } } };
+  check("쪼갠 봉이 자라던 중이면 다시 · 봉이 끝난 뒤 만든 것은 끝에 빈 시간이 있어도 그만", [SP.needsRedo(grow, S + 5 * H), SP.needsRedo({ ...grow, at: S + 6 * H }, S + 9 * H)].map(Number), [1, 0]);
+
+  // 가짜 거래소에 묻기: S+5시 1시간봉 안에서 바뀜 → 그 시간 1분봉으로 23분
+  const Tm = S + 5 * H + 23 * 60;
+  const asked = [];
+  const fake = async (tf, from, to) => {
+    asked.push(tf);
+    const step = tf === "1h" ? H : 60;
+    const out = [];
+    for (let t = Math.ceil(from / step) * step; t < to; t += step) out.push(t + step <= Tm ? bar(t, 800, 800, 1) : t >= Tm ? bar(t, 100, 100, 8) : { t, o: 800, h: 816, l: 99, c: 100, v: 5 });
+    return out;
+  };
+  const loc = await SP.locateCut(fake, { t: S, r: 8 }, { now: S + 20 * DD, tfs: ["1m", "5m", "15m", "1h", "4h", "1D", "1W"], weekOff: 4 * DD });
+  check("거래소에서 끊긴 시각: 1시간봉에서 찾고 1분봉으로 23분까지 (물어본 것 1h, 1m)", [loc.T, asked.join(",") === "1h,1m" ? 1 : 0], [Tm, 1]);
+  check("쪼갠 봉: 5분·15분·1시간·4시간·일·주봉", Object.keys(loc.fixes ?? {}).join(",") === "5m,15m,1h,4h,1D,1W" ? 1 : 0, 1);
+  check("쪼갠 4시간봉 · 주봉 = 지금 기준 100 (800 ÷ 8)", [loc.fixes?.["4h"]?.o, loc.fixes?.["4h"]?.h, loc.fixes?.["4h"]?.c, loc.fixes?.["1W"]?.o, loc.fixes?.["1W"]?.c], [100, 102, 100, 100, 100], 1e-6);
+  const flat = async (tf, from, to) => {
+    const out = [];
+    for (let t = Math.ceil(from / H) * H; t < to; t += H) out.push(bar(t, 800, 800));
+    return out;
+  };
+  const nf = await SP.locateCut(flat, { t: S, r: 8 }, { now: S + DD, tfs: ["1h"] });
+  check("거래소에서 안 끊겼으면 T 없음 (아직 안 바꿨을 수 있다 → 나중에 다시)", [nf.T ?? -1, nf.why === "none" ? 1 : 0, nf.at], [-1, 1, S + DD]);
+
+  check("일봉 받기: 새로 알게 된 분할만 센다 (배당 · 이미 있던 것 뺌)", newSplits([{ kind: "split", t: 1, a: 2, b: 1 }], [{ kind: "split", t: 1, a: 2, b: 1 }, { kind: "split", t: 9, a: 8, b: 1 }, { kind: "div", t: 9, a: 0.5, b: 0 }]), 1);
+
+  // 저장소 → 차트 봉: 저장된 분할 목록으로 나누고, 실제 거래가로 보면 그대로 (분할 표시는 둘 다)
+  const pid = "bn:ZZSPLITTESTUSDT";
+  await db.deleteSymbol(pid);
+  await db.putBars(pid, "4h", [exA, exB, exC]);
+  await SP.savePlan(pid, { v: 1, stock: "ZZ", list: plan });
+  const ls = await loadSeries(describe(pid), "4h", { basis: "split" });
+  const lr = await loadSeries(describe(pid), "4h", { basis: "raw" });
+  check("저장소 → 수정주가 4시간봉 100 · 100 · 100 (분할 표시 자리 = 끊긴 시각)", [...ls.bars.map((b) => b.c), ls.splits[0]?.T], [100, 100, 100, T], 1e-6);
+  check("실제 거래가 800 · 100 · 100 (분할 표시는 그대로)", [...lr.bars.map((b) => b.c), lr.splits.length], [800, 100, 100, 1]);
+  await db.deleteSymbol(pid);
+  await SP.savePlan(pid, null);
+}
+
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {
-  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "ui/welcome"];
+  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "ui/welcome"];
   const broken = [];
   for (const m of MODULES) {
     try {

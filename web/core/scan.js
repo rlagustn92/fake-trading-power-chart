@@ -279,7 +279,8 @@ export async function runScan(o, { data, watch = [], mine = [], onProgress } = {
         row.err = null;
       } else {
         let bars;
-        if (info.id.startsWith("bn:")) bars = await BN.klines(info.id.slice(3), tf, { limit: 300 });
+        // 바이낸스는 거래소 봉을 바로 받는다 → 차트처럼 주식 분할을 맞춘다 (0.43.0: 안 맞추면 SNDK 8:1 절벽이 가짜 이탈·돌파로 잡혔다)
+        if (info.id.startsWith("bn:")) bars = await data.adjustPerpBars(info, tf, await BN.klines(info.id.slice(3), tf, { limit: 300 }));
         else {
           await data.ensure(info, tf).catch(() => {});
           bars = (await loadSeries(info, tf)).bars;

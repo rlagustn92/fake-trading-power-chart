@@ -3,6 +3,7 @@ import * as db from "./db.js";
 import { localDay } from "./tz.js";
 import { TF_SEC, isDailyTf, isLongTf, splitList, dividendMultipliers, adjust, filterSession, aggregate, weekly, groupDaily, ratioBars } from "./bars.js";
 import { baseTf } from "./intraday.js";
+import { planOf, adjustPerp, planMarks } from "./splits.js";
 
 /**
  * @param info  describe(id) 결과
@@ -29,19 +30,23 @@ export async function loadSeries(info, tf, { basis = "split", ext = false, befor
     return { bars, events, splits, more: false };
   }
 
-  // 무기한선물 월봉·년봉: 저장된 일봉 전부를 묶는다 (거래소 월봉을 따로 받지 않는다)
-  if (info.kind === "perp" && isLongTf(tf)) {
-    const raw = await db.getBars(info.id, "1D", { limit: 200000 });
-    return { bars: groupDaily(raw, tf), events: [], splits: [], more: false };
-  }
-
+  // 무기한선물: 저장소는 거래소 가격 그대로. 24h 주식 선물은 본장 주식의 분할을 거래소에서 끊긴 시각에 맞춰 반영한다 (0.43.0, core/splits.js)
   if (info.kind === "perp") {
+    // 실제 거래가로 볼 때는 나누지 않는다 (분할 표시·범례 이름은 그대로 — 본장 주식과 같이)
+    const list = (await planOf(info.id))?.list ?? [];
+    const use = basis === "raw" ? [] : list;
+    const splits = planMarks(list);
+    // 월봉·년봉: 저장된 일봉 전부를 (맞춘 뒤) 묶는다 (거래소 월봉을 따로 받지 않는다)
+    if (isLongTf(tf)) {
+      const raw = await db.getBars(info.id, "1D", { limit: 200000 });
+      return { bars: groupDaily(adjustPerp(raw, use, "1D"), tf), events: [], splits, plan: list, more: false };
+    }
     if (after != null) {
       const bars = await db.getBars(info.id, tf, { after, limit });
-      return { bars, events: [], splits: [], more: true, moreNewer: bars.length >= limit };
+      return { bars: adjustPerp(bars, use, tf), events: [], splits, plan: list, more: true, moreNewer: bars.length >= limit };
     }
     const bars = await db.getBars(info.id, tf, { before, limit });
-    return { bars, events: [], splits: [], more: bars.length >= limit };
+    return { bars: adjustPerp(bars, use, tf), events: [], splits, plan: list, more: bars.length >= limit };
   }
 
   // 분봉: 저장 봉(1m·5m·1h)을 필요한 만큼만 읽어서 묶는다

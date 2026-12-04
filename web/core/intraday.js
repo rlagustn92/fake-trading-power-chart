@@ -12,6 +12,7 @@ import * as OK from "../sources/okx.js";
 import { TF_SEC, splitList, splitFactorAt } from "./bars.js";
 import { DAY, parseYmd, localDay } from "./tz.js";
 import { createLiveGate, fillHole } from "./holes.js";
+import { staleDays } from "./splits.js";
 import { logInfo } from "../platform.js";
 
 /** 화면 봉 → 저장 봉 */
@@ -259,6 +260,38 @@ export function subscribePerp(info, tf, cb, { catchUp = null } = {}) {
     clearTimeout(timer);
     g.flush(); // 이어 받기가 아직이면 쓰지 않는다 (다음에 이어 받기가 가져온다)
   };
+}
+
+/** 무기한선물 거래소 봉 [from, to) 한 번에 (0.43.0 분할 시각 찾기용, 몇백 봉 이하) */
+export function perpPage(info) {
+  if (info.daily === "hyperliquid") return (tf, from, to) => HL.candles(info.symbol, tf, from, to - 1);
+  const X = info.daily === "okx" ? OK : BN;
+  return (tf, from, to) => X.klines(info.symbol, tf, { startSec: from, endSec: to - 1, limit: Math.min(1500, Math.max(10, Math.ceil((to - from) / TF_SEC[tf]) + 2)) });
+}
+
+/**
+ * Yahoo 분봉 고치기 (0.43.0): 분할 기록이 없을 때 받은 분봉은 보정값(실제 ÷ 분할 배수)이 실제 가격 자리에 저장됐다.
+ * 화면이 한 번 더 나눠서 그 구간이 낮게 보였다 (알테오젠 1시간봉 8/5 이전이 23% 낮게).
+ * 그날 첫 시가·마지막 종가가 일봉(실제 가격) ÷ 배수에 맞는 날만 배수를 곱해 다시 저장한다 (고친 날은 다시 맞지 않아서 두 번 고치지 않는다)
+ */
+export async function repairYahooSplits(info, tf) {
+  const splits = splitList(await db.getEvents(info.id));
+  const rng = await db.range(info.id, tf);
+  if (!splits.length || !rng) return 0;
+  const dayOf = (t) => localDay(info.dayTz, t);
+  const last = splits.filter((s) => s.t > dayOf(rng.first)).pop();
+  if (!last) return 0;
+  const rows = await db.getBars(info.id, tf, { before: last.t + DAY, limit: 200000 });
+  const daily = new Map((await db.getBars(info.id, "1D", { after: dayOf(rng.first) - DAY, before: last.t + DAY, limit: 200000 })).map((k) => [k.t, k]));
+  const days = staleDays(rows, daily, splits, dayOf);
+  if (!days.size) return 0;
+  const fixed = rows.filter((k) => days.has(dayOf(k.t))).map((k) => {
+    const f = days.get(dayOf(k.t));
+    return { t: k.t, o: k.o * f, h: k.h * f, l: k.l * f, c: k.c * f, v: k.v / f };
+  });
+  await db.putBars(info.id, tf, fixed);
+  logInfo(`[yahoo] ${info.id} ${tf} 분할 전 봉 ${days.size}일 ${fixed.length}개를 실제 가격으로 고침`);
+  return fixed.length;
 }
 
 /**

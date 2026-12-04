@@ -14,6 +14,7 @@ import { SENTIMENT, stageOf, sentimentTip } from "../indicators/sentiment.js";
 import { sma } from "../indicators/calc.js";
 import { Bands, AxisTag, HoleMarks } from "./primitives.js";
 import { findHoles, holeSpan } from "../core/holes.js";
+import { activeCuts, adjustPerpRow, splitLikeJumps, barEndOf } from "../core/splits.js";
 import { createMeasure } from "./measure.js";
 import { createDrawings } from "../drawings/layer.js";
 import { createMapper, snapPeak } from "../drawings/geom.js";
@@ -59,12 +60,20 @@ export function createCell(env, cc) {
       if (holeEl.classList.contains("warn")) repairHoles();
     },
   });
+  // 분할 같은 끊김 딱지 (0.43.0): 24h 주식 선물에서 맞출 분할 기록이 없는데 가격이 딱 2배·8배처럼 끊긴 곳. 누르면 그 자리로
+  const jumpEl = h("button.ch-hole.warn", {
+    hidden: true,
+    onclick: (e) => {
+      e.stopPropagation();
+      showJump();
+    },
+  });
   const bellEl = h("span.ch-bell", { "data-tip-text": "이 종목에 켜 둔 알림이 있어요 (🔔 목록에서 보기)" });
   const closeEl = h("button.ch-close", { onclick: (e) => (e.stopPropagation(), env.onClearCell?.(api)), "data-tip-text": "이 칸 차트 지우기 (빈 칸으로)" }, "✕");
   // 봉 마감 타이머 (0.34.0): 머리(시간봉 옆) 글자와 머리 아래 주황 막대 — ⚙ 설정에서 "이름 줄"·"이름 줄 + 막대"일 때만 (paintClock)
   const clockEl = h("span.ch-clock", { hidden: true, "data-tip-text": "이 봉이 끝나기까지 남은 시간\n리플레이 중에는 리플레이 시각 기준이에요\n⚙ 설정 → 차트에서 자리를 바꾸거나 끌 수 있어요" });
   const clockBar = h("i.ch-clockbar", { hidden: true });
-  const head = h("div.cell-head", nameEl, subEl, priceEl, chgEl, tfEl, clockEl, scaleEl, badgeEl, holeEl, bellEl, closeEl, clockBar);
+  const head = h("div.cell-head", nameEl, subEl, priceEl, chgEl, tfEl, clockEl, scaleEl, badgeEl, holeEl, jumpEl, bellEl, closeEl, clockBar);
   const legend = h("div.legend");
   // 지표 표 (0.28.0 나뇨띠 지표): handle.panel(i)가 주는 표를 차트 오른쪽 위에. 제목을 누르면 접힘 (칸마다 기억, cc.panel_fold)
   const panelEl = h("div.ind-panel", { hidden: true });
@@ -86,6 +95,10 @@ export function createCell(env, cc) {
   let bars = []; // 화면 봉 (분할 반영, 묶은 것)
   let events = [];
   let splits = [];
+  let perpCuts = []; // 24h 주식 선물: 맞추는 분할 (0.43.0) — 실시간 봉도 같은 계산으로
+  let perpPlan = []; // 24h 주식 선물: 본장 주식의 분할 기록 전부 (끊긴 곳을 못 찾은 것 포함)
+  let jumps = []; // 맞추고도 남은 분할 같은 끊김 (24h 선물) → 칸 머리 경고
+  let tradfi = false; // 주식·원자재 24h 선물 (끊김 경고는 이것만: 코인은 하루에 2배·반토막도 난다)
   let more = false;
   let windowed = false; // 과거 한 구간만 읽은 상태 (오른쪽이 지금까지 안 옴) → 실시간 멈춤, 오른쪽 끝에서 이어 읽기
   let loadingNewer = false;
@@ -778,21 +791,62 @@ export function createCell(env, cc) {
 
   /** 분할·병합 표시 */
   function splitMarkers() {
-    if (!cfg.chart.show_split_markers || !splits.length || !bars.length) return markerSets.delete("splits");
+    if (!cfg.chart.show_split_markers || !(splits.length || jumps.length) || !bars.length) return markerSets.delete("splits");
     const m = [];
     for (const s of splits) {
-      // 그날(또는 그 뒤 첫 봉)에 표시
-      const target = periodOf(tf, s.t);
-      const dayOf = (b) => (daily() ? b.t : localDay(info.dayTz, b.t));
-      const i = lowerBound(bars, dayOf, target);
-      if (i >= bars.length) continue;
-      // 받아 둔 봉보다 한참 옛날 분할은 첫 봉에 붙이지 않는다 (삼성전자 2018년 50:1이 2024-11 4시간봉 첫 봉에 붙어 있었다)
-      if (i === 0 && dayOf(bars[0]) - target > 7 * DAY) continue;
+      let i;
+      if (s.T != null) {
+        // 24h 선물 (0.43.0): 거래소에서 실제로 끊긴 시각이 든 봉 (그 시각에 봉이 없으면 그 뒤 첫 봉)
+        i = lowerBound(bars, (b) => b.t, s.T + 1) - 1;
+        if (i < 0 || barEndOf(tf, bars[i].t) <= s.T) i++;
+        if (i >= bars.length || (i === 0 && bars[0].t - s.T > 7 * DAY)) continue;
+      } else {
+        // 그날(또는 그 뒤 첫 봉)에 표시
+        const target = periodOf(tf, s.t);
+        const dayOf = (b) => (daily() ? b.t : localDay(info.dayTz, b.t));
+        i = lowerBound(bars, dayOf, target);
+        if (i >= bars.length) continue;
+        // 받아 둔 봉보다 한참 옛날 분할은 첫 봉에 붙이지 않는다 (삼성전자 2018년 50:1이 2024-11 4시간봉 첫 봉에 붙어 있었다)
+        if (i === 0 && dayOf(bars[0]) - target > 7 * DAY) continue;
+      }
       const fwd = s.r >= 1;
       const ratio = fwd ? `${fmtR(s.r)}:1` : `1:${fmtR(1 / s.r)}`;
       m.push({ time: time(bars[i].t), position: "aboveBar", shape: "square", size: 0.5, color: fwd ? "#ffb020" : "#b18cff", text: `${fwd ? "분할" : "병합"} ${ratio}` });
     }
+    // 기록 없는 끊김 (scanJumps)
+    for (const j of jumps) m.push({ time: time(j.t), position: "aboveBar", shape: "arrowDown", size: 0.6, color: "#ff6b6b", text: `${jumpText(j.ratio)}?` });
     markerSets.set("splits", m);
+  }
+  const fmtJ = (r) => (Math.abs(r - Math.round(r)) < 1e-6 ? String(Math.round(r)) : String(+r.toFixed(2)));
+  const jumpText = (q) => (q >= 1 ? `1/${fmtJ(q)}로 끊김` : `${fmtJ(1 / q)}배로 끊김`);
+
+  /**
+   * 24h 주식 선물 (0.43.0): 맞추고도 남은 분할 같은 끊김 → 칸 머리 딱지 + 차트 표시.
+   * 기록이 없거나(하이퍼리퀴드·OKX 주식 선물은 본장 주식과 이어 두지 않았다) 끊긴 곳을 못 찾은 분할.
+   */
+  function scanJumps() {
+    jumps = tradfi && info?.kind === "perp" && basis() !== "raw" && bars.length > 1 ? splitLikeJumps(bars) : [];
+    jumpEl.hidden = !jumps.length;
+    if (!jumps.length) return;
+    const j = jumps[0];
+    const big = j.ratio >= 1 ? j.ratio : 1 / j.ratio;
+    // 기록은 있는데 거래소에서 끊긴 곳을 못 찾은 분할인가
+    const known = perpPlan.some((e) => e.T == null && Math.abs(Math.log((e.r >= 1 ? e.r : 1 / e.r) / big)) < 0.05);
+    setText(jumpEl, `⚠ ${jumps.length > 1 ? `분할 같은 끊김 ${jumps.length}군데` : jumpText(j.ratio)} · ${known ? "분할 자리 못 찾음" : "분할 기록 없음"}`);
+    const when = new Date(j.t * 1000).toISOString().slice(0, 10);
+    jumpEl.dataset.tipText =
+      `${when} 즈음 가격이 딱 ${fmtJ(big)}배만큼 끊겼어요\n` +
+      (known ? "주식 분할 기록은 있는데 거래소에서 바뀐 시각을 못 찾아서 그대로 보여요" : "주식 분할일 수 있는데 맞출 분할 기록이 없어서 그대로 보여요") +
+      "\n그 앞뒤로 이평선·지표·조건 검색이 틀릴 수 있어요\n누르면 그 자리로 가요";
+  }
+
+  /** 끊김 딱지를 누름 → 첫 끊김을 화면 가운데로 (보던 폭 그대로) */
+  function showJump() {
+    if (!jumps.length) return;
+    const i = lowerBound(bars, (b) => b.t, jumps[0].t);
+    const r = chart.timeScale().getVisibleLogicalRange();
+    const w = r ? Math.max(20, r.to - r.from) : 120;
+    chart.timeScale().setVisibleLogicalRange({ from: i - w / 2, to: i + w / 2 });
   }
   const fmtR = (r) => (Math.abs(r - Math.round(r)) < 1e-6 ? String(Math.round(r)) : r.toFixed(3));
 
@@ -928,6 +982,7 @@ export function createCell(env, cc) {
     bars = next;
     gaps = tf === "1D" && info.kind !== "sentiment" && info.kind !== "perp" ? dataGaps(bars) : null;
     scanHoles();
+    scanJumps();
     applyPriceFormat();
     main.setData(toMain(bars));
     syncKrw();
@@ -1062,7 +1117,9 @@ export function createCell(env, cc) {
     const i = crossIdx ?? bars.length - 1;
     const b = bars[i];
     const rows = [];
-    const top = [h("b.lg-sym", info.label), h("span.lg-dim", ` ${TF_NAME[tf]}봉${info.line || !info.splits ? "" : ` · ${BASIS_NAME[basis()]}`}`)];
+    // 가격 기준 이름: 본장 주식, 그리고 분할을 맞추는 24h 주식 선물 (선물은 배당 포함이 없어서 수정주가로)
+    const basisName = info.line ? "" : info.splits ? BASIS_NAME[basis()] : perpPlan.length ? BASIS_NAME[basis() === "raw" ? "raw" : "split"] : "";
+    const top = [h("b.lg-sym", info.label), h("span.lg-dim", ` ${TF_NAME[tf]}봉${basisName ? ` · ${basisName}` : ""}`)];
     if (b) {
       const prev = bars[i - 1]?.c;
       const ch = prev ? (b.c / prev - 1) * 100 : null;
@@ -1555,6 +1612,22 @@ export function createCell(env, cc) {
     resumeT = resume;
     if (wasReplay && resume == null) env.onReplayReset?.(api);
     emptyEl.hidden = !!cc.symbol;
+    // 끊김 딱지는 주식·원자재 24h 선물만 (거래소 목록을 봐야 알아서 늦게 켜진다)
+    const keepTradfi = tradfi && info?.id === cc.symbol;
+    tradfi = keepTradfi;
+    jumps = [];
+    jumpEl.hidden = true;
+    if (cc.symbol && !keepTradfi && describe(cc.symbol).kind === "perp") {
+      data.tradfiPerp?.(describe(cc.symbol))
+        .then((v) => {
+          if (my !== token || !v) return;
+          tradfi = true;
+          scanJumps();
+          splitMarkers();
+          applyMarkers();
+        })
+        .catch(() => {});
+    }
     if (!cc.symbol) {
       // 빈 칸
       info = describe("");
@@ -1710,6 +1783,8 @@ export function createCell(env, cc) {
   function apply(s, view) {
     events = s.events;
     splits = s.splits;
+    perpPlan = s.plan ?? [];
+    perpCuts = activeCuts(s.plan);
     more = s.more;
     atOldest = false;
     lastRawT = s.lastRawT ?? null;
@@ -1733,12 +1808,16 @@ export function createCell(env, cc) {
       if (!bars.length) return apply(s, "fresh");
       events = s.events;
       splits = s.splits;
+      perpPlan = s.plan ?? [];
+      perpCuts = activeCuts(s.plan);
       storedLastT = s.bars[s.bars.length - 1].t;
       updateBars(withLiveDaily(s.bars));
       return;
     }
     const s = await read({ limit: 60 });
     if (my !== token || !s.bars.length) return;
+    perpPlan = s.plan ?? [];
+    perpCuts = activeCuts(s.plan);
     lastRawT = s.lastRawT;
     storedLastT = s.bars[s.bars.length - 1].t;
     updateBars(mergeRows(bars, s.bars));
@@ -1762,13 +1841,14 @@ export function createCell(env, cc) {
           n = null;
           env.toast?.("더 옛날 봉을 받지 못했어요 · 인터넷 연결을 확인해 주세요", 4000);
         }
-        if (my !== token || replay) return;
+        // 처음 받는 봉으로 바꾼 직후에는 받는 동안 칸 봉이 비었을 수 있다 (주봉을 처음 열 때 bars[0]이 없어서 멈췄다)
+        if (my !== token || replay || !bars.length) return;
         if (n) s = await read({ before: bars[0].t, limit: MORE_LIMIT });
         else if (n === 0) {
           atOldest = true;
           env.onOldest?.(api, s.bars.length ? s.bars[0].t : bars[0].t);
         }
-        if (my !== token || replay) return;
+        if (my !== token || replay || !bars.length) return;
       }
       more = s.more;
       const older = s.bars.filter((b) => b.t < bars[0].t);
@@ -1786,7 +1866,15 @@ export function createCell(env, cc) {
   async function onLive(ev) {
     if (!bars.length || replay || windowed) return;
     if (ev.type === "bar") {
-      updateBars(mergeRows(bars, [ev.row]));
+      let row = ev.row;
+      // 24h 주식 선물 (0.43.0): 분할 직후 아직 자라는 봉(4시간·일·주봉)은 거래소가 옛 가격과 섞어 준다 → 저장소 봉과 같은 계산.
+      // 거래소 봉의 고가(분할 = 옛 가격)는 못 쓰므로 지금까지 그린 고가와 새 종가로 이어 간다 (병합이면 저가)
+      if (perpCuts.length && info.kind === "perp" && basis() !== "raw") {
+        row = adjustPerpRow(ev.row, perpCuts, tf);
+        const last = bars[bars.length - 1];
+        if (row !== ev.row && last?.t === row.t) row = { ...row, h: Math.max(row.h, last.h), l: Math.min(row.l, last.l) };
+      }
+      updateBars(mergeRows(bars, [row]));
     } else if (ev.type === "tail" && ev.rows?.length && storedLastT != null) {
       const my = token;
       const tail = await liveTail(info, tf, ev.rows, { basis: basis(), ext: ext(), splits, fromT: storedLastT });
@@ -1893,6 +1981,12 @@ export function createCell(env, cc) {
   });
   const offHoles = data.on("holes", ({ id, tf: t }) => {
     if (info?.id === id && t === tf) paintHoles();
+  });
+  // 새 분할 기록이 왔다 (0.43.0): 끝부분만 이어 읽으면 옛 봉이 그대로라 통째로 다시 읽는다 (보던 자리·리플레이 그대로)
+  const offSplits = data.on("splits", ({ id }) => {
+    if (info?.id !== id || !cc.symbol) return;
+    htfCache.clear(); // 다른 봉 기준 지표의 상위 봉도 새 기록으로
+    load("keep", { keepReplay: true });
   });
 
   // ── ✏️ 그리기 (📏보다 먼저: 도구를 쓰는 중이면 이쪽이 먼저 받는다) ──
@@ -2455,6 +2549,7 @@ export function createCell(env, cc) {
       offQuote();
       offBars();
       offHoles();
+      offSplits();
       clearTimeout(holeTimer);
       offEst?.();
       offClock();

@@ -70,5 +70,14 @@ export async function updateDaily(info, { front = false, force = false } = {}) {
     checked: Date.now(),
   });
   if (full) logInfo(`[daily] ${sym} 처음부터 ${got.rows.length}봉 저장`);
-  return { added: got.rows.length, full, meta: got.meta };
+  // 새로 알게 된 분할 (0.43.0): 분봉 차트·24h 선물이 이 기록으로 다시 맞춘다 (data.js가 "splits" 이벤트)
+  const splitsAdded = newSplits(known, got.events);
+  if (splitsAdded) logInfo(`[daily] ${sym} 새 분할 기록 ${splitsAdded}개`);
+  return { added: got.rows.length, full, meta: got.meta, splitsAdded };
+}
+
+/** 저장돼 있던 기록(known)에 없던 분할 수 (같은 날짜·같은 비율이면 같은 것) */
+export function newSplits(known, events) {
+  const have = new Set((known ?? []).filter((e) => e.kind === "split").map((e) => `${e.t}|${e.a}|${e.b}`));
+  return (events ?? []).filter((e) => e.kind === "split" && !have.has(`${e.t}|${e.a}|${e.b}`)).length;
 }
