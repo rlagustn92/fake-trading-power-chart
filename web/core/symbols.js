@@ -97,6 +97,21 @@ const SHORT = {
   "^FVX": "US05Y",
 };
 
+/**
+ * 코인 이름 (0.46.0): 거래소 목록에는 티커만 있어서, 부르는 이름으로도 찾게 하고 목록에 이름을 보여 준다.
+ * 코인 줄에는 이 표만 쓴다 — 전에는 티커가 같은 미국 주식 이름이 붙었다 (O = o1 exchange인데 "리얼티 인컴", LINK = "인터링크 일렉트로닉스", OKX만 81개)
+ */
+export const COIN_NAMES = {
+  BTC: "비트코인", ETH: "이더리움", SOL: "솔라나", XRP: "리플", DOGE: "도지코인", ADA: "에이다", BNB: "비앤비", AVAX: "아발란체",
+  LINK: "체인링크", DOT: "폴카닷", LTC: "라이트코인", BCH: "비트코인캐시", TRX: "트론", SUI: "수이", TON: "톤코인", HYPE: "하이퍼리퀴드",
+  NEAR: "니어프로토콜", APT: "앱토스", ARB: "아비트럼", OP: "옵티미즘", ATOM: "코스모스", ETC: "이더리움클래식", XLM: "스텔라루멘",
+  HBAR: "헤데라", FIL: "파일코인", AAVE: "에이브", UNI: "유니스왑", PEPE: "페페", SHIB: "시바이누", WLD: "월드코인", ENA: "에테나",
+  ONDO: "온도파이낸스", TIA: "셀레스티아", SEI: "세이", INJ: "인젝티브", DASH: "대시", ZEC: "지캐시", XMR: "모네로", BONK: "봉크",
+  WIF: "도그위프햇", TRUMP: "오피셜트럼프", PUMP: "펌프닷펀", O: "o1 exchange",
+};
+/** 코인 티커 → 이름 (1000PEPE → 페페). 모르면 "" */
+export const coinName = (base) => COIN_NAMES[String(base ?? "").toUpperCase().replace(/^1000+/, "")] ?? "";
+
 /** OKX 주식 선물 중 한국 것은 이름이 영어뿐이라 한글 이름 (종목 찾기에서 "삼성"으로도 나오게) */
 export const OKX_KO = {
   SAMSUNG: "삼성전자 (OKX 무기한선물)",

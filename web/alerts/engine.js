@@ -41,7 +41,7 @@ export function alertText(a) {
   else if (a.kind === "line") {
     const dw = findDrawing(a.sym, a.drawingId);
     const name = dw ? TOOLS[dw.type].name : "지운 선";
-    what = dw?.type === "triangle" ? `가격이 ${name} 밖으로 나가면` : `가격이 ${name}${dw?.type === "avwap" ? "" : "을"} ${dirWord} 넘으면`;
+    what = dw?.type === "triangle" || dw?.type === "rect" ? `가격이 ${name} 밖으로 나가면` : `가격이 ${name}${dw?.type === "avwap" ? "" : "을"} ${dirWord} 넘으면`;
   }
   return `${head} · ${what}`;
 }

@@ -1767,6 +1767,37 @@ section("🐋 고래 데이터 (0.44.0, 거래소 6곳 체결·청산·롱숏 �
   check("작업 칸(worker.js)이 뜨고 상태를 보냄 · 맡긴 종목이 없으면 거래소 6곳 모두 연결 안 함", wk ? W.EX_KEYS.filter((k) => wk[k]?.state === "off").length : -1, 6);
 }
 
+// ── 0.46.0: 종목 찾기 코인 이름 · 네모 박스 ──
+section("종목 찾기 코인 이름 · 네모 박스 그리기 (0.46.0)");
+{
+  const S = await import("../core/symbols.js");
+  check("O 코인 = o1 exchange (티커가 같은 미국 주식 '리얼티 인컴'이 아님)", S.coinName("O") === "o1 exchange", true);
+  check("1000PEPE → 페페 (1000 묶음 이름도)", S.coinName("1000PEPE") === "페페", true);
+  check("모르는 코인은 빈 이름 (주식 이름을 빌려 오지 않음)", S.coinName("ZZZQ") === "", true);
+  const Q = await import("../ui/search.js");
+  const idx = Q.indexOf("O o1 exchange · 코인", "ok:O-USDT-SWAP", "perp 24시간 무기한", "O");
+  check("'o1'을 치면 OKX O 코인이 찾아짐", Q.makeQuery("o1").test(idx), true);
+  check("'o1 exchange'를 쳐도 찾아짐", Q.makeQuery("o1 exchange").test(idx), true);
+  const src = await (await fetch("../ui/picker.js")).text();
+  check("종목 찾기: 코인 줄은 코인 이름표만 씀 (주식 이름 describe를 안 씀)", src.includes('kind === "코인" ? coinName(base)'), true);
+
+  const L = await import("../drawings/layer.js");
+  const { createMapper } = await import("../drawings/geom.js");
+  check("그리기 도구에 네모 박스 (두 점) · 알림 가능", L.TOOLS.rect?.n === 2 && L.ALERTABLE.has("rect"), true);
+  const { EXPLAIN } = await import("../indicators/explain.js");
+  check("네모 박스 설명(풍선 도움말)이 있음", !!EXPLAIN.rect?.one, true);
+  const t0 = 1764547200; // 2025-12-01 00:00 UTC
+  const bars = Array.from({ length: 12 }, (_, i) => ({ t: t0 + i * 3600, o: 100, h: 101, l: 99, c: 100, v: 1 }));
+  const m = createMapper({ bars, tf: "1h", info: describe("bn:BTCUSDT") });
+  const dw = { type: "rect", pts: [{ t: t0 + 5 * 3600, p: 100 }, { t: t0 + 2 * 3600, p: 110 }] }; // 오른쪽 아래 → 왼쪽 위로 찍어도
+  const at = (i) => L.drawingValueAt(dw, m, bars, i, describe("bn:BTCUSDT"));
+  check("네모 알림 값: 박스 왼쪽 끝 앞은 없음", at(1) == null, true);
+  check("네모 알림 값: 박스 안 = 위 110 · 아래 100", [at(3).up, at(3).dn], [110, 100]);
+  check("네모 알림 값: 박스 오른쪽 끝을 지나서도 계속 (박스 뒤 돌파도 알림)", [at(9).up, at(9).dn], [110, 100]);
+  const ae = await (await fetch("../alerts/engine.js")).text();
+  check("알림 글: 네모는 '밖으로 나가면'", ae.includes('dw?.type === "triangle" || dw?.type === "rect"'), true);
+}
+
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {

@@ -690,7 +690,7 @@ addEventListener("pc:save", (e) => {
 
 // ── 키보드 (SPEC §3.1, §3.9) ──
 const overlays = () => [picker, indpanel, settings, alertPanel, scanPanel, trading?.journal].filter((o) => o?.isOpen);
-const DRAW_KEYS = { t: "trend", i: "info", h: "hline", j: "hray", f: "fib", g: "triangle", a: "avwap", b: "brush", x: "text" };
+const DRAW_KEYS = { t: "trend", i: "info", h: "hline", j: "hray", r: "rect", f: "fib", g: "triangle", a: "avwap", b: "brush", x: "text" };
 // ── CSV 가져오기 (SPEC §2.7): 일봉 CSV 파일을 창에 끌어다 놓으면 그 종목 일봉으로 저장 (Yahoo가 막혀도 차트·백테스트) ──
 addEventListener("dragover", (e) => {
   if ([...(e.dataTransfer?.types ?? [])].includes("Files")) e.preventDefault();

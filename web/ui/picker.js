@@ -4,7 +4,7 @@
 import { h } from "./dom.js";
 import { makeQuery, indexOf } from "./search.js";
 import { getStockList, marketOf } from "../core/stocklist.js";
-import { describe, normalizeInput, preferLive, OKX_KO } from "../core/symbols.js";
+import { describe, normalizeInput, preferLive, OKX_KO, coinName } from "../core/symbols.js";
 import * as Y from "../sources/yahoo.js";
 import * as BN from "../sources/binance.js";
 import * as HL from "../sources/hyperliquid.js";
@@ -66,7 +66,8 @@ async function loadPerps(names) {
   const rank = (u) => (ORDER.includes(u) ? ORDER.indexOf(u) : ORDER.length);
   const out = [];
   const add = (id, base, kind) => {
-    const ko = names.get(id) ?? describe(base).sub; // NVDA → 엔비디아, SAMSUNGUSDT → 삼성전자 (설정의 무기한선물 짝)
+    // NVDA → 엔비디아, SAMSUNGUSDT → 삼성전자 (설정의 무기한선물 짝). 코인은 코인 이름표만 (0.46.0: 티커가 같은 미국 주식 이름이 붙었다)
+    const ko = names.get(id) ?? (kind === "코인" ? coinName(base) : describe(base).sub);
     const desc = `${ko && ko !== base ? `${ko} · ` : ""}${kind}`;
     out.push({ id, desc, type: "perp", idx: indexOf(`${base} ${desc}`, id, "perp 24시간 무기한", base), coin: kind === "코인", base });
   };

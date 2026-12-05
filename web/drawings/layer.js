@@ -19,6 +19,7 @@ export const TOOLS = {
   info: { name: "Info Line", n: 2, icon: "ⓘ" },
   hline: { name: "Horizontal Line", n: 1, icon: "━" },
   hray: { name: "Horizontal Ray", n: 1, icon: "┣" },
+  rect: { name: "Rectangle", n: 2, icon: "▭" },
   triangle: { name: "Triangle Pattern", n: 4, icon: "◁" },
   fib: { name: "Fib Retracement", n: 2, icon: "≣" },
   avwap: { name: "Anchored VWAP", n: 1, icon: "⚓" },
@@ -30,7 +31,7 @@ const LINE_LIKE = new Set(["trend", "info"]); // 연장·평행선 복사가 되
 const SNAP_X = 24; // 꼭지점 자석: 누른 곳 좌우로 찾는 폭 (화면 픽셀, 봉이 좁게 보이면 봉 수가 늘어난다)
 const SNAP_Y = 36; // 자석: 이 높이(화면 픽셀)보다 멀면 안 붙는다
 const MCTX = document.createElement("canvas").getContext("2d"); // 글자 폭 재기
-const START_COLOR = { trend: "#5ec8d8", info: "#e8eaed", hline: "#ffb020", hray: "#ffb020", triangle: "#b18cff", fib: "#a0a6ae", avwap: "#ff6fae", brush: "#ffb020", text: "#e8eaed" };
+const START_COLOR = { trend: "#5ec8d8", info: "#e8eaed", hline: "#ffb020", hray: "#ffb020", rect: "#3d8bff", triangle: "#b18cff", fib: "#a0a6ae", avwap: "#ff6fae", brush: "#ffb020", text: "#e8eaed" };
 // 그리기 색 16가지 + 🎨 직접 고르기 (0.13.0, 사용자: "색상도 더 다양하게")
 export const DRAW_COLORS = ["#e8eaed", "#ffb020", "#ff4d4f", "#3d8bff", "#4cd5a0", "#b18cff", "#5ec8d8", "#ff6fae", "#f5c542", "#ff8a3d", "#9ad04a", "#00c853", "#26a69a", "#7c4dff", "#a1887f", "#ffffff"];
 
@@ -73,8 +74,16 @@ export function fibPrice(a, b, lv, log) {
 }
 /** 피보 글자: "0.5 (103.97)" (트레이딩뷰·강의 화면과 같은 모양, 0.28.0 전에는 "50%  103.97") */
 export const fibLabel = (lv, priceText) => `${lv} (${priceText})`;
-/** 알림을 걸 수 있는 그림 (가격이 이 선을 넘으면) */
-export const ALERTABLE = new Set(["trend", "info", "hline", "hray", "triangle", "avwap"]);
+/** 알림을 걸 수 있는 그림 (가격이 이 선을 넘으면 · 삼각형·네모는 밖으로 나가면) */
+export const ALERTABLE = new Set(["trend", "info", "hline", "hray", "rect", "triangle", "avwap"]);
+/**
+ * 네모 박스 (0.46.0, 사용자: "투명한 네모박스 그리는 기능"): 대각선 두 점. 채우기 진하기는 그림마다 고르고 마지막 것을 기억 (cfg.chart.rect_fill)
+ * 위쪽 글자 = 가격 범위 · 폭 % · 봉 수. 테두리를 누르면 선택, 선택한 뒤엔 안쪽을 끌어 통째로 옮긴다
+ * (안쪽을 누르기만 해도 잡히면 큰 박스 위에서 차트를 끌어 옮길 수 없어서)
+ */
+export const RECT_FILLS = [[0, "빈"], [0.08, "연하게"], [0.16, "보통"], [0.3, "진하게"]];
+const RECT_FILL_DEF = 0.08;
+const rectFillOf = (v) => (RECT_FILLS.some(([a]) => a === v) ? v : RECT_FILL_DEF);
 const FONT = '"Segoe UI", "Malgun Gothic", sans-serif';
 
 /**
@@ -178,6 +187,22 @@ export function createDrawings(o) {
         s.segs.push([pts[0].x, pts[0].y, W + 10, pts[0].y]);
         s.axis.push({ y: pts[0].y, text: fmt(dw.pts[0].p, v), color: dw.color });
         break;
+      case "rect": {
+        const [A, B] = pts;
+        if (!B) break;
+        const x1 = Math.min(A.x, B.x);
+        const x2 = dw.extR ? W + 10 : Math.max(A.x, B.x);
+        const y1 = Math.min(A.y, B.y);
+        const y2 = Math.max(A.y, B.y);
+        s.fills.push({ poly: [[x1, y1], [x2, y1], [x2, y2], [x1, y2]], color: dw.color, alpha: rectFillOf(dw.fill) });
+        s.segs.push([x1, y1, x2, y1], [x2, y2, x1, y2], [x1, y2, x1, y1]);
+        if (!dw.extR) s.segs.push([x2, y1, x2, y2]);
+        s.handles = [A, B, { x: A.x, y: B.y }, { x: B.x, y: A.y }]; // 0·1 = 찍은 두 점, 2·3 = 나머지 모서리
+        s.inside = [x1, y1, x2, y2];
+        // 글자는 화면 안에 (박스 왼쪽 끝이 화면 밖이어도 보이게, 위쪽이 차트 위 끝에 붙으면 박스 안쪽으로)
+        if (dw.info !== false && x2 > 0) s.texts.push({ x: Math.max(x1, 0) + 4, y: y1 < 22 ? y1 + 22 : y1 - 4, text: rectText(dw, A, B, v), color: dw.color, align: "left" });
+        break;
+      }
       case "fib": {
         const [A, B] = pts;
         if (!B) break;
@@ -256,6 +281,15 @@ export function createDrawings(o) {
 
   function fmt(p, v) {
     return v.info.yieldLike ? `${num(p, 3)}%` : num(p, v.decimals);
+  }
+
+  /** 네모 위쪽 글자: "100.5 ~ 98.2 · 2.34% · 32봉" */
+  function rectText(dw, A, B, v) {
+    const hi = Math.max(dw.pts[0].p, dw.pts[1].p);
+    const lo = Math.min(dw.pts[0].p, dw.pts[1].p);
+    const pct = lo > 0 ? `${num(((hi - lo) / lo) * 100, 2)}%` : null;
+    const nBars = Math.round(Math.abs(B.L - A.L));
+    return [`${fmt(hi, v)} ~ ${fmt(lo, v)}`, pct, `${nBars}봉`].filter(Boolean).join(" · ");
   }
 
   function infoBox(dw, A, B, m, v) {
@@ -534,6 +568,7 @@ export function createDrawings(o) {
       for (const [x1, y1, x2, y2] of s.segs) if (distToSeg(x, y, x1, y1, x2, y2) < 6) return { dw, idx: -1 };
       if (s.poly) for (let i = 1; i < s.poly.length; i++) if (distToSeg(x, y, ...s.poly[i - 1], ...s.poly[i]) < 6) return { dw, idx: -1 };
       if (s.box && x >= s.box[0] && x <= s.box[2] && y >= s.box[1] && y <= s.box[3]) return { dw, idx: -1 };
+      if (s.inside && dw.id === selId && x >= s.inside[0] && x <= s.inside[2] && y >= s.inside[1] && y <= s.inside[3]) return { dw, idx: -1 };
       if (hi >= 0) return { dw, idx: -1 };
     }
     return null;
@@ -713,7 +748,12 @@ export function createDrawings(o) {
     drag.moved = drag.moved || Math.hypot(p.x - drag.x, p.y - drag.y) > 2;
     if (drag.idx >= 0) {
       const pt = pointAt(p.x, p.y, e);
-      if (pt) dw.pts[drag.idx] = dw.type === "hline" ? { ...dw.pts[0], p: pt.p } : pt;
+      if (pt && dw.type === "rect" && drag.idx >= 2) {
+        // 나머지 모서리: 2 = (첫 점의 봉, 둘째 점의 가격), 3 = (둘째 점의 봉, 첫 점의 가격)
+        const L = m.logical(pt);
+        const [a, b] = dw.pts;
+        dw.pts = drag.idx === 2 ? [m.point(L, a.p), { ...b, p: pt.p }] : [{ ...a, p: pt.p }, m.point(L, b.p)];
+      } else if (pt) dw.pts[drag.idx] = dw.type === "hline" ? { ...dw.pts[0], p: pt.p } : pt;
     } else {
       // 통째로: 화면에서 움직인 만큼 (로그 눈금이어도 모양 그대로)
       const dL = Math.round((p.x - drag.x) / ax.sp);
@@ -738,9 +778,10 @@ export function createDrawings(o) {
     lockChart(false);
     const need = d?.type === "brush" ? 2 : TOOLS[d?.type]?.n;
     if (!d || d.pts.length < need) return;
-    const st = d.type === "brush" ? brushStyle(cfg) : { color: START_COLOR[d.type], width: d.type === "hline" || d.type === "hray" ? 1 : 2 };
+    const st = d.type === "brush" ? brushStyle(cfg) : { color: START_COLOR[d.type], width: d.type === "hline" || d.type === "hray" || d.type === "rect" ? 1 : 2 };
     const dw = { id: newId(), type: d.type, pts: d.type === "brush" ? d.pts : d.pts.slice(0, TOOLS[d.type].n), color: st.color, width: st.width, extL: false, extR: d.type === "fib", locked: false };
     if (d.type === "fib" && cfg.chart.fib_quarter) dw.q = true;
+    if (d.type === "rect") dw.fill = rectFillOf(cfg.chart.rect_fill);
     // 0.28.0: 로그 눈금에서 그으면 로그로 나눈다 (그은 순간 정해짐 — 나중에 눈금을 바꿔도 숫자 그대로). 1.272·2는 마지막 선택을 따른다 (처음엔 켬)
     if (d.type === "fib") {
       dw.log = !!o.view().log;
@@ -815,6 +856,12 @@ export function createDrawings(o) {
     paintBar();
   }
 
+  function setRectFill(dw, a) {
+    cfg.chart.rect_fill = a;
+    cfg.save();
+    update(dw.id, { fill: a });
+  }
+
   function setFibQ(dw, q) {
     cfg.chart.fib_quarter = q;
     cfg.save();
@@ -848,7 +895,9 @@ export function createDrawings(o) {
         : (dw.type === "brush" ? BRUSH_WIDTHS : [1, 2, 3]).map((w) => b(`${w}px`, (dw.width ?? 2) === w, () => update(dw.id, { width: w }), "두께")),
       dw.type === "text" ? b("✎ 고치기", false, () => writeText(null, dw), "글자 고치기") : null,
       lineLike ? b("← 연장", dw.extL, () => update(dw.id, { extL: !dw.extL }), "왼쪽으로 화면 끝까지 늘리기") : null,
-      lineLike || dw.type === "fib" ? b("연장 →", dw.extR, () => update(dw.id, { extR: !dw.extR }), "오른쪽으로 화면 끝까지 늘리기") : null,
+      lineLike || dw.type === "fib" || dw.type === "rect" ? b("연장 →", dw.extR, () => update(dw.id, { extR: !dw.extR }), "오른쪽으로 화면 끝까지 늘리기") : null,
+      dw.type === "rect" ? RECT_FILLS.map(([a, l]) => b(l, rectFillOf(dw.fill) === a, () => setRectFill(dw, a), "채우기 진하기\n다음에 그리는 네모도 이대로 시작해요")) : null,
+      dw.type === "rect" ? b("ⓘ", dw.info !== false, () => update(dw.id, { info: dw.info === false }), "위쪽 글자 (가격 범위 · 폭 % · 봉 수) 보이기") : null,
       lineLike ? parallel("∥ 평행선") : null,
       dw.type === "fib" ? [[false, "기본", "원래 피보나치: 0.236 · 0.382 · 0.5 · 0.618 · 0.786"], [true, "0.25", "0.25 단위: 0.25 · 0.5 · 0.75"]].map(([q, l, tip]) => b(l, !!dw.q === q, () => setFibQ(dw, q), `${tip}\n다음에 긋는 피보도 이 단위로 시작해요`)) : null,
       dw.type === "fib" ? b("로그", !!dw.log, () => update(dw.id, { log: !dw.log }), "로그로 나누기 (트레이딩뷰 피보의 '로그 스케일')\n켜면: 0.5 = 두 점의 % 한가운데 (49 → 218이면 104)\n끄면: 0.5 = 두 점의 금액 한가운데 (49 → 218이면 134)\n로그 눈금 차트에서 그으면 처음부터 켜져요\n몇 년짜리 큰 움직임은 켜고, 분봉의 작은 움직임은 거의 같아요") : null,
@@ -865,6 +914,7 @@ export function createDrawings(o) {
   function menu(dw, x, y) {
     openMenu(null, [
       { header: TOOLS[dw.type].name },
+      ...(dw.type === "rect" ? [{ label: "오른쪽 연장 →", on: dw.extR, onclick: () => update(dw.id, { extR: !dw.extR }) }] : []),
       ...(LINE_LIKE.has(dw.type) ? [
         { label: "← 왼쪽 연장", on: dw.extL, onclick: () => update(dw.id, { extL: !dw.extL }) },
         { label: "오른쪽 연장 →", on: dw.extR, onclick: () => update(dw.id, { extR: !dw.extR }) },
@@ -982,7 +1032,7 @@ export function breakout(g, bars, m) {
 
 /**
  * 알림용: 그림의 i번째 봉 위치 가격 (선이 없는 곳이면 null)
- * triangle은 {up, dn} 둘 다
+ * triangle·rect는 {up, dn} 둘 다
  */
 export function drawingValueAt(dw, m, bars, i, info) {
   const P = dw.pts.map((p) => ({ L: m.logical(p), F: m.f(p.p) }));
@@ -1005,6 +1055,11 @@ export function drawingValueAt(dw, m, bars, i, info) {
       if (i < from) return null;
       const src = info.volume ? bars : bars.map((b) => ({ ...b, v: 1 }));
       return anchoredVwap(src.slice(0, i + 1), from)[i];
+    }
+    case "rect": {
+      // 박스 왼쪽 끝부터 계속 (오른쪽 끝을 지나 나가도 알린다 — 박스권 돌파는 보통 박스 뒤에서 일어난다)
+      if (i < Math.min(P[0].L, P[1].L) - 1e-9) return null;
+      return { up: Math.max(dw.pts[0].p, dw.pts[1].p), dn: Math.min(dw.pts[0].p, dw.pts[1].p) };
     }
     case "triangle": {
       let [A, B, C, D] = P;
