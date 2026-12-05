@@ -8,6 +8,11 @@
 //   다 끝난 봉은 PC(차트 저장소 market.db의 footprint 표)에 1분 조각으로 저장한다. 보이는 지난 봉은 먼저 PC에서 찾고,
 //   그 봉의 1분 조각이 다 있으면 받지 않는다 → 다시 켜도, 봉 간격을 바꿔도(1분봉에서 받은 것을 5분 · 15분봉에서) 다시 안 받는다.
 //   가격은 가격의 0.005% 이하 칸(10의 거듭제곱)으로 묶어 저장한다 (화면에서 가장 크게 확대한 칸보다 작다). 메모리에는 종목·봉마다 300개까지.
+// - 0.51.0 (사용자: "자동으로 하니까 한 번에 받아져서 당황스러워 → 다 수동으로", "2일 지난 봉은 압축 파일까지"):
+//   바이낸스에는 누른 봉만 묻는다. 확대했을 때 보이는 봉은 PC에 저장된 것만 꺼내 보인다 (요청 없음).
+//   켜 둔 동안 새로 시작한 봉은 실시간 체결로 처음부터 쌓인다 (요청 없음).
+//   바이낸스 체결 API는 최근 2일만 준다 → 그보다 지난 봉을 누르면 날짜별 체결 파일을 PC(Rust fparchive.rs)가 받아 하루치를 저장.
+//   봉 하나가 실패해도(400 등) 그 봉만 "못 받음"으로 두고 다음 봉을 받는다 (전에는 15초 쉬고 같은 봉을 끝없이 다시 물었다).
 import * as BN from "../sources/binance.js";
 import { invoke } from "../platform.js";
 import { upColor, downColor, rgba } from "../core/colors.js";
@@ -18,6 +23,9 @@ const BUF_MAX = 200000; // 받는 중에 모아 두는 실시간 체결 (넘으�
 export const MIN_SPACING = 50; // 봉 간격이 이보다 좁으면 안 그린다 (글자가 안 들어감) → 그때는 누른 봉 하나만 크게
 export const PICK_W = 190; // 멀리서 누른 봉을 크게 보여 주는 폭 (px)
 const ROW_PX = 16; // 가격 칸 높이 목표 (px)
+// 바이낸스 체결 API는 최근 2일 것만 준다 (2026-12-06 확인: code -4166 "Search window is restricted to recent 2 days only",
+// 체결 번호로 물어도 같음) → 봉 시작이 이보다 지났으면 날짜별 체결 파일로 (30분 여유)
+export const API_MS = 2 * 86400e3 - 30 * 60e3;
 const stores = new Map(); // `${sym}|${tf}` → Store
 
 /** 가격 칸 크기: raw 이상인 깔끔한 값 (1 · 2 · 2.5 · 5 × 10^k) */
@@ -129,9 +137,9 @@ export class FootprintStore {
     this.lastA = null; // 실시간으로 마지막에 본 체결 번호
     this.wsFrom = Infinity; // 이 시각(ms) 뒤 체결은 실시간으로 빠짐없이 받음 (끊기면 다시)
     this.ratio = 0.5; // 체결 묶음 ÷ 체결 (받아 본 봉으로 배운다)
-    this.want = []; // [{t, est}] 최근 봉부터 (보이는 봉)
-    this.active = new Set(); // 받기로 한 봉 t (가벼운 보이는 봉 · 누른 봉) → 이 봉의 실시간 체결만 모아 둔다
-    this.limit = { rate: 40, auto: 30 };
+    this.want = []; // [{t}] 누른 봉 (마지막에 누른 것부터). 바이낸스에는 이 봉들만 묻는다 (0.51.0)
+    this.limit = { rate: 40 };
+    this.archDone = new Set(); // 이번에 받아 PC에 넣은 날짜별 파일 (YYYY-MM-DD)
     this.spent = []; // 요청 시각 ms (1분 창)
     this.pending = []; // PC에 저장할 1분 조각 [[t, 글자]]
     this.saveTimer = 0;
@@ -167,7 +175,7 @@ export class FootprintStore {
     let c = this.candles.get(t);
     if (!c) {
       // mins = 1분 조각 (PC 저장용), db = PC에서 찾기: null 아직 · checking 묻는 중 · hit 있음 · miss 없음 · skip 안 찾음
-      c = { t, S: t * 1000, E: (t + this.sec) * 1000, prices: new Map(), mins: new Map(), from: null, cursor: t * 1000, done: false, caught: false, buf: [], count: 0, lastT: null, req: 0, ver: 0, force: false, n: 0, bin: null, db: null, fromDb: false, saved: false };
+      c = { t, S: t * 1000, E: (t + this.sec) * 1000, prices: new Map(), mins: new Map(), from: null, cursor: t * 1000, done: false, caught: false, buf: [], count: 0, lastT: null, req: 0, ver: 0, force: false, n: 0, bin: null, db: null, fromDb: false, saved: false, fail: "", arch: null, old: false };
       this.candles.set(t, c);
       if (this.candles.size > KEEP) {
         const keep = new Set(this.want.map((w) => w.t));
@@ -307,7 +315,7 @@ export class FootprintStore {
     const c = this.candle(t);
     if (c.done) return;
     if (c.from == null && c.S >= this.wsFrom) c.from = tr.a; // 이 봉은 시작부터 실시간으로 봤다
-    if (c.from == null && !c.force && !this.active.has(t)) return; // 안 받기로 한 봉: 모아 두지 않는다 (누르면 처음부터 요청으로)
+    if (c.from == null && !c.force) return; // 누르지 않은 봉: 모아 두지 않는다 (누르면 처음부터 요청으로)
     if (c.from != null && tr.a < c.from) return; // 이미 있음
     if (c.from === tr.a && !c.buf.length) this.add(c, tr);
     else {
@@ -360,11 +368,49 @@ export class FootprintStore {
     if (c.done && c.n > 0) this.ratio = this.ratio * 0.7 + 0.3 * Math.min(1, c.count / c.n); // 묶음 비율 배우기
     c.ver++;
   }
-  needs(c, est) {
-    if (c.db === "checking") return false; // PC에서 찾는 중
+  /** 받을 봉인가: 누른 봉만 (실패한 봉은 다시 누를 때까지 · PC에서 찾는 중이면 기다림) */
+  needs(c) {
+    if (!c.force || c.fail || c.db === "checking") return false;
     if (this.upToDate(c)) return false;
     if (c.caught && !c.buf.length) return false;
-    return c.force || c.from != null || (est != null && est <= this.limit.auto);
+    return true;
+  }
+  /** 바이낸스 체결 API로 못 받는 봉인가 (최근 2일 밖) */
+  isOld(c) {
+    return c.old || c.S < Date.now() - API_MS;
+  }
+  /** 2일 지난 봉: 바이낸스 날짜별 체결 파일(UTC 하루)을 PC가 받아 하루치 1분 조각을 저장 → PC에서 채운다 */
+  async fromArchive(c) {
+    const days = [];
+    for (let d = Math.floor(c.S / 86400e3); d <= Math.floor((c.E - 1) / 86400e3); d++) days.push(new Date(d * 86400e3).toISOString().slice(0, 10));
+    if (days.length > 2) {
+      c.fail = "주봉 · 월봉은 하루치 파일이 너무 많아 못 받아요";
+      return;
+    }
+    for (const day of days) {
+      if (this.archDone.has(day)) continue;
+      c.arch = { day, mb: null };
+      this.ping();
+      const size = await invoke("fp_archive_size", { sym: this.sym, day });
+      if (size == null) {
+        c.arch = null;
+        c.fail = `바이낸스에 ${day} 파일이 아직 없어요`;
+        return;
+      }
+      c.arch = { day, mb: size / 1e6 };
+      this.ping();
+      try {
+        await invoke("fp_archive", { sym: this.sym, day });
+      } finally {
+        c.arch = null;
+      }
+      this.archDone.add(day);
+    }
+    // 요청으로 받다 만 것은 버리고 PC에서 다시 채우기
+    Object.assign(c, { prices: new Map(), mins: new Map(), from: null, cursor: c.S, done: false, caught: false, buf: [], count: 0, lastT: null, req: 0, bin: null, db: "checking", fromDb: false, saved: false });
+    c.ver++;
+    await this.loadDb([c]);
+    if (!c.done) c.fail = "파일을 받았는데 PC에서 못 찾았어요";
   }
   /** 1분 요청 수 안에서 기다리기 */
   async gate() {
@@ -383,16 +429,26 @@ export class FootprintStore {
     this.running = true;
     try {
       for (;;) {
-        // 누른 봉이 먼저, 그다음 보이는 봉을 최근 것부터
-        const ok = (x) => this.needs(this.candle(x.t), x.est);
-        const w = this.want.find((x) => this.candles.get(x.t)?.force && ok(x)) ?? this.want.find(ok);
+        // 누른 봉만, 마지막에 누른 것부터
+        const w = this.want.find((x) => this.needs(this.candle(x.t)));
         if (!w) break;
         const c = this.candle(w.t);
-        await this.gate();
         if (!this.subs.size) break;
-        await this.step(c);
-        if (c.done) this.save(c);
-        this.err = "";
+        try {
+          if (this.isOld(c)) await this.fromArchive(c);
+          else {
+            await this.gate();
+            await this.step(c);
+            if (c.done) this.save(c);
+          }
+          this.err = "";
+        } catch (e) {
+          const msg = String(e?.message ?? e);
+          // 바이낸스가 막음(418 · 429) · 인터넷 끊김 → 전체를 15초 쉼. 그 밖(400 등) = 이 봉만 "못 받음"으로 두고 다음 봉
+          if (/HTTP (418|429)|fetch|network|sending request|connect|timed? ?out/i.test(msg)) throw e;
+          if (/HTTP 400/.test(msg) && !c.old && c.S < Date.now() - 1.5 * 86400e3) c.old = true; // 2일 경계에 걸린 봉 → 파일로
+          else c.fail = msg.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim().slice(0, 60) || "실패";
+        }
         this.ping();
       }
     } catch (e) {
@@ -429,8 +485,9 @@ function tidy() {
 
 /**
  * 지표 하나가 쓰는 손잡이: openFootprint(바이낸스 종목, 봉, 초, onChange)
- *   want(list): 보이는 봉 [{t, n(체결 수)}] 최근 봉부터 → 가벼운 봉부터 받는다 · grab(t): 그 봉은 무거워도 받기
- *   candle(t): {prices, count, done, …} 또는 null · state(t, n): "ok" 다 있음 · "live" 지금 봉(실시간) · "loading" 받는 중 · "heavy" 눌러야 받음 · "wait" 차례 기다림
+ *   want(list): 보이는 봉 [{t}] → PC에 저장된 것만 꺼낸다 (바이낸스에는 안 묻는다) · grab(t): 누른 봉 → 받기 (0.51.0: 누른 봉만 받는다)
+ *   candle(t): {prices, count, done, …} 또는 null · state(t): "ok" 다 있음 · "live" 지금 봉(실시간) · "loading" 받는 중 · "archive" 날짜별 파일 받는 중
+ *     · "checking" PC에서 찾는 중 · "wait" 차례 기다림 · "fail" 못 받음 · "none" 안 누름
  */
 export function openFootprint(sym, tf, sec, onChange) {
   const key = `${sym}|${tf}`;
@@ -440,21 +497,19 @@ export function openFootprint(sym, tf, sec, onChange) {
   s.attach(listen);
   return {
     store: s,
-    setLimit(rate, auto) {
-      s.limit = { rate, auto };
+    setLimit(rate) {
+      s.limit = { rate };
     },
     want(list, base) {
       if (base != null) s.base = base;
-      s.want = list.map((x) => ({ t: x.t, est: estRequests(x.n, s.ratio) }));
-      s.active = new Set(s.want.filter((w) => w.est != null && w.est <= s.limit.auto).map((w) => w.t));
       for (const x of list) if (x.n) s.candle(x.t).n = x.n;
       s.checkDb(list.map((x) => x.t));
-      s.run();
     },
     grab(t) {
       const c = s.candle(t);
       c.force = true;
-      if (!s.want.some((w) => w.t === t)) s.want.unshift({ t, est: 0 });
+      c.fail = ""; // 못 받은 봉도 다시 누르면 다시
+      s.want = [{ t }, ...s.want.filter((w) => w.t !== t)];
       s.checkDb([t]);
       s.run();
     },
@@ -462,15 +517,21 @@ export function openFootprint(sym, tf, sec, onChange) {
     /** PC에 저장해 둔 것에서 채운 봉인가 */
     fromDb: (t) => !!s.candles.get(t)?.fromDb,
     est: (n) => estRequests(n, s.ratio),
-    state(t, n) {
+    state(t) {
       const c = s.candles.get(t);
       if (c?.done) return "ok";
       if (c && s.upToDate(c)) return "live";
+      if (c?.fail) return "fail";
+      if (c?.arch) return "archive";
+      if (c?.db === "checking") return "checking";
       if (c && (c.count || c.req)) return "loading";
-      const est = estRequests(n, s.ratio);
-      if (c?.force || est == null || est <= s.limit.auto) return "wait";
-      return "heavy";
+      if (c?.force) return "wait";
+      return "none";
     },
+    /** 못 받은 까닭 · 받는 날짜별 파일 {day, mb} · 2일 지난 봉인가 */
+    fail: (t) => s.candles.get(t)?.fail ?? "",
+    arch: (t) => s.candles.get(t)?.arch ?? null,
+    old: (t) => t * 1000 < Date.now() - API_MS,
     /** 받은 정도 0~1 (시간으로) */
     progress(t) {
       const c = s.candles.get(t);
@@ -619,9 +680,16 @@ export class FootprintView {
     const yLo = yOf(b.l);
     if (yHi == null || yLo == null) return null;
     if (!c || !c.count) {
-      // 아직 없음: 봉 위에 상태 글자만 (봉 폭에 맞는 가장 긴 글자 → 옆 봉 글자와 겹치지 않게)
-      const est = g.fp.est(g.n(b.t));
-      const texts = c?.db === "checking" ? ["PC에서 찾는 중", "PC"] : st === "heavy" ? [`무거움 · 누르면 받기 (요청 약 ${est}번)`, "무거움 · 누르면 받기", `무거움 ${est}번`, "무거움"] : st === "loading" ? ["받는 중…", "받는 중"] : ["차례 기다림", "차례"];
+      // 아직 없음: 누르지 않은 봉은 아무것도 안 그림 (0.51.0). 누른 봉은 위에 상태 글자만 (봉 폭에 맞는 가장 긴 글자 → 옆 봉 글자와 겹치지 않게)
+      if (st === "none") return null;
+      const a = g.fp.arch(b.t);
+      const mb = a?.mb != null ? `${a.mb >= 10 ? Math.round(a.mb) : a.mb.toFixed(1)}MB ` : "";
+      const texts =
+        st === "checking" ? ["PC에서 찾는 중", "PC"]
+        : st === "archive" ? [`2일 지난 봉 · 하루치 파일 ${mb}받는 중…`, `하루치 파일 ${mb}받는 중`, `파일 ${mb}받는 중`, "파일"]
+        : st === "fail" ? [`못 받음: ${g.fp.fail(b.t)}`, "못 받음 · 다시 누르기", "못 받음", "✕"]
+        : st === "loading" ? ["받는 중…", "받는 중"]
+        : ["차례 기다림", "차례"];
       const R = { left, top: yHi - 17, right: left + W, bottom: yHi + 4 };
       if (picked) {
         ctx.fillStyle = "rgba(11,13,16,0.86)";
@@ -696,7 +764,7 @@ export class FootprintView {
     const yb = Math.max(bot, yLo) + 12;
     const pct = `${Math.round(g.fp.progress(b.t) * 100)}%`;
     const V = `V ${qty(B.buy + B.sell)}`;
-    const vs = st === "loading" ? [`${V} · 받는 중 ${pct}`, `${V} · ${pct}`, pct] : st === "heavy" ? [`${V} · 누르면 마저`, `${V} · 누르기`, V] : [V];
+    const vs = st === "loading" ? [`${V} · 받는 중 ${pct}`, `${V} · ${pct}`, pct] : st === "fail" ? [`${V} · 못 받음 (다시 누르기)`, `${V} · 못 받음`, V] : [V];
     label(ctx, `Δ ${qtySigned(D)}`, x, yb, D >= 0 ? up : dn, W);
     label(ctx, vs, x, yb + 13, "#a0a6ae", W);
     return { left, top: bgTop, right: left + W, bottom: bgBot };

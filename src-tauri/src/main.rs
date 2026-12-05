@@ -4,6 +4,7 @@
 mod alpaca;
 mod alpaca_stream;
 mod db;
+mod fparchive;
 mod toss;
 mod update;
 
@@ -472,6 +473,8 @@ fn main() {
             db::db_gaps,
             db::fp_put,
             db::fp_get,
+            fparchive::fp_archive_size,
+            fparchive::fp_archive,
             alpaca::alpaca_key_status,
             alpaca::alpaca_save_key,
             alpaca::alpaca_delete_key,

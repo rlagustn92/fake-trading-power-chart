@@ -7,8 +7,12 @@
 실행: python tools/devserver.py 5280
   (FAKE TRADING은 5280. 원본 POWER CHART AND BACKTEST는 5180 — 같은 주소를 쓰면 브라우저 저장이 섞인다)
 """
+import datetime
+import io
 import json
+import math
 import os
+import re
 import sqlite3
 import struct
 import sys
@@ -16,6 +20,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -64,6 +69,55 @@ def safe(name):
     return DATA / name
 
 
+def fmt_q(x):
+    """수량 글자: 유효 숫자 9자리, 0은 빈칸 (footprint.js fmtQ)"""
+    if not x:
+        return ""
+    v = float(f"{x:.9g}")
+    return str(int(v)) if v.is_integer() and abs(v) < 1e15 else repr(v)
+
+
+def archive_pieces(data, day0):
+    """바이낸스 날짜별 체결 zip → 그날 1분 조각 [(t, 글자)] 1,440개 + 체결 수 (fparchive.rs day_pieces와 같음)"""
+    z = zipfile.ZipFile(io.BytesIO(data))
+    mins = {}
+    trades = 0
+    with z.open(z.infolist()[0]) as f:
+        for raw in io.TextIOWrapper(f, encoding="utf-8"):
+            p = raw.rstrip().split(",")
+            if len(p) < 7 or not p[0][:1].isdigit():
+                continue
+            try:
+                price, q, t = float(p[1]), float(p[2]), int(p[5])
+            except ValueError:
+                continue
+            if t > 10**14:
+                t //= 1000
+            mt = t // 60000 * 60
+            if mt < day0 or mt >= day0 + 86400 or price <= 0:
+                continue
+            m = mins.get(mt)
+            if m is None:
+                qe = math.floor(math.log10(price * 0.00005))
+                m = mins[mt] = [0, qe, 10.0**qe, {}]
+            k = math.floor(price / m[2] + 1e-6)
+            c = m[3].setdefault(k, [0.0, 0.0])
+            c[1 if p[6].strip().lower() == "true" else 0] += q
+            m[0] += 1
+            trades += 1
+    rows = []
+    for i in range(1440):
+        mt = day0 + i * 60
+        m = mins.get(mt)
+        if not m:
+            rows.append((mt, "0|"))
+            continue
+        ks = sorted(m[3])
+        body = ",".join(f"{k - ks[0]}:{fmt_q(m[3][k][0])}:{fmt_q(m[3][k][1])}" for k in ks)
+        rows.append((mt, f"{m[0]}|{m[1]}|{ks[0]}|{body}"))
+    return rows, trades
+
+
 def need_int(a, key, name, kind="i64"):
     """Rust 명령의 정수 칸(i64·u32)은 소수가 오면 명령 자체를 거절한다 → 개발 서버도 같은 말로 거절한다.
     0.38.1: 여기서는 소수 시각을 받아 줘서, EXE에서만 📡 실시간 판이 1초마다 실패하던 것을 못 봤다"""
@@ -100,6 +154,29 @@ def cmd(name, a, raw=None, headers=None):
         n = headers.get("name", "chart.png")
         safe(n).write_bytes(raw)
         return str(DATA / n), False
+    if name in ("fp_archive_size", "fp_archive"):
+        # 풋프린트 2일 지난 봉 (0.51.0): src-tauri/src/fparchive.rs와 같은 일 (바이낸스 날짜별 체결 zip → 1분 조각 1,440개)
+        sym, day = a["sym"], a["day"]
+        if not re.fullmatch(r"[A-Z0-9]{1,30}", sym or "") or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day or ""):
+            raise RuntimeError(f"종목 · 날짜가 이상해요: {sym} {day}")
+        url = f"https://data.binance.vision/data/futures/um/daily/aggTrades/{sym}/{sym}-aggTrades-{day}.zip"
+        try:
+            r = urllib.request.urlopen(urllib.request.Request(url, method="HEAD" if name == "fp_archive_size" else "GET"), timeout=900)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                if name == "fp_archive_size":
+                    return None, False
+                raise RuntimeError(f"바이낸스에 {day} 파일이 아직 없어요")
+            raise RuntimeError(f"바이낸스 파일 받기 실패: HTTP {e.code}")
+        if name == "fp_archive_size":
+            return int(r.headers.get("Content-Length") or 0), False
+        data = r.read()
+        day0 = int(datetime.datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=datetime.timezone.utc).timestamp())
+        rows, trades = archive_pieces(data, day0)
+        with lock:
+            conn.executemany("INSERT OR REPLACE INTO footprint VALUES (?,?,?)", [(sym, t, d) for t, d in rows])
+            conn.commit()
+        return [len(rows), trades, len(data)], False
     if name.startswith("alpaca_"):
         if name == "alpaca_key_status":
             return {"saved": False, "hint": None}, False

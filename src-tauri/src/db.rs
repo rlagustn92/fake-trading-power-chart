@@ -50,7 +50,7 @@ impl Db {
     }
 
     /// 화면 스레드 밖에서 DB 작업 하나 돌리기
-    async fn run<T, F>(&self, f: F) -> Result<T, String>
+    pub(crate) async fn run<T, F>(&self, f: F) -> Result<T, String>
     where
         T: Send + 'static,
         F: FnOnce(&mut Connection) -> rusqlite::Result<T> + Send + 'static,

@@ -1,6 +1,6 @@
 [package]
 name = "fake-trading-power-chart"
-version = "0.50.0"
+version = "0.51.0"
 description = "모의매매 + 리플레이 (POWER CHART AND BACKTEST 복제본, 진짜 주문 없음)"
 edition = "2021"
 
@@ -30,6 +30,9 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 # 🆕 새 버전 받기 (update.rs): 받은 EXE가 GitHub가 알려 준 SHA-256과 같은지 확인
 sha2 = "0.10"
 hex = "0.4"
+# 풋프린트 2일 지난 봉 (fparchive.rs, 0.51.0): 바이낸스 날짜별 체결 zip 받기 · 풀기. 둘 다 이미 쓰는 것(tauri-plugin-http의 reqwest, flate2)과 같은 판
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+flate2 = "1"
 
 # 실행 파일을 작게 (SPEC §1.1: 15MB 이하)
 [profile.release]

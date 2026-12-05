@@ -1080,11 +1080,13 @@ dependencies = [
 
 [[package]]
 name = "fake-trading-power-chart"
-version = "0.50.0"
+version = "0.51.0"
 dependencies = [
+ "flate2",
  "futures-util",
  "hex",
  "keyring",
+ "reqwest 0.12.28",
  "rusqlite",
  "serde",
  "serde_json",

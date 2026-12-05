@@ -1872,6 +1872,61 @@ section("풋프린트 (0.48.0)");
   check("바이낸스 체결 묶음 요청은 무게 20 · 과거 봉 받기 몫 안에서", bnSrc.includes("await takeBudget(20, true);"), true);
 }
 
+// ── 0.51.0: 풋프린트는 누른 봉만 · 2일 지난 봉은 날짜별 파일 · 한 봉 실패가 다른 봉을 막지 않음 ──
+section("풋프린트 누른 봉만 · 2일 지난 봉 (0.51.0)");
+{
+  const FP = await import("../flow/footprint.js");
+  const now = Math.floor(Date.now() / 1000);
+  const mk = () => {
+    const s = new FP.FootprintStore("TESTFP2", "1m", 60);
+    s.subs.add(() => {}); // 켜 둔 것처럼 (실시간 연결은 안 함)
+    s.gate = async () => {};
+    s.save = () => {};
+    s.ping = () => {};
+    return s;
+  };
+  const s = mk();
+  const tNew = now - (now % 60) - 3600; // 1시간 전 봉
+  const tOld = tNew - 3 * 86400; // 3일 전 봉
+  check("바이낸스 체결 API는 최근 2일만 → 3일 전 봉은 파일로, 1시간 전 봉은 요청으로", [s.isOld(s.candle(tOld)) ? 1 : 0, s.isOld(s.candle(tNew)) ? 1 : 0], [1, 0]);
+  check("누르지 않은 봉은 안 받음 (자동으로 받지 않기)", s.needs(s.candle(tNew)) ? 1 : 0, 0);
+  // 둘 다 누름: 앞 봉은 바이낸스가 400으로 거절 → 그 봉만 "못 받음", 다음 봉은 받음, 전체 15초 쉼 없음
+  const t2 = tNew + 60;
+  s.step = async (c) => {
+    if (c.t === tNew) throw new Error("HTTP 400 https://fapi.binance.com/fapi/v1/aggTrades?x=1");
+    c.done = true;
+  };
+  let arch = 0;
+  s.fromArchive = async (c) => {
+    arch++;
+    c.done = true;
+  };
+  for (const t of [tNew, t2, tOld]) {
+    s.candle(t).force = true;
+    s.candle(t).db = "miss";
+  }
+  s.want = [{ t: tNew }, { t: t2 }, { t: tOld }];
+  await s.run();
+  const c1 = s.candle(tNew);
+  check("400 거절 → 그 봉만 못 받음 (주소는 빼고 까닭만) · 다음 봉 다 받음 · 전체 멈춤 없음", [c1.fail.startsWith("HTTP 400") && !c1.fail.includes("http") ? 1 : 0, s.candle(t2).done ? 1 : 0, s.errAt], [1, 1, 0]);
+  check("2일 지난 봉은 바이낸스에 안 묻고 날짜별 파일로 (1번)", [arch, s.candle(tOld).done ? 1 : 0], [1, 1]);
+  check("못 받은 봉은 다시 누를 때까지 다시 안 물음", s.needs(c1) ? 1 : 0, 0);
+  // 429(너무 많이 물음)는 전체를 15초 쉼
+  const s2 = mk();
+  s2.step = async () => {
+    throw new Error("HTTP 429 https://fapi.binance.com/x");
+  };
+  s2.candle(tNew).force = true;
+  s2.candle(tNew).db = "miss";
+  s2.want = [{ t: tNew }];
+  await s2.run();
+  check("429 → 전체 15초 쉼 (그 봉은 실패로 두지 않음)", [s2.errAt > 0 ? 1 : 0, s2.candle(tNew).fail ? 1 : 0], [1, 0]);
+  s.subs.clear(); // 15초 뒤 다시 하기를 끔
+  s2.subs.clear();
+  const { INDICATORS: IX } = await import("../indicators/index.js");
+  check("풋프린트 설정에 '알아서 받을 봉'이 없어짐 (누른 봉만)", IX.footprint.params.some((p) => p.key === "auto") ? 1 : 0, 0);
+}
+
 // ── 0.50.0: 풋프린트 PC 저장 (1분 조각) ──
 section("풋프린트 PC 저장 (0.50.0)");
 {
