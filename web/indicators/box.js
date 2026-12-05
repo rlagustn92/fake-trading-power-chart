@@ -110,12 +110,13 @@ export function priorOf(bars, b) {
 }
 
 /**
- * 끝난 봉(마지막 봉 빼고)을 훑어 박스들을 찾는다. 최근 maxScan봉까지만.
+ * 끝난 봉(마지막 봉 빼고)을 훑어 박스들을 찾는다. 최근 maxScan봉까지만 (기본 = 불러온 봉 전부, 0.52.0 사용자: "뒤로 보는 대로 다 계산해줘").
+ * 6만 봉을 처음부터 훑어도 약 0.02초. 차트를 뒤로 넘겨 옛 봉이 더 불러와지면 첫 봉이 바뀌어 처음부터 다시 훑는다
  * prev(앞의 결과 state)를 넘기면 새 봉만 이어서 훑는다 (첫 봉·설정이 같고, 훑은 마지막 봉이 그대로일 때)
  * @returns {{cur, past: [], state}} cur = 지금 이어지는 박스 (없으면 null)
  *   박스: {start, hi, lo, band, touches, runs, found, prior, end(마지막 안쪽 봉), fakes: [{i, up, back}], out(나간 중: {i, up}), breakout: {i, up}}
  */
-export function scanBoxes(bars, opt = {}, prev = null, maxScan = 2000) {
+export function scanBoxes(bars, opt = {}, prev = null, maxScan = Infinity) {
   const { n = 2, back = 3, lookback = 200 } = opt;
   const last = bars.length - 2; // 마지막 봉은 아직 만드는 중
   const key = `${bars[0]?.t}|${n}|${back}|${lookback}|${opt.touch}|${opt.minBars}|${opt.maxAtr}`;

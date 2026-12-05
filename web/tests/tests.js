@@ -2006,6 +2006,12 @@ section("자동 박스 (0.49.0)");
   check("앞 92봉만 있어도 같은 박스 (시작 · 위 · 아래 · 찾은 봉)", [p1.cur?.start, p1.cur?.hi, p1.cur?.lo, p1.cur?.found], [b.start, b.hi, b.lo, b.found], 1e-6);
   const p2 = BX.scanBoxes(bars, {}, p1.state);
   check("새 봉만 이어서 훑어도 처음부터 훑은 것과 같음", [p2.past.length, p2.past[0]?.breakout.i, p2.cur == null ? 1 : 0], [1, 129, 1]);
+  // 0.52.0: 2,000봉 제한 없앰 — 박스 뒤에 2,500봉 오르기만 해도 그 박스가 남는다
+  const longBars = mk([...base, ...tail, ...Array.from({ length: 2500 }, (_, k) => 122.5 + k * 0.5)]);
+  const lg = BX.scanBoxes(longBars, {});
+  check("2,000봉보다 더 앞의 박스도 찾음 (기본 = 불러온 봉 전부) · 예전처럼 2,000봉만 훑으면 못 찾음", [lg.past.length, lg.past[0]?.breakout.i, BX.scanBoxes(longBars, {}, null, 2000).past.length], [1, 129, 0]);
+  const boxTip = (await import("../indicators/index.js")).INDICATORS.box_auto.params.find((p) => p.key === "past")?.tip ?? "";
+  check("지난 박스 설명에 2,000봉 제한 글 없음", boxTip.includes("2,000") ? 1 : 0, 0);
   // 가짜 이탈: 꼭대기(96번 봉) 종가만 111.5 → 다음 봉이 다시 안
   const fk = [...base, ...tail];
   fk[96] = 111.5;
