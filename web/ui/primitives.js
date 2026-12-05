@@ -621,6 +621,127 @@ export class Boxes extends Base {
   }
 }
 
+/**
+ * 자동 박스 (0.49.0). cur = 지금 박스 (위·아래 띠 · 터치 점 · 안쪽 매물대 · 이름표), past = 지난 박스 (흐린 점선)
+ * 박스: {start, hi, lo, band, touches: [{i, side, p}], toIdx(오른쪽 끝 봉 번호)} · prof = 박스 안 매물대 {lo, step, vol, buy, poc}
+ */
+export class AutoBoxes extends Base {
+  constructor(color) {
+    super();
+    this.color = color;
+    this.cur = null;
+    this.past = [];
+    this.prof = null;
+    this.label = "";
+    this._views = [viewOf((t) => this.draw(t), "bottom")];
+  }
+  setData(cur, past, prof, label) {
+    this.cur = cur;
+    this.past = past;
+    this.prof = prof;
+    this.label = label;
+    this.update();
+  }
+  paneViews() {
+    return this._views;
+  }
+  draw(target) {
+    if (!this.chart || (!this.cur && !this.past.length)) return;
+    const ts = this.chart.timeScale();
+    const x0 = ts.logicalToCoordinate(0);
+    const x1 = ts.logicalToCoordinate(1);
+    if (x0 == null || x1 == null) return;
+    const X = (L) => x0 + L * (x1 - x0);
+    const Y = (p) => this.series.priceToCoordinate(p);
+    target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
+      for (const b of this.past) this.paint(ctx, b, X, Y, mediaSize.width, true);
+      if (this.cur) this.paint(ctx, this.cur, X, Y, mediaSize.width, false);
+    });
+  }
+  paint(ctx, b, X, Y, W, faded) {
+    const xa = X(b.start - 0.5);
+    const xb = X(b.toIdx + 0.5);
+    if (xb < -10 || xa > W + 10) return; // 화면 밖
+    const yt = Y(b.hi);
+    const yb = Y(b.lo);
+    if (yt == null || yb == null) return;
+    const top = Math.min(yt, yb);
+    const h = Math.max(1, Math.abs(yb - yt));
+    ctx.save();
+    ctx.fillStyle = rgba(this.color, faded ? 0.035 : 0.05);
+    ctx.fillRect(xa, top, xb - xa, h);
+    if (!faded) {
+      // 위·아래 띠 = 터치로 세는 범위
+      const y1 = Y(b.hi - b.band);
+      const y2 = Y(b.lo + b.band);
+      ctx.fillStyle = rgba(this.color, 0.09);
+      if (y1 != null) ctx.fillRect(xa, top, xb - xa, Math.abs(y1 - yt));
+      if (y2 != null) ctx.fillRect(xa, Math.min(y2, yb), xb - xa, Math.abs(yb - y2));
+      this.paintProfile(ctx, xa, xb, Y);
+    }
+    ctx.strokeStyle = rgba(this.color, faded ? 0.45 : 0.9);
+    ctx.lineWidth = faded ? 1 : 1.5;
+    ctx.setLineDash(faded ? [3, 4] : []);
+    ctx.strokeRect(Math.round(xa) + 0.5, Math.round(top) + 0.5, Math.round(xb - xa), Math.round(h));
+    ctx.setLineDash([]);
+    if (!faded) {
+      // 터치한 꼭짓점
+      ctx.fillStyle = this.color;
+      for (const t of b.touches) {
+        const y = Y(t.p);
+        if (y == null) continue;
+        ctx.beginPath();
+        ctx.arc(X(t.i), y + (t.side > 0 ? -4 : 4), 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (this.label) {
+        ctx.font = '12px "Segoe UI", "Malgun Gothic", sans-serif';
+        ctx.textAlign = "left";
+        ctx.textBaseline = "bottom";
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "rgba(11,13,16,0.85)";
+        const lx = Math.max(xa, 4) + 2;
+        ctx.strokeText(this.label, lx, top - 4);
+        ctx.fillText(this.label, lx, top - 4);
+      }
+    }
+    ctx.restore();
+  }
+  /** 박스 왼쪽에 박스 안 매물대 (매수 · 매도 색), 노란 점선 = POC */
+  paintProfile(ctx, xa, xb, Y) {
+    const P = this.prof;
+    if (!P) return;
+    const vmax = Math.max(...P.vol);
+    if (!(vmax > 0)) return;
+    const maxW = Math.min(0.3 * (xb - xa), 140);
+    const up = upColor();
+    const dn = downColor();
+    for (let k = 0; k < P.vol.length; k++) {
+      const y1 = Y(P.lo + (k + 1) * P.step);
+      const y2 = Y(P.lo + k * P.step);
+      if (y1 == null || y2 == null || !(P.vol[k] > 0)) continue;
+      const y = Math.min(y1, y2) + 0.5;
+      const hh = Math.max(1, Math.abs(y2 - y1) - 1);
+      const w = (P.vol[k] / vmax) * maxW;
+      const wb = (P.buy[k] / P.vol[k]) * w;
+      ctx.fillStyle = rgba(up, 0.28);
+      ctx.fillRect(xa + 1, y, wb, hh);
+      ctx.fillStyle = rgba(dn, 0.28);
+      ctx.fillRect(xa + 1 + wb, y, w - wb, hh);
+    }
+    const yp = Y(P.lo + (P.poc + 0.5) * P.step);
+    if (yp == null) return;
+    ctx.strokeStyle = "rgba(255,176,32,0.8)";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(xa, yp);
+    ctx.lineTo(xb, yp);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+}
+
 /** 배경 띠 (심리 지표 단계 색 띠, 장 밖 시간). bands: [{lo, hi, color}] 가격 구간 또는 [{from, to, color}] 봉 구간 */
 export class Bands extends Base {
   constructor() {

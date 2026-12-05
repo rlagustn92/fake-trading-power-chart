@@ -365,7 +365,9 @@ export class FootprintView {
     this.get = get;
     this.zoomOk = false;
     this.step = null;
-    this._views = [{ zOrder: () => "top", renderer: () => ({ draw: (t) => this.draw(t) }) }];
+    // "normal" = 봉 바로 위, 이평선 · VWMA · VWAP 같은 지표 선보다는 아래 (0.49.0, 사용자: 지금 봉이 이평선에 닿았나 봐야 하는데 칸이 선을 가렸다)
+    // → 선이 칸 위로 지나가고, 칸(체결이 있던 가격)이 선에 걸쳐 있으면 그 봉이 선 가격에서 거래된 것
+    this._views = [{ zOrder: () => "normal", renderer: () => ({ draw: (t) => this.draw(t) }) }];
   }
   attached({ chart, series, requestUpdate }) {
     this.chart = chart;

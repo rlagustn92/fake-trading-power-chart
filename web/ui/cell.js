@@ -521,6 +521,13 @@ export function createCell(env, cc) {
       setDrawings(info.id, [...drawingsOf(info.id), { id: newId(), type: "triangle", pts, color: "#b18cff", width: 2, extL: false, extR: false, locked: false }]);
       env.toast?.("그림으로 고정했어요 · 이제 점을 끌어서 고칠 수 있어요");
     },
+    /** 자동 박스 → 직접 그린 Rectangle(네모 박스)로 고정 (0.49.0). b = {start, end(봉 번호), hi, lo, extR} */
+    pinBox(b) {
+      const m = createMapper(drawView());
+      const pts = [m.point(b.start, b.hi), m.point(b.end, b.lo)];
+      setDrawings(info.id, [...drawingsOf(info.id), { id: newId(), type: "rect", pts, color: "#5ec8d8", width: 1, fill: 0.08, extL: false, extR: !!b.extR, locked: false }]);
+      env.toast?.("네모 박스로 고정했어요 · 테두리를 눌러 고치거나 알림을 걸 수 있어요");
+    },
     /** 0.36.0 매물대 앵커: 차트에서 봉 하나 고르기 → onPick({t} 또는 {d}). 근처 고점·저점에 붙는다 (Shift = 안 붙음), Esc = 취소 */
     pickBar(onPick, hint) {
       startPick(onPick, hint);

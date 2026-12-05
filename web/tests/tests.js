@@ -1872,10 +1872,66 @@ section("풋프린트 (0.48.0)");
   check("바이낸스 체결 묶음 요청은 무게 20 · 과거 봉 받기 몫 안에서", bnSrc.includes("await takeBudget(20, true);"), true);
 }
 
+// ── 0.49.0: 자동 박스 ──
+section("자동 박스 (0.49.0)");
+{
+  const BX = await import("../indicators/box.js");
+  // 봉 만들기: 시가 = 앞 종가, 꼬리 ±0.2
+  const mk = (closes) => closes.map((c, i) => {
+    const o = i ? closes[i - 1] : c;
+    return { t: i * 60, o, h: Math.max(o, c) + 0.2, l: Math.min(o, c) - 0.2, c, v: 100 };
+  });
+  // 오르는 40봉(80 → 99.5) → 100~110을 오가는 89봉(16봉마다 바닥 · 그 사이 꼭대기) → 위로 나가는 12봉(111 → 122)
+  const wave = (k) => {
+    const m = k % 16;
+    return 100 + 10 * (m <= 8 ? m / 8 : (16 - m) / 8);
+  };
+  const base = [];
+  for (let i = 0; i < 40; i++) base.push(80 + i * 0.5);
+  for (let k = 0; k <= 88; k++) base.push(wave(k));
+  const tail = Array.from({ length: 12 }, (_, k) => 111 + k);
+  const bars = mk([...base, ...tail]);
+  const r = BX.scanBoxes(bars, {});
+  const b = r.past[0];
+  check("박스 찾음: 지난 박스 1개 · 위 끝 110.2 · 아래 끝 99.8 (꼬리까지) · 지금 박스 없음", [r.past.length, b?.hi, b?.lo, r.cur == null ? 1 : 0], [1, 110.2, 99.8, 1], 1e-6);
+  check("박스 시작 = 첫 터치(첫 꼭대기, 48번 봉) · 찾은 봉 = 위·아래·위·아래가 확정된 74번 봉 (바닥 72 + 오른쪽 2봉)", [b.start, b.found], [48, 74]);
+  check("터치: 위 5번 · 아래 5번 (꼭대기 · 바닥마다)", [b.touches.filter((t) => t.side > 0).length, b.touches.filter((t) => t.side < 0).length], [5, 5]);
+  check("박스 앞 움직임 = 오른 뒤 박스", b.prior === "up" ? 1 : 0, 1);
+  check("진짜 이탈: 종가 111(위 끝 밖)이 129번 봉, 뒤 3봉 내내 밖 → ▲ 이탈", [b.breakout.i, b.breakout.up ? 1 : 0, b.fakes.length], [129, 1, 0]);
+  check("채점: 이탈 뒤 박스 높이(10.4)만큼 위 = 120.6에 닿음 → 목표", BX.gradeBox(b, bars).target === "hit" ? 1 : 0, 1);
+  // 미래 봉 안 씀: 박스 중간(91번 봉)까지만 있어도 같은 박스를 그때 찾는다
+  const p1 = BX.scanBoxes(bars.slice(0, 92), {});
+  check("앞 92봉만 있어도 같은 박스 (시작 · 위 · 아래 · 찾은 봉)", [p1.cur?.start, p1.cur?.hi, p1.cur?.lo, p1.cur?.found], [b.start, b.hi, b.lo, b.found], 1e-6);
+  const p2 = BX.scanBoxes(bars, {}, p1.state);
+  check("새 봉만 이어서 훑어도 처음부터 훑은 것과 같음", [p2.past.length, p2.past[0]?.breakout.i, p2.cur == null ? 1 : 0], [1, 129, 1]);
+  // 가짜 이탈: 꼭대기(96번 봉) 종가만 111.5 → 다음 봉이 다시 안
+  const fk = [...base, ...tail];
+  fk[96] = 111.5;
+  const fb = mk(fk);
+  const f = BX.scanBoxes(fb, {}).past[0];
+  check("가짜 이탈: 96번 봉 ▲ 나갔다가 97번 봉에 다시 안 → 박스는 이어져 129번에 진짜 이탈", [f.fakes.length, f.fakes[0]?.i, f.fakes[0]?.up ? 1 : 0, f.fakes[0]?.back, f.breakout.i], [1, 96, 1, 97, 129]);
+  check("채점: 가짜 ▲ 뒤 아래 띠(바닥)까지 감 → 반대 끝까지 1번", BX.gradeBox(f, fb).fakeOpp, 1);
+  // 뒤집은 것: 내린 뒤 박스 → ▼ 이탈
+  const dn = mk([...base, ...tail].map((c) => 200 - c));
+  const d = BX.scanBoxes(dn, {}).past[0];
+  check("뒤집으면: 내린 뒤 박스 · 위 100.2 · 아래 89.8 · ▼ 이탈", [d?.prior === "down" ? 1 : 0, d?.hi, d?.lo, d?.breakout.up ? 1 : 0], [1, 100.2, 89.8, 0], 1e-6);
+  const trend = mk(Array.from({ length: 150 }, (_, i) => 100 + i * 0.4 + (i % 2) * 0.3));
+  const tr = BX.scanBoxes(trend, {});
+  check("한쪽으로만 가는 봉에서는 박스 없음", [tr.past.length, tr.cur == null ? 1 : 0], [0, 1]);
+  const prof = BX.boxProfile(bars, b, b.end, 12);
+  check("박스 안 매물대: 12칸 · 거래량 합 = 박스 봉 수 × 100", [prof.vol.length, Math.round(prof.vol.reduce((s, x) => s + x, 0))], [12, (b.end - b.start + 1) * 100]);
+  const { INDICATORS, ORDER } = await import("../indicators/index.js");
+  const { EXPLAIN } = await import("../indicators/explain.js");
+  check("자동 박스 지표: 가격 창 · 목록에(Auto Triangle 다음) · 설명 있음", [INDICATORS.box_auto?.pane === "price" ? 1 : 0, ORDER.indexOf("box_auto") === ORDER.indexOf("triangle_auto") + 1 ? 1 : 0, EXPLAIN.box_auto?.one ? 1 : 0], [1, 1, 1]);
+  const dbSrc = await (await fetch("../ui/drawbar.js")).text();
+  const cellSrc = await (await fetch("../ui/cell.js")).text();
+  check("그리기 막대에 Auto Box 버튼 · 박스를 네모 그림으로 고정", [dbSrc.includes('toggleAuto("box_auto")') ? 1 : 0, cellSrc.includes('type: "rect", pts, color: "#5ec8d8"') ? 1 : 0], [1, 1]);
+}
+
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {
-  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "ui/welcome", "whales/markets", "whales/panel", "whales/parse"];
+  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "ui/welcome", "whales/markets", "whales/panel", "whales/parse"];
   const broken = [];
   for (const m of MODULES) {
     try {

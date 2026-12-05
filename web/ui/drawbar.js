@@ -45,13 +45,14 @@ export function createDrawbar(root, { cfg, grid, onToggle }) {
     h("span.dw-ico", "🔁"),
     h("span.dw-name", "계속 그리기")
   );
-  const auto = h("button.dw-tool", { "data-tip": "triangle_auto", onclick: () => toggleAuto() }, h("span.dw-ico", "△"), h("span.dw-name", "Auto Triangle"));
+  const auto = h("button.dw-tool", { "data-tip": "triangle_auto", onclick: () => toggleAuto("triangle_auto") }, h("span.dw-ico", "△"), h("span.dw-name", "Auto Triangle"));
+  const autoBox = h("button.dw-tool", { "data-tip": "box_auto", onclick: () => toggleAuto("box_auto") }, h("span.dw-ico", "⬚"), h("span.dw-name", "Auto Box"));
   const clear = h("button.dw-tool", { "data-tip-text": "이 종목에 그린 것 모두 지우기", onclick: () => clearAll() }, h("span.dw-ico", "🗑"), h("span.dw-name", "모두 지우기"));
   const hint = h("span.dw-hint");
   const close = h("button.dw-tool", { onclick: () => toggle(false), "data-tip-text": "도구 막대 닫기" }, h("span.dw-ico", "✕"), h("span.dw-name", "닫기"));
   // 브러시를 켜면 보이는 색·두께 (0.16.0). 고른 것은 cfg.chart.brush에 남아 다음에도 그대로 (이미 그린 선은 안 바뀐다)
   const brushBox = h("span.dw-brush", { hidden: true });
-  root.replaceChildren(...Object.values(btns), brushBox, h("div.tb-sep"), magnet, keep, auto, h("div.tb-sep"), clear, hint, h("div.grow"), close);
+  root.replaceChildren(...Object.values(btns), brushBox, h("div.tb-sep"), magnet, keep, auto, autoBox, h("div.tb-sep"), clear, hint, h("div.grow"), close);
 
   function paintBrush(on) {
     brushBox.hidden = !on;
@@ -76,12 +77,12 @@ export function createDrawbar(root, { cfg, grid, onToggle }) {
     c.drawings.setTool(c.drawings.tool === k ? null : k);
   }
 
-  function toggleAuto() {
+  function toggleAuto(id) {
     const c = grid.current;
     if (!c) return;
     const list = c.insts.map(({ uid, ...x }) => x);
-    const has = list.some((x) => x.id === "triangle_auto");
-    grid.setIndicators(has ? list.filter((x) => x.id !== "triangle_auto") : [...list, { id: "triangle_auto" }]);
+    const has = list.some((x) => x.id === id);
+    grid.setIndicators(has ? list.filter((x) => x.id !== id) : [...list, { id }]);
     paint();
   }
 
@@ -101,6 +102,8 @@ export function createDrawbar(root, { cfg, grid, onToggle }) {
     keep.classList.toggle("on", cfg.chart.keep_draw_tool ?? true);
     auto.classList.toggle("on", !!c?.insts.some((x) => x.id === "triangle_auto"));
     auto.disabled = !!c?.info.line;
+    autoBox.classList.toggle("on", !!c?.insts.some((x) => x.id === "box_auto"));
+    autoBox.disabled = !!c?.info.line;
     clear.disabled = !c?.drawings.count();
     hint.textContent = t ? `${TOOLS[t].name}: ${HOW[t]}${t === "brush" ? "" : " · 끌면 차트 이동"} · 우클릭/Esc = 그만` : "";
     hint.dataset.tipText = hint.textContent; // 좁아서 잘려도 마우스를 올리면 다 보인다

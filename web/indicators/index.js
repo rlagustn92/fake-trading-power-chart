@@ -2,9 +2,10 @@
 // make(ctx, inst) → { render(bars, from), legend(i), series:[], prims:[] }
 //   render(bars, from): from=0이면 전체 다시, 아니면 from번째 봉부터만 고침(실시간)
 import * as C from "./calc.js";
-import { BandFill, Levels, VolumeProfile, AutoTriangle, Segments, AxisTag } from "../ui/primitives.js";
+import { BandFill, Levels, VolumeProfile, AutoTriangle, AutoBoxes, Segments, AxisTag } from "../ui/primitives.js";
 import { TF_SEC, isDailyTf, isLongTf, periodOf, periodEnd } from "../core/bars.js";
 import { findTriangle, triangleHistory } from "./triangle.js";
+import { scanBoxes, gradeBox, boxProfile, PRIOR_NAME } from "./box.js";
 import { upColor, downColor, rgba } from "../core/colors.js";
 import { guideIndicators, GUIDE_ORDER } from "./guides.js";
 import { openFlow, subTfFor } from "../flow/flow.js";
@@ -738,6 +739,155 @@ export const INDICATORS = {
             out.push({ label: "지난", value: `${past.length}개 (▲ ${u} · ▼ ${d}${none ? ` · 이탈 없음 ${none}` : ""})`, color: "#a0a6ae" });
           }
           return out;
+        },
+      };
+    },
+  },
+  // 자동 박스 (0.49.0, 사용자 2026-12-05 "박스도 자동으로 해주면 좋고"): 위·아래 끝을 번갈아 친 옆걸음 구간 (indicators/box.js)
+  box_auto: {
+    short: "Auto Box",
+    pane: "price",
+    params: [
+      { key: "touch", label: "번갈아 터치", def: 4, min: 3, max: 8, tip: "위 끝 · 아래 끝을 번갈아 몇 번 건드려야 박스로 볼지\n4 = 위·아래·위·아래 (같은 쪽을 연달아 친 건 한 번으로 세요)" },
+      { key: "minBars", label: "최소 폭(봉)", def: 20, min: 8, max: 200, tip: "박스 시작부터 적어도 몇 봉이 지나야 박스로 볼지" },
+      { key: "maxAtr", label: "최대 높이(ATR 배)", def: 10, min: 3, max: 30, tip: "박스 높이가 ATR(14)의 몇 배까지면 박스로 볼지 (너무 큰 흔들림은 빼려고)" },
+      { key: "back", label: "가짜 이탈(봉)", def: 3, min: 1, max: 10, tip: "종가가 박스 밖으로 나간 뒤 이 봉 수 안에 다시 들어오면 가짜 이탈 (박스는 이어져요)\n이 봉 수 내내 밖에서 끝나면 진짜 이탈 → 박스 끝" },
+      { key: "n", label: "꼭짓점 크기", def: 2, min: 1, max: 6, tip: "고점 · 저점 = 왼쪽 N봉보다 높고(낮고) 오른쪽 N봉보다 높거나 같은(낮거나 같은) 봉\n오른쪽 N봉이 생겨야 확정이라 그만큼 늦게 세요" },
+      { key: "lookback", label: "찾는 구간(봉)", def: 200, min: 60, max: 600, step: 10, tip: "박스 시작을 몇 봉 앞까지 찾아볼지" },
+      { key: "profile", label: "박스 안 매물대", type: "bool", def: true, tip: "박스 왼쪽에 박스 안 거래량을 가격 칸(12칸)으로, 노란 점선 = 가장 많이 거래된 칸(POC)\n코인·선물 차트는 바이낸스 체결로 매수 · 매도를 나눠요 (주식은 봉 색 짐작)" },
+      { key: "past", label: "지난 박스", type: "bool", def: true, tip: "예전에 찾았던 박스를 흐린 점선으로 (받아 둔 봉 중 최근 2,000봉 안)\n봉마다 그때까지의 봉으로만 찾은 것이라, 그때 봤어도 똑같이 보였을 박스예요\n작은 화살표 = 진짜 이탈한 쪽, 회색 점 = 가짜 이탈" },
+    ],
+    color: "#5ec8d8",
+    make(ctx, inst) {
+      const P = inst.params;
+      const sec = TF_SEC[ctx.tf];
+      const prim = new AutoBoxes(inst.color);
+      ctx.attach(prim);
+      let bars = [];
+      let res = { cur: null, past: [] };
+      let state = null;
+      let grades = [];
+      let lastN = -1;
+      let inBox = null; // 박스 안 진짜 매수 · 매도 (코인 · 선물)
+      const back = P.back ?? 3;
+      const opt = { n: P.n ?? 2, touch: P.touch ?? 4, minBars: P.minBars ?? 20, maxAtr: P.maxAtr ?? 10, back, lookback: P.lookback ?? 200 };
+      const BRK = (k) => (k.up ? "▲ 위 이탈" : "▼ 아래 이탈");
+      // 박스 안 매수 · 매도 = 바이낸스 체결 (OKX · 하이퍼리퀴드는 같은 종목의 매수 비율 × 이 차트 거래량)
+      const flow = openFlow(ctx.info, ctx.tf, () => paint());
+      const paint = () => {
+        if (!bars.length) return;
+        const last = bars.length - 1;
+        const cur = res.cur;
+        const show = (b, toIdx) => ({ ...b, toIdx, touches: b.touches.map((t) => ({ ...t, p: t.side > 0 ? bars[t.i].h : bars[t.i].l })) });
+        const past = P.past === false ? [] : res.past.map((b) => show(b, b.breakout.i));
+        let prof = null;
+        inBox = null;
+        if (cur && flow.state === "ok") {
+          let buy = 0;
+          let sell = 0;
+          let got = 0;
+          for (let i = cur.start; i <= last; i++) {
+            const s = flow.share(bars[i].t);
+            if (s == null || !(bars[i].v > 0)) continue;
+            buy += s * bars[i].v;
+            sell += (1 - s) * bars[i].v;
+            got++;
+          }
+          if (got) inBox = { buy, sell, got, all: last - cur.start + 1 };
+        }
+        if (cur && P.profile !== false) {
+          prof = boxProfile(bars, cur, last);
+          if (prof && flow.state === "ok") prof = C.profileRealBuy(prof, flow.rows(bars[cur.start].t, bars[last].t + sec).list) ?? prof;
+        }
+        prim.setData(cur ? show(cur, last) : null, past, prof, cur ? `자동 박스 · 참고용 · ${PRIOR_NAME[cur.prior]}` : "");
+        // 이탈 · 가짜 이탈 표시: 지난 것은 흐리게 글자 없이, 지금 것은 글자까지
+        const T = (i) => ctx.time(bars[i].t);
+        const marks = [];
+        for (const b of past) {
+          for (const f of b.fakes) marks.push({ time: T(f.i), position: f.up ? "aboveBar" : "belowBar", shape: "circle", size: 0.5, color: "rgba(160,166,174,0.55)", text: "" });
+          const k = b.breakout;
+          marks.push({ time: T(k.i), position: k.up ? "aboveBar" : "belowBar", shape: k.up ? "arrowUp" : "arrowDown", size: 0.7, color: rgba(k.up ? upColor() : downColor(), 0.55), text: "" });
+        }
+        if (cur) {
+          for (const f of cur.fakes) marks.push({ time: T(f.i), position: f.up ? "aboveBar" : "belowBar", shape: "circle", size: 0.7, color: "#a0a6ae", text: f.up ? "가짜 ▲" : "가짜 ▼" });
+          if (cur.out) marks.push({ time: T(cur.out.i), position: cur.out.up ? "aboveBar" : "belowBar", shape: cur.out.up ? "arrowUp" : "arrowDown", color: cur.out.up ? upColor() : downColor(), text: "나감?" });
+        } else {
+          // 막 끝난 박스의 이탈은 글자까지 (30봉 동안)
+          const k = res.past[res.past.length - 1]?.breakout;
+          if (k && last - k.i <= 30) marks.push({ time: T(k.i), position: k.up ? "aboveBar" : "belowBar", shape: k.up ? "arrowUp" : "arrowDown", color: k.up ? upColor() : downColor(), text: `박스 ${BRK(k)}` });
+        }
+        ctx.setMarkers(inst.uid, marks);
+        ctx.legendSoon?.();
+      };
+      const want = () => {
+        const c = res.cur;
+        if (!c || flow.state === "none" || !bars.length) return;
+        const end = bars[bars.length - 1];
+        flow.need(bars[c.start].t, end.t, { t: end.t, c: end.c, sec });
+      };
+      return {
+        series: [],
+        prims: [prim],
+        render(b, from) {
+          bars = b;
+          // 새 봉이 생길 때만 다시 훑는다 (끝난 봉으로만 정하니 지금 봉이 바뀌어도 그대로)
+          if (from && b.length === lastN) return;
+          lastN = b.length;
+          if (ctx.info.line || b.length < 40) [res, state] = [{ cur: null, past: [] }, null];
+          else {
+            const r = scanBoxes(b, opt, state);
+            res = { cur: r.cur, past: r.past };
+            state = r.state;
+          }
+          grades = res.past.map((x) => gradeBox(x, b));
+          want();
+          paint();
+        },
+        legend: () => {
+          const out = [];
+          const last = bars.length - 1;
+          const cur = res.cur;
+          if (cur) {
+            const tops = cur.touches.filter((t) => t.side > 0).length;
+            const pct = ((cur.hi - cur.lo) / cur.lo) * 100;
+            out.push({ label: "Auto Box", value: `${PRIOR_NAME[cur.prior]} · 터치 위 ${tops} · 아래 ${cur.touches.length - tops} · 높이 ${pct.toFixed(pct < 1 ? 2 : 1)}% · ${last - cur.start + 1}봉 (자동·참고용)`, color: inst.color });
+            out.push({ label: "", value: `위 ${ctx.fmt(cur.hi)} · 아래 ${ctx.fmt(cur.lo)}`, color: inst.color });
+            if (cur.out) out.push({ label: "", value: `${cur.out.up ? "▲ 위" : "▼ 아래"}로 나감 · ${Math.max(1, back - (last - 1 - cur.out.i))}봉 더 밖에서 끝나면 이탈, 그 전에 들어오면 가짜`, color: cur.out.up ? upColor() : downColor() });
+            if (cur.fakes.length) {
+              const u = cur.fakes.filter((f) => f.up).length;
+              out.push({ label: "가짜 이탈", value: `▲ ${u} · ▼ ${cur.fakes.length - u}`, color: "#a0a6ae" });
+            }
+            if (inBox) out.push({ label: "박스 안", value: `매수 ${qty(inBox.buy)} · 매도 ${qty(inBox.sell)} · Δ ${qtySigned(inBox.buy - inBox.sell)}${inBox.got < inBox.all ? ` (${inBox.got}/${inBox.all}봉)` : ""} · ${flow.source}`, color: inBox.buy >= inBox.sell ? upColor() : downColor() });
+            out.push({ label: "", action: { text: "📌 그림으로 고정", tip: "이 박스를 직접 그린 Rectangle(네모 박스)로 바꿔요 (오른쪽으로 계속 늘어나게)", onclick: () => ctx.pinBox({ start: cur.start, end: last, hi: cur.hi, lo: cur.lo, extR: true }) } });
+          } else {
+            // 지금 없으면 마지막 것을 알려 준다 (열 때마다 "지금은 없음"만 보이면 고장 난 줄 안다)
+            const b = res.past[res.past.length - 1];
+            out.push({ label: "Auto Box", value: b ? `지금은 없음 · 마지막: ${PRIOR_NAME[b.prior]} ${BRK(b.breakout)} (${last - b.breakout.i}봉 전)` : "지금은 없음", color: inst.color });
+            if (b) out.push({ label: "", action: { text: "📌 마지막 박스 고정", tip: "마지막 박스를 직접 그린 Rectangle(네모 박스)로 바꿔요", onclick: () => ctx.pinBox({ start: b.start, end: b.breakout.i, hi: b.hi, lo: b.lo, extR: false }) } });
+          }
+          if (res.past.length && P.past !== false) {
+            // 지난 기록 채점 (지나고 나서 본 것): 이탈한 쪽으로 박스 높이만큼 갔나 · 가짜 이탈 뒤 반대 끝까지 갔나
+            let u = 0;
+            let uh = 0;
+            let d = 0;
+            let dh = 0;
+            let f = 0;
+            let fo = 0;
+            let open = 0;
+            res.past.forEach((b, j) => {
+              const g = grades[j];
+              if (b.breakout.up) [u, uh] = [u + 1, uh + (g.target === "hit")];
+              else [d, dh] = [d + 1, dh + (g.target === "hit")];
+              open += g.target === "open";
+              f += b.fakes.length;
+              fo += g.fakeOpp;
+            });
+            out.push({ label: "지난", value: `${res.past.length}개 · ▲ 이탈 ${u} (목표 ${uh}) · ▼ 이탈 ${d} (목표 ${dh}) · 가짜 이탈 ${f}번 (반대 끝까지 ${fo})${open ? ` · 아직 보는 중 ${open}` : ""}`, color: "#a0a6ae" });
+          }
+          return out;
+        },
+        dispose() {
+          flow.dispose();
         },
       };
     },
@@ -1518,4 +1668,4 @@ export function withDefaults(inst, k = 0) {
 }
 
 /** 지표 목록 화면 순서 */
-export const ORDER = [...GUIDE_ORDER, "sma", "ema", "mtfma", "dualma", "vwma", "bb", "vwbb", "volume", "rvol", "delta", "rsi", "rsi_div", "macd", "stoch", "atr", "drawdown", "disparity", "fractals", "hl52", "triangle_auto", "vwap", "pvwap", "vpvr", "footprint", "orb", "pdhl", "pivots"];
+export const ORDER = [...GUIDE_ORDER, "sma", "ema", "mtfma", "dualma", "vwma", "bb", "vwbb", "volume", "rvol", "delta", "rsi", "rsi_div", "macd", "stoch", "atr", "drawdown", "disparity", "fractals", "hl52", "triangle_auto", "box_auto", "vwap", "pvwap", "vpvr", "footprint", "orb", "pdhl", "pivots"];
