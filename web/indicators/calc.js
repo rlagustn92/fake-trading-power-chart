@@ -486,6 +486,39 @@ export function volumeProfile(bars, rows = 24, valueArea = 0.7) {
 }
 
 /**
+ * 매물대에 진짜 매수·매도 넣기 (0.47.0): 작은 봉(바이낸스, tb = 시장가 매수량)을 매물대와 같은 칸 나누기로 쌓아
+ * 칸마다 매수 비율(매수 ÷ 거래량)을 구하고, 그 칸 거래량(차트 봉으로 쌓은 것)에 곱한다 → 막대 길이는 그대로, 색 나눔만 진짜.
+ * 작은 봉이 안 닿은 칸은 기간 전체 비율. 작은 봉 가격은 차트 가격 단위로 (flow.js가 1000PEPE 같은 배수를 나눠 둠)
+ * @returns 새 prof ({...prof, buy, real: true, buyAll}) · 작은 봉이 없으면 null
+ */
+export function profileRealBuy(prof, sub) {
+  if (!prof || !sub?.length) return null;
+  const rows = prof.vol.length;
+  const v = new Array(rows).fill(0);
+  const b = new Array(rows).fill(0);
+  let V = 0;
+  let B = 0;
+  const cellOf = (p) => Math.max(0, Math.min(rows - 1, Math.floor((p - prof.lo) / prof.step)));
+  for (const r of sub) {
+    if (!(r.v > 0)) continue;
+    V += r.v;
+    B += r.tb;
+    const a = cellOf(r.l);
+    const z = cellOf(r.h);
+    const span = r.h - r.l;
+    for (let k = a; k <= z; k++) {
+      const part = a === z || !(span > 0) ? 1 : Math.max(0, Math.min(r.h, prof.lo + (k + 1) * prof.step) - Math.max(r.l, prof.lo + k * prof.step)) / span;
+      v[k] += r.v * part;
+      b[k] += r.tb * part;
+    }
+  }
+  if (!(V > 0)) return null;
+  const all = B / V;
+  const buy = prof.vol.map((x, k) => x * (v[k] > 0 ? b[k] / v[k] : all));
+  return { ...prof, buy, real: true, buyAll: all };
+}
+
+/**
  * 매물대 덩어리 1·2·3등 (0.36.0). 볼록 튀어나온 봉우리 단위로 묶는다 — 칸은 보통 모두 거래량이 있어서 "붙은 칸"으로 묶으면 전체가 한 덩어리가 된다.
  * - 봉우리 = 양옆 칸보다 큰 칸. 높은 봉우리부터 보고, 이미 고른 봉우리와의 사이가 이 봉우리 높이의 dip 배 이하로 꺼져 있어야 따로 센다
  *   (아니면 큰 덩어리의 일부). dip 0.7 = 30% 넘게 꺼져야 따로 (제가 정한 값, 설정에서 바꿈)

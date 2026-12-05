@@ -13,6 +13,8 @@ const DAY_MS = 86400e3;
 const queue = createLimiter(2, 200);
 
 const toRow = (r) => ({ t: r[0] / 1000, o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[5] });
+// 진짜 매수·매도 (0.47.0): 봉의 10번째 값 = 시장가로 산 양(테이커 매수 거래량). 매도 = v − tb
+const toFlow = (r) => ({ ...toRow(r), tb: +r[9] });
 
 // ── 바이낸스 한도 (0.12.1, 사용자와 정함 2026-11-01: "한도의 50%로") ──
 // IP 하나에 1분 동안 무게 2,400까지. 넘기면 429(경고), 계속 넘기면 418(IP를 몇 분~며칠 막음).
@@ -43,8 +45,8 @@ async function takeBudget(w, bulk) {
   }
 }
 
-/** 봉 받기: startSec부터 최대 1500개. bulk = 과거 봉 받기 (한도의 절반 안에서) */
-export async function klines(symbol, tf, { startSec = null, endSec = null, limit = 1500, bulk = false } = {}) {
+/** 봉 받기: startSec부터 최대 1500개. bulk = 과거 봉 받기 (한도의 절반 안에서). flow = 시장가 매수량 tb도 (flow/flow.js) */
+export async function klines(symbol, tf, { startSec = null, endSec = null, limit = 1500, bulk = false, flow = false } = {}) {
   let url = `${REST}/fapi/v1/klines?symbol=${symbol}&interval=${TF[tf]}&limit=${limit}`;
   if (startSec != null) url += `&startTime=${Math.floor(startSec * 1000)}`;
   if (endSec != null) url += `&endTime=${Math.floor(endSec * 1000)}`;
@@ -52,7 +54,7 @@ export async function klines(symbol, tf, { startSec = null, endSec = null, limit
   try {
     const rows = await queue(() => getJson(url));
     setSourceStatus("Binance", true);
-    return rows.map(toRow);
+    return rows.map(flow ? toFlow : toRow);
   } catch (e) {
     const m = /HTTP (418|429)/.exec(String(e?.message ?? e));
     if (m) coolUntil = Date.now() + (m[1] === "418" ? 5 * 60e3 : 60e3); // 너무 많이 보냈다 → 잠깐 전부 멈춤
@@ -107,7 +109,9 @@ function ensureWs() {
       if (d.e === "kline") {
         const k = d.k;
         const row = { t: k.t / 1000, o: +k.o, h: +k.h, l: +k.l, c: +k.c, v: +k.v };
-        for (const cb of set) cb(row);
+        // 매수·매도 쪽(subscribeFlow)에만 시장가 매수량과 봉이 끝났는지를 더 준다 (차트 쪽 봉 모양은 그대로)
+        const fr = { ...row, tb: +k.V, x: !!k.x };
+        for (const cb of set) cb(cb.flow ? fr : row);
       } else if (d.e === "24hrMiniTicker") {
         for (const cb of set) cb({ price: +d.c, prevClose: +d.o, ts: d.E / 1000 });
       }
@@ -135,5 +139,11 @@ function subscribe(stream, cb) {
 }
 
 export const subscribeCandles = (symbol, tf, cb) => subscribe(`${symbol.toLowerCase()}@kline_${TF[tf]}`, cb);
+/** 진짜 매수·매도용 (0.47.0): 같은 봉 연결에서 {t, o, h, l, c, v, tb(시장가 매수량), x(봉 끝남)} */
+export function subscribeFlow(symbol, tf, cb) {
+  const f = (r) => cb(r);
+  f.flow = true;
+  return subscribe(`${symbol.toLowerCase()}@kline_${TF[tf]}`, f);
+}
 /** 현재가 (prevClose = 24시간 전 가격) */
 export const subscribeQuote = (symbol, cb) => subscribe(`${symbol.toLowerCase()}@miniTicker`, cb);

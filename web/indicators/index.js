@@ -7,6 +7,8 @@ import { TF_SEC, isDailyTf, isLongTf, periodOf, periodEnd } from "../core/bars.j
 import { findTriangle, triangleHistory } from "./triangle.js";
 import { upColor, downColor, rgba } from "../core/colors.js";
 import { guideIndicators, GUIDE_ORDER } from "./guides.js";
+import { openFlow, subTfFor } from "../flow/flow.js";
+import { qty, qtySigned } from "../ui/format.js";
 
 // 오름·내림 색은 한국식·미국식 설정을 따른다 (core/colors.js, 0.13.0) → 그릴 때마다 읽는다
 const close = (bars) => bars.map((b) => b.c);
@@ -747,7 +749,8 @@ export const INDICATORS = {
       { key: "range", label: "기간", type: "select", def: "visible", options: [["visible", "보이는 범위"], ["days", "최근 N일 고정"], ["anchor", "📍 앵커 (시작봉부터 지금까지)"]], tip: "보이는 범위 = 화면에 보이는 봉만 (확대·축소하면 바뀜)\n최근 N일 고정 = 화면을 움직여도 그대로\n앵커 = 차트에서 찍은 봉부터 지금까지 (범례의 📍 버튼)" },
       { key: "days", label: "N일", def: 10, min: 1, max: 365, tip: "기간이 '최근 N일 고정'일 때 며칠 (달력 기준)" },
       { key: "rows", label: "칸 수", def: 24, min: 6, max: 120 },
-      { key: "split", label: "매수·매도 색", type: "bool", def: true, tip: "종가 ≥ 시가 봉의 거래량 = 매수(양봉 색), 종가 < 시가 = 매도(음봉 색)\n봉 색으로 나눈 짐작이에요 (진짜 체결 방향이 아니라)" },
+      { key: "split", label: "매수·매도 색", type: "bool", def: true, tip: "코인·선물 차트 = 바이낸스 진짜 체결: 시장가로 산 양 = 매수(양봉 색), 시장가로 판 양 = 매도(음봉 색)\n  OKX·하이퍼리퀴드 차트는 바이낸스 같은 종목의 매수 비율을 그 차트 거래량에 곱해요\n주식 = 봉 색 짐작: 종가 ≥ 시가 봉의 거래량을 매수로 (진짜 체결 방향이 아니라)\n범례에 어느 쪽인지 적혀요" },
+      { key: "numbers", label: "칸 숫자", type: "select", def: "all", options: [["all", "매수 / 매도 · 델타"], ["delta", "델타만"], ["vol", "거래량만"], ["off", "끄기"]], tip: "매물대 칸마다 오른쪽 끝에 숫자 (칸 높이가 12px 이상일 때만)\n델타 = 매수 − 매도 (+면 양봉 색, −면 음봉 색)\n단위 = 그 차트 거래량 단위 (코인 개수 · 계약 수)" },
       { key: "nodes", label: "1·2·3등 매물대", type: "bool", def: true, tip: "거래량이 볼록 튀어나온 덩어리 중 큰 것 3개\n1등(POC) = 주황 굵은 선 · 2·3등 = 점선\n오른쪽 눈금에 가격" },
       { key: "sr", label: "지지·저항 글자", type: "bool", def: true, tip: "지금 가격보다 아래 ①②③ 선 = 지지, 위 = 저항, 가격이 그 선 높이(한 칸 안)면 '지금 여기'" },
       { key: "lvn", label: "빈 구간", type: "select", def: "off", options: [["off", "끄기"], ["dim", "연하게"], ["hatch", "연하게 + 빗금"]], tip: "거래량이 칸 평균의 30%가 안 되는 칸 (두 매물대 사이만)\n가격이 빨리 지나가기 쉬운 구간이에요" },
@@ -779,6 +782,51 @@ export const INDICATORS = {
       let score = null;
       const tags = [0, 1, 2].map(() => new AxisTag(0.5));
       const SIDE = { support: "지지", resist: "저항", inside: "지금 여기" };
+      // 진짜 매수·매도 (0.47.0): 기간에 맞는 작은 봉(1분~1주)을 바이낸스에서 받아 칸마다 매수 비율 → 막대 색 나눔·칸 숫자
+      const flows = new Map(); // 작은 봉 → flow 손잡이
+      let flowNote = ""; // 범례: 출처 · 받는 중 · 안 되는 이유
+      let self = null;
+      const refresh = () => {
+        if (bars.length) self?.render(bars);
+        ctx.legendSoon?.();
+      };
+      const flowOf = (t) => {
+        if (!flows.has(t)) flows.set(t, openFlow(ctx.info, t, (full) => full && refresh())); // 지금 봉만 바뀐 건 차트가 다시 그릴 때 같이
+        return flows.get(t);
+      };
+      const real = (pr, wb) => {
+        flowNote = "";
+        if (!pr || P.split === false || !wb.length) return pr;
+        const sec = TF_SEC[ctx.tf];
+        const a = wb[0].t;
+        let b = Math.min(wb[wb.length - 1].t + sec, Date.now() / 1000);
+        if (ctx.replaying && ctx.replayEnd != null) b = Math.min(b, ctx.replayEnd);
+        const f = flowOf(subTfFor(b - a, ctx.tf));
+        if (f.state === "none") {
+          flowNote = f.why;
+          return pr;
+        }
+        const end = bars[bars.length - 1];
+        f.need(a, b - 1, { t: end.t, c: end.c, sec });
+        if (f.state === "error") {
+          flowNote = `바이낸스에서 못 받음 (${f.error})`;
+          return pr;
+        }
+        const { list, complete } = f.rows(a, b);
+        if (!complete) {
+          flowNote = "바이낸스에서 받는 중…";
+          return pr;
+        }
+        // 리플레이: 그 시각까지 다 끝난 작은 봉만 (만드는 중인 봉엔 뒤 체결이 섞여 있다)
+        const subSec = TF_SEC[f.tf];
+        const out = C.profileRealBuy(pr, ctx.replaying ? list.filter((r) => r.t + subSec <= b) : list);
+        if (!out) {
+          flowNote = "이 기간 바이낸스 거래 없음";
+          return pr;
+        }
+        flowNote = `${f.source} · ${ctx.tfName(f.tf)} ${list.length.toLocaleString()}개로`;
+        return out;
+      };
       // 계산이 바뀔 때마다: 1·2·3등, 지지·저항, 빈 구간, 눈금 딱지, 위·아래 길
       const onProfile = (pr) => {
         nodes = [];
@@ -795,7 +843,7 @@ export const INDICATORS = {
           path = { side: C.pathSide(up, down, P.pathRatio), up, down, walls: C.profileWalls(pr, last) };
         }
         ctx.legendSoon?.(); // 보이는 범위가 정해지거나 바뀌어 새로 구했을 때 범례도 (처음 열면 비어 있었다)
-        vp.look = { split: P.split !== false, color: inst.color, nodes, lvn: P.lvn ?? "off", zones: pr && P.lvn && P.lvn !== "off" ? C.lowVolumeZones(pr.vol, 0.3) : [] };
+        vp.look = { split: P.split !== false, numbers: P.numbers ?? "all", color: inst.color, nodes, lvn: P.lvn ?? "off", zones: pr && P.lvn && P.lvn !== "off" ? C.lowVolumeZones(pr.vol, 0.3) : [] };
         tags.forEach((t, k) => {
           const n = nodes[k];
           if (n) t.set(n.price, ctx.fmt(n.price), { back: n.rank === 1 ? inst.color : "#d5d9de", fore: "#0b0d10" });
@@ -805,7 +853,7 @@ export const INDICATORS = {
       const vp = new VolumeProfile((from, to) => {
         winBars = bars.slice(from, to + 1);
         count = winBars.length;
-        return C.volumeProfile(winBars, P.rows);
+        return real(C.volumeProfile(winBars, P.rows), winBars);
       }, onProfile);
       ctx.attach(vp);
       tags.forEach((t) => ctx.attach(t));
@@ -825,7 +873,7 @@ export const INDICATORS = {
         }
         return score;
       };
-      return {
+      return (self = {
         series: [],
         prims: [vp, ...tags],
         render(b) {
@@ -854,7 +902,10 @@ export const INDICATORS = {
           }
           count = b.length - i0;
           winBars = b.slice(i0);
-          vp.setFixed(C.volumeProfile(winBars, P.rows), { L: i0, text });
+          vp.setFixed(real(C.volumeProfile(winBars, P.rows), winBars), { L: i0, text });
+        },
+        dispose() {
+          for (const f of flows.values()) f.dispose();
         },
         legend: () => {
           const head = mode === "days" ? `최근 ${P.days ?? 10}일` : mode === "anchor" ? "📍 앵커" : "보이는 범위";
@@ -899,9 +950,17 @@ export const INDICATORS = {
               out.push({ label: "지난 기록", value: `${one(s.short, "숏 쪽")} · ${one(s.long, "롱 쪽")}${few}`, color: "#a0a6ae" });
             }
           }
+          // 매수·매도 합계 (0.47.0): 진짜(바이낸스 체결)인지 봉 색 짐작인지 같이
+          const pr = vp.prof;
+          if (P.split !== false && pr) {
+            const V = pr.vol.reduce((s, x) => s + x, 0);
+            const B = pr.buy.reduce((s, x) => s + x, 0);
+            out.push({ br: true }, { label: pr.real ? "매수·매도" : "매수·매도 (봉 색 짐작)", value: `매수 ${qty(B)} · 매도 ${qty(V - B)} · 델타 ${qtySigned(2 * B - V)}`, color: "#a0a6ae" });
+            if (flowNote) out.push({ label: "", value: flowNote, color: "#a0a6ae" });
+          }
           return out;
         },
-      };
+      });
     },
   },
 
@@ -929,6 +988,105 @@ export const INDICATORS = {
           }
         },
         legend: (i) => [{ label: "Vol", value: ctx.compact(vals[i]), color: inst.color }, ma ? { label: `MA ${inst.params.ma}`, value: ctx.compact(mav[i]), color: "#f5c542" } : null].filter(Boolean),
+      };
+    },
+  },
+  // 진짜 매수·매도 델타 (0.47.0, 사용자 요청 2026-12-05 "매도 매수 숫자와 델타도 보였으면"): 봉마다 매수 − 매도 (바이낸스 시장가 체결, flow/flow.js)
+  delta: {
+    short: "Delta",
+    pane: "sub",
+    params: [
+      { key: "cvd", label: "누적 델타 (CVD)", type: "select", def: "off", options: [["off", "끄기"], ["day", "하루마다 0부터 (UTC)"], ["all", "받은 첫 봉부터"]], tip: "델타를 계속 더한 노란 선 (눈금 없이 겹쳐서)\n하루마다 = 날짜(UTC 0시)가 바뀌면 0부터\n받은 첫 봉부터 = 바이낸스에서 받은 맨 앞 봉부터 (왼쪽으로 더 보면 시작이 바뀌어요)" },
+      { key: "strong", label: "봉 색과 반대면 진하게", type: "bool", def: true, tip: "양봉인데 매도가 더 많았던 봉, 음봉인데 매수가 더 많았던 봉을 진하게 칠해요\n봉 색만 보고는 반대로 짐작하게 되는 봉이에요" },
+    ],
+    color: "#5ec8d8",
+    needsVolume: true,
+    make(ctx, inst) {
+      const P = inst.params;
+      const pane = ctx.newPane();
+      const hs = ctx.addHist(pane, { priceFormat: { type: "volume" } });
+      const mode = P.cvd ?? "off";
+      const line = mode !== "off" ? ctx.addLine(pane, { color: "#f5c542", lineWidth: 1, priceScaleId: "cvd", priceFormat: { type: "volume" } }) : null;
+      const sec = TF_SEC[ctx.tf];
+      let bars = [];
+      let buy = [];
+      let dl = [];
+      let cv = [];
+      let run = [];
+      // 리플레이: 리플레이 시각까지 다 끝난 봉만 (만드는 중인 봉의 매수량엔 그 뒤 체결이 섞여 있다)
+      const done = (b) => !ctx.replaying || ctx.replayEnd == null || b.t + sec <= ctx.replayEnd;
+      const paint = (from) => {
+        const n = bars.length;
+        if (!from) {
+          buy = new Array(n).fill(null);
+          dl = new Array(n).fill(null);
+          cv = new Array(n).fill(null);
+          run = new Array(n).fill(0);
+        }
+        for (let i = from; i < n; i++) {
+          const b = bars[i];
+          const s = done(b) && b.v > 0 ? flow.share(b.t) : null;
+          buy[i] = s == null ? null : b.v * s;
+          dl[i] = s == null ? null : 2 * buy[i] - b.v;
+          const reset = i === 0 || (mode === "day" && ctx.dayKey(b.t) !== ctx.dayKey(bars[i - 1].t));
+          run[i] = (reset ? 0 : run[i - 1]) + (dl[i] ?? 0);
+          cv[i] = dl[i] == null ? null : run[i];
+        }
+        paintHist(hs, bars, dl, ctx.time, from, (i) => {
+          const up = dl[i] >= 0;
+          const against = P.strong !== false && (up ? bars[i].c < bars[i].o : bars[i].c > bars[i].o);
+          return rgba(up ? upColor() : downColor(), against ? 0.95 : 0.45);
+        });
+        if (line) paintLine(line, bars, cv, ctx.time, from);
+      };
+      // 받은 봉이 바뀌면: 지난 봉이 새로 들어옴 = 전부 다시, 지금 봉만 = 맨 끝만
+      const flow = openFlow(ctx.info, ctx.tf, (full) => {
+        if (!bars.length) return;
+        paint(full || dl.length !== bars.length ? 0 : bars.length - 1);
+        ctx.legendSoon?.();
+      });
+      // 보이는 범위 왼쪽(조금 더)부터 맨 끝 봉까지만 받는다
+      const want = () => {
+        if (!bars.length || flow.state === "none") return;
+        const r = ctx.chart.timeScale().getVisibleLogicalRange();
+        const i0 = Math.max(0, Math.min(bars.length - 1, Math.floor(r ? r.from : bars.length - 300) - 50));
+        const end = bars[bars.length - 1];
+        flow.need(bars[i0].t, end.t, { t: end.t, c: end.c, sec });
+      };
+      const onRange = () => want();
+      ctx.chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
+      return {
+        series: [hs, line].filter(Boolean),
+        render(b, from) {
+          bars = b;
+          if (!from) want();
+          paint(from > 0 && from <= dl.length ? from : 0);
+        },
+        legend: (i) => {
+          const b = bars[i];
+          const head = (v) => [{ label: "Delta", value: v, color: inst.color }];
+          if (flow.state === "none") return head(flow.why);
+          if (!b) return head("—");
+          if (dl[i] == null) {
+            if (flow.state === "error") return head(`바이낸스에서 못 받음 (${flow.error})`);
+            if (flow.state === "wait") return head("바이낸스에서 받는 중…");
+            if (!done(b)) return head("리플레이: 이 봉이 끝나야 보여요");
+            return head(b.v > 0 ? "이 봉은 아직 못 받음" : "거래 없음");
+          }
+          const up = upColor();
+          const dn = downColor();
+          return [
+            { label: "매수", value: qty(buy[i]), color: up },
+            { label: "매도", value: qty(b.v - buy[i]), color: dn },
+            { label: "Delta", value: `${qtySigned(dl[i])} (매수 ${Math.round((buy[i] / b.v) * 100)}%)`, color: dl[i] >= 0 ? up : dn },
+            line ? { label: mode === "day" ? "CVD 오늘" : "CVD", value: qtySigned(cv[i]), color: "#f5c542" } : null,
+            { label: "", value: flow.source, color: "#a0a6ae" },
+          ].filter(Boolean);
+        },
+        dispose() {
+          ctx.chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange);
+          flow.dispose();
+        },
       };
     },
   },
@@ -1229,4 +1387,4 @@ export function withDefaults(inst, k = 0) {
 }
 
 /** 지표 목록 화면 순서 */
-export const ORDER = [...GUIDE_ORDER, "sma", "ema", "mtfma", "dualma", "vwma", "bb", "vwbb", "volume", "rvol", "rsi", "rsi_div", "macd", "stoch", "atr", "drawdown", "disparity", "fractals", "hl52", "triangle_auto", "vwap", "pvwap", "vpvr", "orb", "pdhl", "pivots"];
+export const ORDER = [...GUIDE_ORDER, "sma", "ema", "mtfma", "dualma", "vwma", "bb", "vwbb", "volume", "rvol", "delta", "rsi", "rsi_div", "macd", "stoch", "atr", "drawdown", "disparity", "fractals", "hl52", "triangle_auto", "vwap", "pvwap", "vpvr", "orb", "pdhl", "pivots"];

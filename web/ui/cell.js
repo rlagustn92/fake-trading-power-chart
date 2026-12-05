@@ -726,6 +726,13 @@ export function createCell(env, cc) {
   }
 
   function clearIndicators() {
+    for (const hd of handles) {
+      try {
+        hd.dispose?.();
+      } catch (e) {
+        console.warn("[cell] 지표 닫기 실패", hd.inst?.id, e);
+      }
+    }
     for (const s of indSeries) chart.removeSeries(s);
     for (const p of indPrims) main.detachPrimitive(p);
     while (chart.panes().length > 1) chart.removePane(chart.panes().length - 1);
@@ -2554,6 +2561,7 @@ export function createCell(env, cc) {
       offEst?.();
       offClock();
       stopPick();
+      clearIndicators();
       drawings.destroy();
       chart.remove();
       root.remove();

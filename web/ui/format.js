@@ -50,6 +50,19 @@ export function compact(v) {
   return num(v, 0);
 }
 
+/** 거래량 짧게 (0.47.0 매수·매도 숫자): 10 미만 소수 둘째, 100 미만 첫째, 그 위 1,234 · 12.3K · 3.45M (코인 수량은 1 아래도 있다) */
+export function qty(v) {
+  if (v == null || !Number.isFinite(v)) return "—";
+  const a = Math.abs(v);
+  if (a >= 1e9) return `${(v / 1e9).toFixed(2)}B`;
+  if (a >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
+  if (a >= 1e4) return `${(v / 1e3).toFixed(1)}K`;
+  if (a >= 100) return Math.round(v).toLocaleString("en-US");
+  return v.toFixed(a >= 10 ? 1 : 2);
+}
+/** 부호 붙여서 (+1.2K · −350) */
+export const qtySigned = (v) => (v == null || !Number.isFinite(v) ? "—" : `${v >= 0 ? "+" : "−"}${qty(Math.abs(v))}`);
+
 /** 원화 금액: 12,345,678 → 1,234만 / 1.23억 */
 export function won(v) {
   if (v == null || !Number.isFinite(v)) return "—";

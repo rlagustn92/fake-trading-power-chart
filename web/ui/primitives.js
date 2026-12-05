@@ -1,6 +1,7 @@
 // lightweight-charts에 직접 그리는 것들 (series primitive): 밴드 채우기, 가로 구간선, 매물대.
 // 라이브러리에는 이런 그림이 없어서 attachPrimitive로 캔버스에 그린다.
 import { upColor, downColor, rgba } from "../core/colors.js";
+import { qty, qtySigned } from "./format.js";
 
 function viewOf(draw, zOrder = "bottom") {
   return { zOrder: () => zOrder, renderer: () => ({ draw }) };
@@ -384,6 +385,36 @@ export class VolumeProfile extends Base {
           ctx.textBaseline = "bottom";
           ctx.fillStyle = L.color;
           ctx.fillText(this.start.text, x0 - half + 4, mediaSize.height - 4);
+        }
+      }
+      // 칸 숫자 (0.47.0): 오른쪽 끝에서 왼쪽으로 "델타", "매수 / 매도 ·" (칸 높이 12px 이상만). 매수·매도 색이 꺼져 있으면 거래량만
+      const mode = L.numbers ?? "off";
+      if (mode !== "off") {
+        const up = upColor();
+        const dn = downColor();
+        ctx.font = '11px "Segoe UI", "Malgun Gothic", sans-serif';
+        ctx.textBaseline = "middle";
+        ctx.textAlign = "right";
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "rgba(11,13,16,0.85)";
+        for (let k = 0; k < p.vol.length; k++) {
+          if (!(p.vol[k] > 0)) continue;
+          const r = this.rowBox(k);
+          if (!r || r.h < 12) continue;
+          const y = r.top + r.h / 2;
+          if (y < 6 || y > mediaSize.height - 6) continue;
+          const b = p.buy[k];
+          const s = p.vol[k] - b;
+          const d = b - s;
+          const parts =
+            !L.split || mode === "vol" ? [[qty(p.vol[k]), NODE_GRAY]] : mode === "delta" ? [[qtySigned(d), d >= 0 ? up : dn]] : [[qtySigned(d), d >= 0 ? up : dn], [`${qty(b)} / ${qty(s)} ·`, NODE_GRAY]];
+          let x = W - 4;
+          for (const [text, color] of parts) {
+            ctx.strokeText(text, x, y);
+            ctx.fillStyle = color;
+            ctx.fillText(text, x, y);
+            x -= ctx.measureText(text).width + 4;
+          }
         }
       }
     });
