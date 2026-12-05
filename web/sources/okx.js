@@ -125,6 +125,24 @@ export async function symbols() {
   }
 }
 
+/**
+ * 24시간 거래대금 (0.53.0 종목 찾기 거래대금 순위, 순수): tickers의 volCcy24h(코인·주식 개수) × last → 달러(USDT).
+ * @returns Map(instId → 거래대금)
+ */
+export function parseVolumes(json) {
+  const out = new Map();
+  for (const x of json?.data ?? []) {
+    const v = +x.volCcy24h * +x.last;
+    if (x.instId && Number.isFinite(v) && v > 0) out.set(x.instId, v);
+  }
+  return out;
+}
+
+/** 무기한선물 전부의 24시간 거래대금 (한 번에 하나 요청) → Map(instId → USDT) */
+export async function volumes24h() {
+  return parseVolumes(await queue(() => getJson(`${REST}/api/v5/market/tickers?instType=SWAP`)));
+}
+
 // ── 실시간 ──
 // 같은 모양의 연결 두 개: business(봉) · public(현재가). 끊기면 reconnect.js가 다시 맺고 onOpen에서 다시 구독한다
 function channelSet(url) {

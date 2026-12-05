@@ -9,12 +9,23 @@ import * as Y from "../sources/yahoo.js";
 import * as BN from "../sources/binance.js";
 import * as HL from "../sources/hyperliquid.js";
 import * as OK from "../sources/okx.js";
+import { compact } from "./format.js";
 
 const KIND = { us: "미국", kr: "국내", index: "지수", yield: "금리", fx: "환율", future: "선물", perp: "24시간 선물", sentiment: "심리 지표", ratio: "비율" };
 
 const PERP_SRC = { binance: "Binance", hyperliquid: "Hyperliquid", okx: "OKX" };
 const PERP_TABS = new Set(["bn", "ok", "hl"]);
 const COIN_MAX = 15; // 전체 탭에 덧붙이는 코인 무기한선물 수 (BTC를 치면 거래소 셋 + BTCDOM 등)
+// 거래소 탭 첫 화면 (0.53.0, 사용자 2026-12-06: "거래소 탭을 누르면 거래량 높은 100위부터, USDT 선물 중 코인 · 트레이드파이 두 가지로")
+const TOP_N = 100;
+const VOL_MS = 3 * 60e3; // 거래대금은 3분 동안 다시 안 묻는다 (탭을 오가도 요청 없음)
+const SIDES = [
+  ["coin", "코인 거래대금 100위"],
+  ["tradfi", "TradFi (주식·원자재) 100위"],
+];
+const TOP_SRC = { bn: "Binance USDT", ok: "OKX USDT", hl: "Hyperliquid USDC" };
+const volMemo = {}; // 탭(bn · ok · hl) → {map: Map(id → 달러 거래대금), ts, err, wait}
+let side = "coin"; // 마지막에 본 쪽 (창을 다시 열어도 그대로)
 const TAB_OF = { binance: "bn", okx: "ok", hyperliquid: "hl" };
 const TF_KEYS = ["1m", "5m", "15m", "30m", "1h", "4h", "1D", "1W", "1M", "1Y"];
 const TF_LABEL = { "1m": "1분", "5m": "5분", "15m": "15분", "30m": "30분", "1h": "1시간", "4h": "4시간", "1D": "일", "1W": "주", "1M": "월", "1Y": "년" };
@@ -65,15 +76,17 @@ async function loadPerps(names) {
   const ORDER = ["EQUITY", "KR_EQUITY", "HK_EQUITY", "CN_EQUITY", "COMMODITY", "FX", "INDEX", "PREMARKET"];
   const rank = (u) => (ORDER.includes(u) ? ORDER.indexOf(u) : ORDER.length);
   const out = [];
-  const add = (id, base, kind) => {
+  // side = 거래대금 순위에서 어느 쪽 (coin · tradfi, USDT가 아닌 바이낸스 짝은 null = 순위에 안 넣음)
+  const add = (id, base, kind, side = null) => {
     // NVDA → 엔비디아, SAMSUNGUSDT → 삼성전자 (설정의 무기한선물 짝). 코인은 코인 이름표만 (0.46.0: 티커가 같은 미국 주식 이름이 붙었다)
     const ko = names.get(id) ?? (kind === "코인" ? coinName(base) : describe(base).sub);
     const desc = `${ko && ko !== base ? `${ko} · ` : ""}${kind}`;
-    out.push({ id, desc, type: "perp", idx: indexOf(`${base} ${desc}`, id, "perp 24시간 무기한", base), coin: kind === "코인", base });
+    out.push({ id, desc, type: "perp", idx: indexOf(`${base} ${desc}`, id, "perp 24시간 무기한", base), coin: kind === "코인", base, side });
   };
   const trad = [...bn].filter(([, x]) => x.type === "TRADIFI_PERPETUAL" || x.underlying === "INDEX").sort((a, b) => rank(a[1].underlying) - rank(b[1].underlying) || a[1].base.localeCompare(b[1].base));
-  for (const [sym, x] of trad) add(`bn:${sym}`, x.base, KIND_KO[x.underlying] ?? "기타");
-  for (const [sym, x] of bn) if (x.type !== "TRADIFI_PERPETUAL" && x.underlying !== "INDEX" && sym.endsWith("USDT")) add(`bn:${sym}`, x.base, "코인");
+  // 지수(BTCDOM 같은 코인 지수)는 순위에서 코인 쪽
+  for (const [sym, x] of trad) add(`bn:${sym}`, x.base, KIND_KO[x.underlying] ?? "기타", sym.endsWith("USDT") ? (x.type === "TRADIFI_PERPETUAL" ? "tradfi" : "coin") : null);
+  for (const [sym, x] of bn) if (x.type !== "TRADIFI_PERPETUAL" && x.underlying !== "INDEX" && sym.endsWith("USDT")) add(`bn:${sym}`, x.base, "코인", "coin");
   // OKX (0.25.0): 주식 선물 → 원자재 → 코인 순. instCategory 3 = 주식, 4 = 원자재, 1 = 코인. 한국 종목은 한글 이름(OKX_KO)으로도 찾게
   const OK_KIND = { 3: "주식·ETF", 4: "원자재", 1: "코인" };
   const okRank = (c) => ({ 3: 0, 4: 1, 1: 2 })[c] ?? 3;
@@ -81,12 +94,45 @@ async function loadPerps(names) {
   for (const [inst, x] of okList) {
     const id = `ok:${inst}`;
     if (OKX_KO[x.base] && !names.has(id)) names.set(id, OKX_KO[x.base].replace(/ \(OKX 무기한선물\)$/, ""));
-    add(id, x.base, OK_KIND[x.cat] ?? "기타");
+    add(id, x.base, OK_KIND[x.cat] ?? "기타", x.cat === "1" ? "coin" : "tradfi");
   }
-  for (const coin of xyz.sort()) add(`hl:${coin}`, coin.replace(/^xyz:/, ""), "주식·지수·원자재");
-  for (const coin of main) if (/^[A-Z0-9]+$/.test(coin)) add(`hl:${coin}`, coin, "코인");
+  for (const coin of xyz.sort()) add(`hl:${coin}`, coin.replace(/^xyz:/, ""), "주식·지수·원자재", "tradfi");
+  for (const coin of main) if (/^[A-Z0-9]+$/.test(coin)) add(`hl:${coin}`, coin, "코인", "coin");
   if (out.length) perpCatalog = out;
   return out;
+}
+
+/** 거래소 탭 첫 화면 (0.53.0, 순수): side(coin · tradfi) 종목을 24시간 거래대금 큰 순으로 n위까지 → [{...종목, vol, rank}] */
+export function topPerps(list, vols, side, n = TOP_N) {
+  return list
+    .filter((x) => x.side === side && vols.get(x.id) > 0)
+    .map((x) => ({ ...x, vol: vols.get(x.id) }))
+    .sort((a, b) => b.vol - a.vol)
+    .slice(0, n)
+    .map((x, k) => ({ ...x, rank: k + 1 }));
+}
+
+/** 탭(bn · ok · hl)의 24시간 거래대금 받기 → volMemo[탭].map (id → 달러). 받는 중이면 같은 약속을 나눠 쓴다 */
+function loadVols(tab) {
+  const m = (volMemo[tab] ??= {});
+  m.wait ??= (async () => {
+    const pre = (p, map) => new Map([...map].map(([k, v]) => [`${p}:${k}`, v]));
+    if (tab === "bn") return pre("bn", await BN.volumes24h());
+    if (tab === "ok") return pre("ok", await OK.volumes24h());
+    const [a, b] = await Promise.all([HL.volumes24h(""), HL.volumes24h("xyz")]);
+    return pre("hl", new Map([...a, ...b]));
+  })()
+    .then((map) => {
+      if (!map.size) throw new Error("거래대금이 비었어요");
+      Object.assign(m, { map, ts: Date.now(), err: 0 });
+    })
+    .catch((e) => {
+      m.err = Date.now();
+      console.warn("[picker] 거래대금 못 받음", tab, e);
+      throw e;
+    })
+    .finally(() => (m.wait = null));
+  return m.wait;
 }
 
 export function createPicker(root, { onPick, onAdd, isWatched, onTf = null, perpOf = () => null, perpNames = () => new Map() }) {
@@ -103,6 +149,7 @@ export function createPicker(root, { onPick, onAdd, isWatched, onTf = null, perp
   let yahooTimer = 0;
   let seq = 0;
   let cat = "all";
+  let volNote = null; // 거래소 탭 첫 화면: loading(받는 중) · stale(전에 받은 것) · fail(못 받음, 이름순)
 
   function paintTabs() {
     tabs.replaceChildren(...CATS.map(([k, label]) => h(`button${k === cat ? ".on" : ""}`, { onclick: () => ((cat = k), paintTabs(), search(), input.focus()) }, label)));
@@ -114,14 +161,14 @@ export function createPicker(root, { onPick, onAdd, isWatched, onTf = null, perp
     if (it.perpFor) return perpRow(it, i, watched);
     if (it.tf) return h(`div.pick-row.pick-tf${i === cursor ? ".cur" : ""}`, { onclick: () => choose(it), onpointermove: (e) => hoverRow(e, i) }, h("div.pick-main", h("span.pick-label", `⏱ ${TF_LABEL[it.tf]}봉으로 바꾸기`), h("span.pick-sub", "Enter · 종목을 찾으려면 이어서 치세요 (예: 247540)")));
     const src = d.kind === "perp" ? PERP_SRC[d.daily] : null;
-    const sub = [it.direct ? "직접 입력" : null, it.code && it.code !== d.label && !it.code.startsWith("^") ? it.code : null, it.market && !it.builtin && KIND[d.kind] !== it.market ? it.market : null, src, KIND[d.kind], it.type && !["us", "kr", "index", "fx", "perp", "sentiment", "future", "yield"].includes(it.type) ? it.type : null]
+    const sub = [it.vol ? `24시간 거래대금 $${compact(it.vol)}` : null, it.direct ? "직접 입력" : null, it.code && it.code !== d.label && !it.code.startsWith("^") ? it.code : null, it.market && !it.builtin && KIND[d.kind] !== it.market ? it.market : null, src, KIND[d.kind], it.type && !["us", "kr", "index", "fx", "perp", "sentiment", "future", "yield"].includes(it.type) ? it.type : null]
       .filter(Boolean)
       .join(" · ");
     const title = d.kind === "kr" ? it.name ?? d.label : `${d.label}${it.desc || d.sub || (it.name && it.name !== d.label) ? `  ${it.desc ?? d.sub ?? it.name}` : ""}`;
     return h(
       `div.pick-row${i === cursor ? ".cur" : ""}`,
       { onclick: () => choose(it), onpointermove: (e) => hoverRow(e, i), "data-tip-text": it.id.startsWith("^") ? `지수예요 (Yahoo 코드 ${it.id})\n지수는 사고팔 수 없고, 시장 전체의 흐름을 보는 숫자예요` : src ? `${src} 무기한선물: 24시간, 실시간으로 움직여요` : "" },
-      h("div.pick-main", h("span.pick-label", title), h("span.pick-sub", sub)),
+      h("div.pick-main", h("span.pick-label", it.rank ? `${it.rank}. ${title}` : title), h("span.pick-sub", sub)),
       addBtn(it, watched)
     );
   }
@@ -174,8 +221,21 @@ export function createPicker(root, { onPick, onAdd, isWatched, onTf = null, perp
 
   function render() {
     const perpTab = PERP_TABS.has(cat);
-    list.replaceChildren(...(perpTab && items.length ? [h("p.hint", `${items.length}개 · 위에서 이름을 치면 바로 찾아요`)] : []), ...items.slice(0, perpTab ? 1200 : 60).map(row));
-    if (!items.length) list.append(h("p.hint", input.value.trim() ? "이 탭에는 찾는 종목이 없어요 · '전체' 탭도 봐 주세요" : "받는 중…"));
+    const top = perpTab && !input.value.trim(); // 거래소 탭 첫 화면 = 거래대금 순위 (0.53.0)
+    const head = [];
+    if (top) {
+      head.push(h("div.pick-tabs.pick-side", ...SIDES.map(([k, label]) => h(`button${k === side ? ".on" : ""}`, { onclick: () => ((side = k), search(), input.focus()) }, label))));
+      const what = side === "coin" ? "코인" : "TradFi";
+      const note =
+        volNote === "fail"
+          ? "거래대금을 못 받아서 이름순으로 다 보여요 · 조금 뒤 탭을 다시 눌러 주세요"
+          : items.length
+            ? `${TOP_SRC[cat]} 무기한선물 · ${what} 24시간 거래대금 ${items.length}위까지${volNote === "loading" ? " (새로 받는 중)" : volNote === "stale" ? " (조금 전 것)" : ""} · ←→ 코인/TradFi · 이름을 치면 탭 전체에서 찾아요`
+            : "";
+      if (note) head.push(h("p.hint", note));
+    } else if (perpTab && items.length) head.push(h("p.hint", `${items.length}개 · 위에서 이름을 치면 바로 찾아요`));
+    list.replaceChildren(...head, ...items.slice(0, perpTab ? 1200 : 60).map(row));
+    if (!items.length) list.append(h("p.hint", input.value.trim() ? "이 탭에는 찾는 종목이 없어요 · '전체' 탭도 봐 주세요" : top ? "24시간 거래대금 받는 중…" : "받는 중…"));
     list.querySelector(".cur")?.scrollIntoView({ block: "nearest" });
   }
 
@@ -206,6 +266,7 @@ export function createPicker(root, { onPick, onAdd, isWatched, onTf = null, perp
     const out = []; // 목록에서 찾은 것
     const extra = []; // 직접 입력 줄 + Yahoo에서 더 찾은 것 (맨 아래)
     let coins = []; // 전체 탭: 코인 무기한선물 (0.34.1)
+    volNote = null;
     const seen = new Set();
     const inTab = (it) => cat === "all" || it.perpFor || catOf(it) === cat;
     const push = (it, to = out) => {
@@ -223,7 +284,21 @@ export function createPicker(root, { onPick, onAdd, isWatched, onTf = null, perp
       for (const s of hits.slice(0, perpTab ? 1200 : 30)) push(s);
       if (!perpTab && direct && /^[A-Z0-9^=.\-:/]+$/i.test(text.replace(/\s/g, "")) && !seen.has(direct)) push({ id: direct, direct: true }, extra);
     } else if (perpTab) {
-      for (const s of stocks) push(s);
+      // 0.53.0: 거래소 탭 첫 화면 = 코인 · TradFi 24시간 거래대금 1~100위. 이름을 치면 예전처럼 탭 전체에서 찾는다
+      const mine = stocks.filter(inTab);
+      const m = volMemo[cat];
+      if (m?.map) for (const s of topPerps(mine, m.map, side)) push(s);
+      if (!(m?.map && Date.now() - m.ts < VOL_MS)) {
+        if (m?.err && Date.now() - m.err < 30e3) {
+          // 방금 못 받았으면 다시 조르지 않는다. 전에 받은 것도 없으면 예전처럼 전부 (이름순)
+          volNote = m.map ? "stale" : "fail";
+          if (!m.map) for (const s of mine) push(s);
+        } else {
+          volNote = "loading";
+          const again = () => my === seq && search();
+          loadVols(cat).then(again, again);
+        }
+      }
     } else if (SUGGEST[cat]) {
       const byId = new Map(stocks.map((s) => [s.id, s]));
       for (const id of SUGGEST[cat]) push(byId.get(id) ?? { id });
@@ -304,6 +379,11 @@ export function createPicker(root, { onPick, onAdd, isWatched, onTf = null, perp
       e.preventDefault();
       setCursor(Math.max(0, cursor - 1));
       list.querySelector(".cur")?.scrollIntoView({ block: "nearest" });
+    } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && PERP_TABS.has(cat) && !input.value) {
+      // 거래소 탭 첫 화면: ←→로 코인 / TradFi
+      e.preventDefault();
+      side = side === "coin" ? "tradfi" : "coin";
+      search();
     } else if (e.key === "Enter" && !e.isComposing) {
       e.preventDefault();
       choose(items[cursor]);

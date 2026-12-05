@@ -2036,6 +2036,39 @@ section("자동 박스 (0.49.0)");
   check("그리기 막대에 Auto Box 버튼 · 박스를 네모 그림으로 고정", [dbSrc.includes('toggleAuto("box_auto")') ? 1 : 0, cellSrc.includes('type: "rect", pts, color: "#5ec8d8"') ? 1 : 0], [1, 1]);
 }
 
+section("종목 찾기 거래소 탭 거래대금 100위 (0.53.0)");
+{
+  const OKS = await import("../sources/okx.js");
+  const HLS = await import("../sources/hyperliquid.js");
+  const { topPerps } = await import("../ui/picker.js");
+  // OKX tickers: 거래대금 = volCcy24h(개수) × last
+  const ov = OKS.parseVolumes({ data: [{ instId: "BTC-USDT-SWAP", volCcy24h: "10", last: "50000" }, { instId: "NVDA-USDT-SWAP", volCcy24h: "2000", last: "180" }, { instId: "DEAD-USDT-SWAP", volCcy24h: "0", last: "1" }] });
+  check("OKX 거래대금 = 개수 × 가격 (0은 뺌)", [ov.size, ov.get("BTC-USDT-SWAP"), ov.get("NVDA-USDT-SWAP")], [2, 500000, 360000]);
+  // Hyperliquid metaAndAssetCtxs: universe와 같은 순서의 dayNtlVlm, 상장 폐지는 뺌
+  const hv = HLS.parseVolumes([{ universe: [{ name: "BTC" }, { name: "OLD", isDelisted: true }, { name: "xyz:NVDA" }] }, [{ dayNtlVlm: "123.5" }, { dayNtlVlm: "9" }, { dayNtlVlm: "7" }]]);
+  check("Hyperliquid 거래대금 = dayNtlVlm (상장 폐지 뺌, xyz: 이름 그대로)", [hv.size, hv.get("BTC"), hv.get("xyz:NVDA"), hv.has("OLD") ? 1 : 0], [2, 123.5, 7, 0]);
+  // 순위: 쪽(coin · tradfi)만, 큰 순, 1위부터 번호, 거래대금 없는 것 뺌, n위까지
+  const L = [
+    { id: "bn:BTCUSDT", side: "coin" },
+    { id: "bn:ETHUSDT", side: "coin" },
+    { id: "bn:DOGEUSDT", side: "coin" },
+    { id: "bn:NEWUSDT", side: "coin" },
+    { id: "bn:NVDAUSDT", side: "tradfi" },
+    { id: "bn:XAUUSDT", side: "tradfi" },
+    { id: "bn:BTCUSD1", side: null },
+  ];
+  const V = new Map([["bn:BTCUSDT", 500], ["bn:ETHUSDT", 900], ["bn:DOGEUSDT", 100], ["bn:NVDAUSDT", 50], ["bn:XAUUSDT", 80], ["bn:BTCUSD1", 9999]]);
+  const tc = topPerps(L, V, "coin");
+  check("코인 순위: ETH(900) → BTC(500) → DOGE(100), 거래대금 없는 NEW · USD1 짝은 안 들어감", tc.map((x) => x.id.replace("bn:", "") + x.rank + ":" + x.vol).join(" ") === "ETHUSDT1:900 BTCUSDT2:500 DOGEUSDT3:100" ? 1 : 0, 1);
+  const tt = topPerps(L, V, "tradfi");
+  check("TradFi 순위: 금(80) → 엔비디아(50), 코인은 안 섞임", tt.map((x) => x.id).join(" ") === "bn:XAUUSDT bn:NVDAUSDT" ? 1 : 0, 1);
+  check("n위까지만 (2위까지)", topPerps(L, V, "coin", 2).length, 2);
+  const many = Array.from({ length: 250 }, (_, k) => ({ id: "c" + k, side: "coin" }));
+  check("기본 = 100위까지 (250개 중)", topPerps(many, new Map(many.map((x, k) => [x.id, k + 1])), "coin").length, 100);
+  const src = await (await fetch("../ui/picker.js")).text();
+  check("거래소 목록에 쪽 붙임: 바이낸스 TradFi · OKX 코인(instCategory 1) · Hyperliquid xyz = TradFi", [src.includes('x.type === "TRADIFI_PERPETUAL" ? "tradfi" : "coin"') ? 1 : 0, src.includes('x.cat === "1" ? "coin" : "tradfi"') ? 1 : 0, src.includes('"주식·지수·원자재", "tradfi"') ? 1 : 0], [1, 1, 1]);
+}
+
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {

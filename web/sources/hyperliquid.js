@@ -40,6 +40,26 @@ export async function listAll(dex = "xyz") {
   }
 }
 
+/**
+ * 24시간 거래대금 (0.53.0 종목 찾기 거래대금 순위, 순수): metaAndAssetCtxs = [{universe:[{name, isDelisted}]}, [{dayNtlVlm}]] (같은 순서).
+ * @returns Map(코인 이름 → 달러 거래대금). xyz 시장은 이름이 "xyz:NVDA"
+ */
+export function parseVolumes(json) {
+  const out = new Map();
+  const uni = json?.[0]?.universe ?? [];
+  const ctx = json?.[1] ?? [];
+  uni.forEach((u, i) => {
+    const v = +ctx[i]?.dayNtlVlm;
+    if (u?.name && !u.isDelisted && Number.isFinite(v) && v > 0) out.set(u.name, v);
+  });
+  return out;
+}
+
+/** 한 시장(dex)의 24시간 거래대금. dex "" = 코인 기본 시장, "xyz" = 주식·지수·원자재 */
+export async function volumes24h(dex = "") {
+  return parseVolumes(await queue(() => postJson(INFO, dex ? { type: "metaAndAssetCtxs", dex } : { type: "metaAndAssetCtxs" })));
+}
+
 // ── 실시간 ──
 let ws = null;
 const candleSubs = new Map(); // "xyz:XYZ100|5m" → Set(cb)
