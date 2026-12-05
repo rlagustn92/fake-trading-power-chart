@@ -11,6 +11,7 @@ import { resolve, ratios, usdKrw } from "./markets.js";
 const TRADE_CHIPS = [1e7, 3e7, 5e7, 1e8, 3e8, 5e8, 1e9, 5e9];
 const LIQ_CHIPS = [1e6, 5e6, 1e7, 5e7, 1e8, 3e8];
 const LIST_MAX = 200;
+const MIN_H = 160; // 높이를 줄여도 이만큼은 (제목 · 한두 줄 · 거래소 딱지)
 const FX_FALLBACK = 1450; // 환율을 못 받았을 때만 (화면에 그렇다고 적는다)
 const DEF = {
   sec: { ratio: true, trades: true, liqs: true },
@@ -19,6 +20,8 @@ const DEF = {
   minLiq: {},
   sound: { on: false, vol: 0.5, trade: 3e8, liq: 5e7 },
   ratioOpen: false,
+  pos: null, // 옮긴 자리 {r: 칸 오른쪽 끝에서, t: 위에서} px · null = 가격 눈금 왼쪽 (기본)
+  h: null, // 정한 높이 px · null = 칸 아래까지
 };
 const STATE_TEXT = { on: "받는 중", wait: "연결 중", connecting: "연결 중", retry: "끊겨서 다시 연결 기다리는 중", rest: "잠깐 쉬는 중 (5분에 연결을 너무 많이 해서)", bad: "거래소가 구독을 거절", off: "꺼짐" };
 const SKIP_TEXT = { 없음: "이 거래소엔 이 종목이 없어요", "가격이 달라 뺌": "이름은 같은데 가격이 달라서 다른 것으로 봤어요", "확인 못 함": "확인하지 못했어요 (잠시 뒤 다시)" };
@@ -99,15 +102,19 @@ export function createWhales({ grid, cfg, isLive, onState }) {
     paintRatio();
   });
 
+  // 제목 줄 = 끌어서 옮기는 손잡이, 아래 막대 = 높이 손잡이 (0.45.1 사용자: "고래데이터 창 움직이지 못하지?")
+  const topBar = h("div.wh-top", { "data-tip-text": "끌어서 옮기기 · 두 번 누르면 원래 자리 (가격 눈금 왼쪽)" }, title, h("span.grow"), h("span.wh-mlabel", "전체"), masterBtn, foldBtn);
+  const grip = h("div.wh-grip", { "data-tip-text": "끌어서 높이 바꾸기 · 두 번 누르면 처음 높이" });
   const root = h(
     "div.wh-panel",
     { hidden: true },
-    h("div.wh-top", title, h("span.grow"), h("span.wh-mlabel", "전체"), masterBtn, foldBtn),
+    topBar,
     msg,
     S.ratio.el,
     S.trades.el,
     S.liqs.el,
-    h("div.wh-foot", exBar, fxEl)
+    h("div.wh-foot", exBar, fxEl),
+    grip
   );
   const tab = h("button.wh-tab", { hidden: true, onclick: () => toggle(true), "data-tip-text": "🐋 고래 데이터 패널 펼치기 (지금 받는 중)" }, "🐋");
   // 패널 위의 마우스·휠이 아래 차트로 가지 않게 (목록 스크롤은 그대로)
@@ -383,38 +390,109 @@ export function createWhales({ grid, cfg, isLive, onState }) {
     }
   }
   let lastPlace = "";
-  function place() {
-    if (!cell || root.parentNode == null) return;
+  let dragging = false;
+  const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+  function place(force) {
+    if (!cell || root.parentNode == null || (dragging && !force)) return;
     let right = 64;
     let bottom = 32;
     let top = 6;
-    let side = false;
     const box = root.parentNode;
-    const ind = box.querySelector(":scope > .ind-panel");
-    if (ind && !ind.hidden && ind.offsetHeight) side = true;
-    try {
-      right = Math.round(cell.chart.priceScale("right").width() || 56) + 8;
-    } catch {
-      /* 기본값 */
-    }
+    const bw = box.clientWidth;
+    const bh = box.clientHeight;
+    const w0 = root.offsetWidth || 312;
     try {
       bottom = Math.round(cell.chart.timeScale().height() || 26) + 6;
     } catch {
       /* 기본값 */
     }
-    // 지표 표가 열려 있으면: 밑에 자리가 넉넉하면 밑으로, 모자라면 표 왼쪽 옆으로
-    if (side) {
-      const below = box.clientHeight - (ind.offsetTop + ind.offsetHeight + 6) - bottom;
-      if (below >= 300 || ind.offsetLeft < 330) top = ind.offsetTop + ind.offsetHeight + 6;
-      else right = box.clientWidth - ind.offsetLeft + 6;
+    if (W.pos) {
+      // 사용자가 옮긴 자리 (칸이 작아져도 칸 안에 남게)
+      right = clamp(W.pos.r, 0, Math.max(0, bw - w0));
+      top = clamp(W.pos.t, 0, Math.max(0, bh - 40));
+    } else {
+      try {
+        right = Math.round(cell.chart.priceScale("right").width() || 56) + 8;
+      } catch {
+        /* 기본값 */
+      }
+      // 지표 표가 열려 있으면: 밑에 자리가 넉넉하면 밑으로, 모자라면 표 왼쪽 옆으로
+      const ind = box.querySelector(":scope > .ind-panel");
+      if (ind && !ind.hidden && ind.offsetHeight) {
+        const below = bh - (ind.offsetTop + ind.offsetHeight + 6) - bottom;
+        if (below >= 300 || ind.offsetLeft < 330) top = ind.offsetTop + ind.offsetHeight + 6;
+        else right = bw - ind.offsetLeft + 6;
+      }
     }
-    const key = `${right}|${bottom}|${top}`;
+    const short = root.classList.contains("short");
+    const height = W.h && !short ? Math.round(clamp(W.h, MIN_H, Math.max(MIN_H, bh - top - 4))) : 0;
+    const key = `${right}|${bottom}|${top}|${height}|${bw}|${bh}|${short}`;
     if (key === lastPlace) return;
     lastPlace = key;
     root.style.right = tab.style.right = `${right}px`;
-    root.style.bottom = `${bottom}px`;
     root.style.top = tab.style.top = `${top}px`;
+    root.style.bottom = height ? "auto" : `${bottom}px`;
+    root.style.height = height ? `${height}px` : "";
   }
+
+  /** 끌기: kind "move" = 제목 줄로 옮기기, "size" = 아래 막대로 높이. 손을 떼면 기억 (cfg.whales.pos · h) */
+  function startDrag(e, kind) {
+    if (e.button !== 0 || (kind === "move" && e.target.closest("button"))) return;
+    const box = root.parentNode;
+    if (!box) return;
+    e.preventDefault();
+    const el = e.currentTarget;
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      /* 없어도 움직임은 온다 */
+    }
+    dragging = true;
+    root.classList.add(kind === "move" ? "moving" : "sizing");
+    const bw = box.clientWidth;
+    const bh = box.clientHeight;
+    const l0 = root.offsetLeft;
+    const t0 = root.offsetTop;
+    const w0 = root.offsetWidth;
+    const h0 = root.offsetHeight;
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const move = (ev) => {
+      const dx = ev.clientX - x0;
+      const dy = ev.clientY - y0;
+      if (kind === "move") {
+        const left = clamp(l0 + dx, 0, Math.max(0, bw - w0));
+        W.pos = { r: Math.round(bw - left - w0), t: Math.round(clamp(t0 + dy, 0, Math.max(0, bh - 40))) };
+      } else W.h = Math.round(clamp(h0 + dy, MIN_H, Math.max(MIN_H, bh - t0 - 4)));
+      place(true);
+    };
+    const up = () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+      dragging = false;
+      root.classList.remove("moving", "sizing");
+      save();
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+  }
+  topBar.addEventListener("pointerdown", (e) => startDrag(e, "move"));
+  grip.addEventListener("pointerdown", (e) => startDrag(e, "size"));
+  topBar.addEventListener("dblclick", (e) => {
+    if (e.target.closest("button")) return;
+    W.pos = null;
+    save();
+    lastPlace = "";
+    place();
+  });
+  grip.addEventListener("dblclick", () => {
+    W.h = null;
+    save();
+    lastPlace = "";
+    place();
+  });
 
   // ── 그리기 ──
   function schedulePaint() {
@@ -562,6 +640,7 @@ export function createWhales({ grid, cfg, isLive, onState }) {
     const show = visible;
     root.hidden = !show;
     root.classList.toggle("short", !supported() || !(W.sec.trades || W.sec.liqs) || (!!cell && !isLive(cell)));
+    place(); // 짧은 패널이 되면 정한 높이는 쓰지 않는다
     tab.hidden = show || !on;
     tab.classList.toggle("live", on && !!worker);
     if (!show) return;

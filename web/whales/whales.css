@@ -30,6 +30,15 @@
 .wh-panel button.wh-icon.snd:not(.on) { opacity: 0.35; }
 
 .wh-top { display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 10px; border-bottom: 1px solid #262c35; flex: 0 0 auto; }
+/* 옮기기 · 높이 손잡이 (0.45.1) */
+.wh-top { cursor: grab; touch-action: none; }
+.wh-top button { cursor: pointer; }
+.wh-panel.moving .wh-top { cursor: grabbing; }
+.wh-panel.moving, .wh-panel.sizing { border-color: #5b6573; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65); }
+.wh-grip { flex: 0 0 auto; height: 10px; cursor: ns-resize; touch-action: none; position: relative; }
+.wh-grip::after { content: ""; position: absolute; left: 50%; top: 4px; width: 40px; height: 3px; margin-left: -20px; border-radius: 2px; background: #3a414b; }
+.wh-grip:hover::after, .wh-panel.sizing .wh-grip::after { background: #8e99a6; }
+.wh-panel.short .wh-grip { display: none; }
 .wh-title { font-size: 14px; color: #f5c542; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .wh-top .grow { flex: 1 1 auto; }
 .wh-mlabel { color: #8e99a6; font-size: 12px; }
