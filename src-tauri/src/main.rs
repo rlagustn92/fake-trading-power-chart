@@ -470,6 +470,8 @@ fn main() {
             db::db_size,
             db::db_vacuum,
             db::db_gaps,
+            db::fp_put,
+            db::fp_get,
             alpaca::alpaca_key_status,
             alpaca::alpaca_save_key,
             alpaca::alpaca_delete_key,

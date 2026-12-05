@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS bars (sym TEXT NOT NULL, tf TEXT NOT NULL, t INTEGER 
 CREATE TABLE IF NOT EXISTS events (sym TEXT NOT NULL, kind TEXT NOT NULL, t INTEGER NOT NULL, a REAL NOT NULL, b REAL NOT NULL,
   PRIMARY KEY (sym, kind, t)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS footprint (sym TEXT NOT NULL, t INTEGER NOT NULL, d TEXT NOT NULL, PRIMARY KEY (sym, t));
 """
 lock = threading.Lock()
 conn = sqlite3.connect(DATA / "market.db", check_same_thread=False)
@@ -142,7 +143,7 @@ def cmd(name, a, raw=None, headers=None):
             if a.get("tf"):
                 conn.execute("DELETE FROM bars WHERE sym=? AND tf=?", (a["sym"], a["tf"]))
             else:
-                for t in ("bars", "events"):
+                for t in ("bars", "events", "footprint"):
                     conn.execute(f"DELETE FROM {t} WHERE sym=?", (a["sym"],))
                 conn.execute("DELETE FROM meta WHERE k LIKE ?", (a["sym"] + "|%",))
             conn.commit()
@@ -157,6 +158,17 @@ def cmd(name, a, raw=None, headers=None):
                 conn.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (a["k"], a["v"]))
             conn.commit()
             return None, False
+        if name == "fp_put":
+            for r in a["rows"]:
+                need_int({"t": r[0]}, "t", name)
+            conn.executemany("INSERT OR REPLACE INTO footprint VALUES (?,?,?)", [(a["sym"], r[0], r[1]) for r in a["rows"]])
+            conn.commit()
+            return len(a["rows"]), False
+        if name == "fp_get":
+            need_int(a, "from", name)
+            need_int(a, "to", name)
+            rows = conn.execute("SELECT t, d FROM footprint WHERE sym=? AND t>=? AND t<? ORDER BY t LIMIT 20000", (a["sym"], a["from"], a["to"])).fetchall()
+            return [list(r) for r in rows], False
         if name == "db_size":
             return sum(p.stat().st_size for p in DATA.glob("market.db*")), False
         if name == "db_vacuum":

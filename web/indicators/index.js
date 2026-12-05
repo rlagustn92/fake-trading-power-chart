@@ -1168,7 +1168,8 @@ export const INDICATORS = {
           const i1 = Math.max(i0, Math.min(bars.length - 1, Math.ceil(r ? r.to : bars.length - 1)));
           if (flow.state !== "none") flow.need(bars[i0].t, end.t, { t: end.t, c: end.c, sec });
           if (!fp) return;
-          if ((ts.options().barSpacing ?? 6) < FP_MIN_SPACING) return fp.want([], end.t);
+          // 멀리서(봉 간격이 좁음)는 누른 봉 하나만
+          if ((ts.options().barSpacing ?? 6) < FP_MIN_SPACING) return fp.want(view.pick != null && bars.some((x) => x.t === view.pick) ? [{ t: view.pick, n: nOf(view.pick) }] : [], end.t);
           const list = [];
           for (let i = i1; i >= i0; i--) if (done(bars[i])) list.push({ t: bars[i].t, n: nOf(bars[i].t) });
           fp.want(list, end.t);
@@ -1176,10 +1177,23 @@ export const INDICATORS = {
       };
       const onRange = () => want(true);
       ts.subscribeVisibleLogicalRangeChange(onRange);
-      // 무거운 봉은 눌러서 받기
+      // 무거운 봉은 눌러서 받기. 멀리서(봉 간격이 좁음)는 봉을 누르면 그 봉 하나만 받아서 크게 (0.50.0, 같은 봉 · 연 칸을 다시 누르면 닫기)
       const onClick = (p) => {
-        if (!fp || !view.zoomOk || p?.logical == null) return;
+        if (!fp || p?.logical == null) return;
+        if (p.paneIndex != null && p.paneIndex !== 0) return;
         const b = bars[Math.round(p.logical)];
+        if (!view.zoomOk) {
+          if (!p.point) return;
+          if (view.inPick(p.point.x, p.point.y) || (b && b.t === view.pick && view.onCandle(b, p.point.y))) view.pick = null;
+          else if (b && done(b) && view.onCandle(b, p.point.y)) {
+            view.pick = b.t;
+            fp.grab(b.t);
+          } else return;
+          want(true);
+          view.update();
+          ctx.legendSoon?.();
+          return;
+        }
         if (!b || !done(b)) return;
         const st = fp.state(b.t, nOf(b.t));
         if (st === "heavy" || st === "wait") {
@@ -1190,9 +1204,13 @@ export const INDICATORS = {
       ctx.chart.subscribeClick(onClick);
       const visibleCounts = () => {
         const r = ts.getVisibleLogicalRange();
-        const out = { ok: 0, live: 0, loading: 0, wait: 0, heavy: 0 };
+        const out = { ok: 0, live: 0, loading: 0, wait: 0, heavy: 0, db: 0 };
         if (!r || !fp) return out;
-        for (let i = Math.max(0, Math.floor(r.from)); i <= Math.min(bars.length - 1, Math.ceil(r.to)); i++) if (done(bars[i])) out[fp.state(bars[i].t, nOf(bars[i].t))]++;
+        for (let i = Math.max(0, Math.floor(r.from)); i <= Math.min(bars.length - 1, Math.ceil(r.to)); i++) {
+          if (!done(bars[i])) continue;
+          out[fp.state(bars[i].t, nOf(bars[i].t))]++;
+          if (fp.fromDb(bars[i].t)) out.db++;
+        }
         return out;
       };
       return {
@@ -1208,16 +1226,24 @@ export const INDICATORS = {
           if (flow.state === "none") return head(flow.why);
           if (!fp) return head(flow.state === "error" ? `바이낸스에서 못 받음 (${flow.error})` : "바이낸스 종목 찾는 중…");
           const bs = ts.options().barSpacing ?? 6;
-          if (bs < FP_MIN_SPACING) return head(`확대하면 보여요 (봉 간격 ${Math.round(bs)}px → ${FP_MIN_SPACING}px부터) · 그 전에는 안 받아요`);
-          const k = visibleCounts();
+          const far = bs < FP_MIN_SPACING;
+          const pb = far && view.pick != null ? bars.find((x) => x.t === view.pick && done(x)) : null;
+          if (far && !pb) return head(`확대하면 보여요 (봉 간격 ${Math.round(bs)}px → ${FP_MIN_SPACING}px부터) · 멀리서는 봉을 누르면 그 봉만 받아서 크게 보여줘요`);
           const parts = [];
-          if (k.ok + k.live) parts.push(`다 받음 ${k.ok + k.live}봉`);
-          if (k.loading) parts.push(`받는 중 ${k.loading}봉`);
-          if (k.wait) parts.push(`차례 ${k.wait}봉`);
-          if (k.heavy) parts.push(`무거움 ${k.heavy}봉 (눌러서 받기)`);
+          if (pb) {
+            const st = fp.state(pb.t, nOf(pb.t));
+            const how = st === "ok" ? `다 받음${fp.fromDb(pb.t) ? " (PC에 저장된 것)" : ""}` : st === "live" ? "지금 봉 (실시간)" : st === "loading" ? `받는 중 ${Math.round(fp.progress(pb.t) * 100)}%` : fp.candle(pb.t)?.db === "checking" ? "PC에서 찾는 중" : "차례 기다림";
+            parts.push(`누른 봉 ${how} · 다시 누르면 닫기`);
+          } else {
+            const k = visibleCounts();
+            if (k.ok + k.live) parts.push(`다 받음 ${k.ok + k.live}봉${k.db ? ` (PC에 저장된 것 ${k.db})` : ""}`);
+            if (k.loading) parts.push(`받는 중 ${k.loading}봉`);
+            if (k.wait) parts.push(`차례 ${k.wait}봉`);
+            if (k.heavy) parts.push(`무거움 ${k.heavy}봉 (눌러서 받기)`);
+          }
           const out = [{ label: "Footprint", value: `${parts.join(" · ") || "—"} · 요청 ${fp.usedPerMin()}/${P.rate ?? 40} (1분)`, color: inst.color }];
           if (fp.error) out.push({ label: "", value: `바이낸스: ${fp.error} (15초 뒤 다시)`, color: "#ff6b6b" });
-          const b = bars[i];
+          const b = pb ?? bars[i];
           const c = b && done(b) ? fp.candle(b.t) : null;
           if (c?.count && view.step) {
             const B = c.bin?.step === view.step ? c.bin : null;

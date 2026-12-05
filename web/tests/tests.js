@@ -1872,6 +1872,53 @@ section("풋프린트 (0.48.0)");
   check("바이낸스 체결 묶음 요청은 무게 20 · 과거 봉 받기 몫 안에서", bnSrc.includes("await takeBudget(20, true);"), true);
 }
 
+// ── 0.50.0: 풋프린트 PC 저장 (1분 조각) ──
+section("풋프린트 PC 저장 (0.50.0)");
+{
+  const FP = await import("../flow/footprint.js");
+  const { invoke } = await import("../platform.js");
+  const btc = new Map([[42000.3, [1.5, 0]], [42000.7, [0, 2]], [42003.1, [0.25, 0.5]]]);
+  const e1 = FP.encodePiece(7, btc);
+  check("1분 조각 글자: BTC 4만 → 1달러 칸 (42000.3 · 42000.7 → 한 칸), 0은 빈칸", e1 === "7|0|42000|0:1.5:2,3:0.25:0.5" ? 1 : 0, 1);
+  const d1 = FP.decodePiece(e1);
+  check("글자 → 다시: 체결 7개 · 칸 가운데 가격 42000.5 · 42003.5", [d1.n, ...[...d1.prices.keys()], ...d1.prices.get(42000.5)], [7, 42000.5, 42003.5, 1.5, 2]);
+  const o = FP.decodePiece(FP.encodePiece(1, new Map([[0.9341, [3, 0]], [0.9345, [0, 1]]])));
+  const bo = FP.binPrices(o.prices, 0.0005);
+  const br = FP.binPrices(new Map([[0.9341, [3, 0]], [0.9345, [0, 1]]]), 0.0005);
+  check("0.93 코인: 0.00001 칸으로 저장 → 화면 칸(0.0005)으로 묶으면 저장 전과 같음", bo.rows.flatMap((r) => [r.k, r.b, r.s]), br.rows.flatMap((r) => [r.k, r.b, r.s]));
+  check("체결 없던 분 = '0|' · 빈 글자는 못 읽음(null)", [FP.encodePiece(0, new Map()) === "0|" ? 1 : 0, FP.decodePiece("0|")?.prices.size, FP.decodePiece("") == null ? 1 : 0], [1, 0, 1]);
+  // 3분봉 하나를 받아 끝냄 → 1분 조각 3개로 저장 → 1분봉 가게가 PC에서 채움 (바이낸스에 안 물음)
+  await invoke("db_delete", { sym: "TESTFP", tf: null });
+  const s3 = new FP.FootprintStore("TESTFP", "3m", 180);
+  const t0 = 1700000100 - (1700000100 % 180);
+  const c3 = s3.candle(t0);
+  s3.add(c3, { a: 1, p: 100.12, q: 1, T: t0 * 1000 + 5000, m: false });
+  s3.add(c3, { a: 2, p: 100.13, q: 2, T: t0 * 1000 + 6000, m: false });
+  s3.add(c3, { a: 3, p: 100.5, q: 4, T: (t0 + 150) * 1000, m: true });
+  c3.done = true;
+  s3.save(c3);
+  clearTimeout(s3.saveTimer);
+  await s3.flushSave();
+  const rows = await invoke("fp_get", { sym: "TESTFP", from: t0, to: t0 + 180 });
+  check("저장: 3분봉 하나 → 1분 조각 3개 (체결 없던 둘째 분 = '0|')", [rows.length, rows[1]?.[1] === "0|" ? 1 : 0, rows.map((r) => r[0] - t0)].flat(), [3, 1, 0, 60, 120]);
+  const s1 = new FP.FootprintStore("TESTFP", "1m", 60);
+  s1.checkDb([t0, t0 + 60, t0 + 120, t0 + 180]);
+  for (let i = 0; i < 30 && !s1.candles.get(t0)?.done; i++) await new Promise((r) => setTimeout(r, 100));
+  const a = s1.candles.get(t0);
+  const sum = (c, k) => [...c.prices.values()].reduce((x, v) => x + v[k], 0);
+  check("1분봉에서 PC로 채움: 첫 분 매수 3 · 체결 2 · 둘째 분 빈 봉 · 셋째 분 매도 4 (다 '다 받음')", [a?.done ? 1 : 0, a?.fromDb ? 1 : 0, sum(a, 0), a?.count, s1.candles.get(t0 + 60)?.done ? 1 : 0, s1.candles.get(t0 + 60)?.count, sum(s1.candles.get(t0 + 120), 1)], [1, 1, 3, 2, 1, 0, 4]);
+  check("저장 안 된 분(넷째)은 PC에 없음 → 바이낸스에서 받을 차례", s1.candles.get(t0 + 180)?.db === "miss" ? 1 : 0, 1);
+  await invoke("db_delete", { sym: "TESTFP", tf: null });
+  // 멀리서 누르기: 봉 위아래 끝 12px 안만 봉, 연 칸 안을 누르면 닫기
+  const v = new FP.FootprintView(() => null);
+  v.series = { priceToCoordinate: (p) => 1000 - p * 10 };
+  const bar = { h: 50, l: 40 };
+  check("멀리서 누르기: 봉(y 500~600)에서 12px 안만 → 489 · 550 · 611 예, 487 · 613 아니오", [489, 550, 611, 487, 613].map((y) => (v.onCandle(bar, y) ? 1 : 0)), [1, 1, 1, 0, 0]);
+  v.pickRect = { left: 100, top: 200, right: 290, bottom: 400 };
+  check("연 칸 안을 누르면 닫기 (칸 밖은 아님)", [v.inPick(150, 300) ? 1 : 0, v.inPick(50, 300) ? 1 : 0, v.inPick(150, 410) ? 1 : 0], [1, 0, 0]);
+  check("크게 보는 폭 190px (매도 × 매수 글자가 들어감: 칸 폭 84px 이상)", FP.PICK_W - 9 >= 84 ? 1 : 0, 1);
+}
+
 // ── 0.49.0: 자동 박스 ──
 section("자동 박스 (0.49.0)");
 {

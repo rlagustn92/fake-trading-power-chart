@@ -4,14 +4,19 @@
 //   → 화면에 보이는 봉만, 최근 봉부터, 1분에 정한 횟수까지만. 어림 요청 수가 정한 값보다 큰 봉은 "무거움" → 그 봉을 누르면 받는다.
 // - 켜 둔 동안은 실시간 체결(웹소켓, 요청 무게 없음)로 지금 봉을 쌓는다. 받는 중에 들어온 체결은 모아 뒀다가 번호로 이어 붙인다
 //   (체결 묶음 번호는 종목마다 1씩 늘어난다 → 겹침·빠짐을 번호로 안다).
-// - 메모리에만 (종목·봉마다 300개까지), 차트 저장소와 따로.
+// - 0.50.0 (사용자: "다시 업뎃하고 껐다 키니까 그냥 다시 받네?" → 1분 조각으로, 지우지 않고 계속 쌓기로):
+//   다 끝난 봉은 PC(차트 저장소 market.db의 footprint 표)에 1분 조각으로 저장한다. 보이는 지난 봉은 먼저 PC에서 찾고,
+//   그 봉의 1분 조각이 다 있으면 받지 않는다 → 다시 켜도, 봉 간격을 바꿔도(1분봉에서 받은 것을 5분 · 15분봉에서) 다시 안 받는다.
+//   가격은 가격의 0.005% 이하 칸(10의 거듭제곱)으로 묶어 저장한다 (화면에서 가장 크게 확대한 칸보다 작다). 메모리에는 종목·봉마다 300개까지.
 import * as BN from "../sources/binance.js";
+import { invoke } from "../platform.js";
 import { upColor, downColor, rgba } from "../core/colors.js";
 import { qty, qtySigned } from "../ui/format.js";
 
 const KEEP = 300; // 저장해 두는 봉 수 (종목·봉마다)
 const BUF_MAX = 200000; // 받는 중에 모아 두는 실시간 체결 (넘으면 버리고 요청으로 따라잡는다)
-export const MIN_SPACING = 50; // 봉 간격이 이보다 좁으면 안 그린다 (글자가 안 들어감)
+export const MIN_SPACING = 50; // 봉 간격이 이보다 좁으면 안 그린다 (글자가 안 들어감) → 그때는 누른 봉 하나만 크게
+export const PICK_W = 190; // 멀리서 누른 봉을 크게 보여 주는 폭 (px)
 const ROW_PX = 16; // 가격 칸 높이 목표 (px)
 const stores = new Map(); // `${sym}|${tf}` → Store
 
@@ -69,10 +74,52 @@ export function imbalances(rows, ratio = 3) {
   });
 }
 
+/** 저장할 때 가격을 묶는 칸 q = 10^qe: 가격의 0.005% 이하인 10의 거듭제곱 (BTC 4만 → 1, 0.93 → 0.00001) */
+export const pieceQe = (p) => Math.floor(Math.log10(p * 0.00005));
+const fmtQ = (x) => (x ? String(+x.toPrecision(9)) : "");
+
+/**
+ * 1분 조각 → 글자 (PC 저장용, 0.50.0): "체결 수|qe|k0|dk:매수:매도,…" (가격 칸 k = floor(가격 ÷ q), dk = k − k0, 0은 빈칸).
+ * 체결이 없던 분은 "0|". prices = Map(가격 → [매수, 매도])
+ */
+export function encodePiece(n, prices) {
+  if (!prices.size) return `${n}|`;
+  const qe = pieceQe([...prices.keys()][0]);
+  const q = 10 ** qe;
+  const m = new Map();
+  for (const [p, [b, s]] of prices) {
+    const k = Math.floor(p / q + 1e-6);
+    const x = m.get(k);
+    if (x) {
+      x[0] += b;
+      x[1] += s;
+    } else m.set(k, [b, s]);
+  }
+  const ks = [...m.keys()].sort((a, b) => a - b);
+  return `${n}|${qe}|${ks[0]}|` + ks.map((k) => `${k - ks[0]}:${fmtQ(m.get(k)[0])}:${fmtQ(m.get(k)[1])}`).join(",");
+}
+
+/** 글자 → {n, prices: Map(칸 가운데 가격 → [매수, 매도])}. 못 읽으면 null */
+export function decodePiece(d) {
+  const f = String(d ?? "").split("|");
+  const n = +f[0];
+  if (f[0] === "" || !Number.isFinite(n)) return null;
+  const prices = new Map();
+  if (f.length < 4 || !f[3]) return { n, prices };
+  const q = 10 ** +f[1];
+  const k0 = +f[2];
+  for (const row of f[3].split(",")) {
+    const [dk, b, s] = row.split(":");
+    prices.set((k0 + +dk + 0.5) * q, [+b || 0, +s || 0]);
+  }
+  return { n, prices };
+}
+
 /** 지난 봉을 받는 데 드는 요청 어림: 봉의 체결 수 × (체결 묶음 ÷ 체결 비율) ÷ 1,000. 체결 수를 아직 모르면 null */
 export const estRequests = (n, ratio) => (n > 0 ? Math.max(1, Math.ceil((n * ratio) / 1000)) : null);
 
-class Store {
+/** 종목·봉 하나의 풋프린트 (시험에서도 직접 만든다 → 실시간 연결 없이) */
+export class FootprintStore {
   constructor(sym, tf, sec) {
     this.sym = sym;
     this.tf = tf;
@@ -86,6 +133,8 @@ class Store {
     this.active = new Set(); // 받기로 한 봉 t (가벼운 보이는 봉 · 누른 봉) → 이 봉의 실시간 체결만 모아 둔다
     this.limit = { rate: 40, auto: 30 };
     this.spent = []; // 요청 시각 ms (1분 창)
+    this.pending = []; // PC에 저장할 1분 조각 [[t, 글자]]
+    this.saveTimer = 0;
     this.running = false;
     this.err = "";
     this.errAt = 0;
@@ -117,7 +166,8 @@ class Store {
   candle(t) {
     let c = this.candles.get(t);
     if (!c) {
-      c = { t, S: t * 1000, E: (t + this.sec) * 1000, prices: new Map(), from: null, cursor: t * 1000, done: false, caught: false, buf: [], count: 0, lastT: null, req: 0, ver: 0, force: false, n: 0, bin: null };
+      // mins = 1분 조각 (PC 저장용), db = PC에서 찾기: null 아직 · checking 묻는 중 · hit 있음 · miss 없음 · skip 안 찾음
+      c = { t, S: t * 1000, E: (t + this.sec) * 1000, prices: new Map(), mins: new Map(), from: null, cursor: t * 1000, done: false, caught: false, buf: [], count: 0, lastT: null, req: 0, ver: 0, force: false, n: 0, bin: null, db: null, fromDb: false, saved: false };
       this.candles.set(t, c);
       if (this.candles.size > KEEP) {
         const keep = new Set(this.want.map((w) => w.t));
@@ -139,6 +189,94 @@ class Store {
     c.lastT = r.T;
     c.from = r.a + 1;
     c.ver++;
+    // 1분 조각에도 (PC 저장용)
+    const mt = Math.floor(r.T / 60000) * 60;
+    let mm = c.mins.get(mt);
+    if (!mm) c.mins.set(mt, (mm = { n: 0, p: new Map() }));
+    mm.n++;
+    const y = mm.p.get(r.p);
+    if (y) y[side] += r.q;
+    else mm.p.set(r.p, side ? [0, r.q] : [r.q, 0]);
+  }
+  /** 다 끝난 봉 → 1분 조각으로 PC에. 체결이 없던 분도 "0|"로 (다음에 빈 분을 다시 묻지 않게) */
+  save(c) {
+    if (!c.done || c.saved || c.fromDb || this.sec % 60) return;
+    c.saved = true;
+    for (let mt = c.t; mt < c.t + this.sec; mt += 60) {
+      const mm = c.mins.get(mt);
+      this.pending.push([mt, mm ? encodePiece(mm.n, mm.p) : "0|"]);
+    }
+    c.mins = new Map(); // 저장했으니 비움
+    if (!this.saveTimer) this.saveTimer = setTimeout(() => this.flushSave(), 1500);
+  }
+  async flushSave() {
+    this.saveTimer = 0;
+    const rows = this.pending.splice(0);
+    try {
+      for (let i = 0; i < rows.length; i += 2000) await invoke("fp_put", { sym: this.sym, rows: rows.slice(i, i + 2000) });
+    } catch (e) {
+      console.warn("[footprint] PC에 저장 못 함", e);
+    }
+  }
+  /** 보이는 봉 중 아직 안 찾아본 지난 봉 → PC에서 찾기 (지금 봉 · 받기 시작한 봉은 안 찾음) */
+  checkDb(ts) {
+    const now = Date.now();
+    const list = [];
+    for (const t of ts) {
+      const c = this.candle(t);
+      if (c.db != null) continue;
+      if (this.sec % 60 || c.done || c.count || c.req || c.E > now - 2000) c.db = "skip";
+      else {
+        c.db = "checking";
+        list.push(c);
+      }
+    }
+    if (list.length) this.loadDb(list);
+  }
+  async loadDb(list) {
+    list.sort((a, b) => a.t - b.t);
+    const got = new Map();
+    // 한 번에 1분 조각 2만 개까지 → 넓으면 나눠 묻기
+    for (let i = 0; i < list.length; ) {
+      let j = i;
+      while (j + 1 < list.length && list[j + 1].t + this.sec - list[i].t <= 20000 * 60) j++;
+      try {
+        const rows = (await invoke("fp_get", { sym: this.sym, from: list[i].t, to: list[j].t + this.sec })) ?? [];
+        for (const [t, d] of rows) got.set(t, d);
+      } catch (e) {
+        console.warn("[footprint] PC에서 못 읽음", e);
+      }
+      i = j + 1;
+    }
+    for (const c of list) {
+      if (c.db !== "checking") continue;
+      const pieces = [];
+      for (let mt = c.t; mt < c.t + this.sec; mt += 60) {
+        const x = got.has(mt) ? decodePiece(got.get(mt)) : null;
+        if (!x) break;
+        pieces.push(x);
+      }
+      if (pieces.length * 60 < this.sec || c.done || c.count || c.req) {
+        c.db = "miss";
+        continue;
+      }
+      c.db = "hit";
+      for (const x of pieces) {
+        c.count += x.n;
+        for (const [p, bs] of x.prices) {
+          const y = c.prices.get(p);
+          if (y) {
+            y[0] += bs[0];
+            y[1] += bs[1];
+          } else c.prices.set(p, [bs[0], bs[1]]);
+        }
+      }
+      c.done = c.fromDb = true;
+      c.buf = [];
+      c.ver++;
+    }
+    this.ping();
+    this.run();
   }
   /** 모아 둔 실시간 체결 중 이어지는 것 붙이기 */
   flush(c) {
@@ -163,6 +301,7 @@ class Store {
     if (prev && !prev.done && prev.from === tr.a && !prev.buf.length) {
       prev.done = true; // 앞 봉의 다음 체결이 이 봉 첫 체결 → 앞 봉 끝
       prev.ver++;
+      this.save(prev);
     }
     if (!this.candles.has(t) && t + this.sec <= Date.now() / 1000 - this.sec) return; // 한참 지난 봉 (늦게 온 체결)
     const c = this.candle(t);
@@ -222,6 +361,7 @@ class Store {
     c.ver++;
   }
   needs(c, est) {
+    if (c.db === "checking") return false; // PC에서 찾는 중
     if (this.upToDate(c)) return false;
     if (c.caught && !c.buf.length) return false;
     return c.force || c.from != null || (est != null && est <= this.limit.auto);
@@ -251,6 +391,7 @@ class Store {
         await this.gate();
         if (!this.subs.size) break;
         await this.step(c);
+        if (c.done) this.save(c);
         this.err = "";
         this.ping();
       }
@@ -294,7 +435,7 @@ function tidy() {
 export function openFootprint(sym, tf, sec, onChange) {
   const key = `${sym}|${tf}`;
   let s = stores.get(key);
-  if (!s) stores.set(key, (s = new Store(sym, tf, sec)));
+  if (!s) stores.set(key, (s = new FootprintStore(sym, tf, sec)));
   const listen = () => onChange?.();
   s.attach(listen);
   return {
@@ -307,15 +448,19 @@ export function openFootprint(sym, tf, sec, onChange) {
       s.want = list.map((x) => ({ t: x.t, est: estRequests(x.n, s.ratio) }));
       s.active = new Set(s.want.filter((w) => w.est != null && w.est <= s.limit.auto).map((w) => w.t));
       for (const x of list) if (x.n) s.candle(x.t).n = x.n;
+      s.checkDb(list.map((x) => x.t));
       s.run();
     },
     grab(t) {
       const c = s.candle(t);
       c.force = true;
       if (!s.want.some((w) => w.t === t)) s.want.unshift({ t, est: 0 });
+      s.checkDb([t]);
       s.run();
     },
     candle: (t) => s.candles.get(t) ?? null,
+    /** PC에 저장해 둔 것에서 채운 봉인가 */
+    fromDb: (t) => !!s.candles.get(t)?.fromDb,
     est: (n) => estRequests(n, s.ratio),
     state(t, n) {
       const c = s.candles.get(t);
@@ -358,13 +503,15 @@ function binned(c, step, mult) {
 
 /**
  * 그리는 것 (가격 창 맨 위). get() → {bars, fp, mult, hidden(bar), ratio, show} 또는 null
- * 봉 간격이 MIN_SPACING보다 좁으면 안 그린다 (범례가 "확대하면 보여요")
+ * 봉 간격이 MIN_SPACING보다 좁으면 안 그린다 (범례가 "확대하면 보여요"). 그때는 누른 봉(pick) 하나만 PICK_W 폭으로
  */
 export class FootprintView {
   constructor(get) {
     this.get = get;
     this.zoomOk = false;
     this.step = null;
+    this.pick = null; // 멀리서 누른 봉 t (0.50.0)
+    this.pickRect = null; // 그 칸 자리 (다시 누르면 닫기)
     // "normal" = 봉 바로 위, 이평선 · VWMA · VWAP 같은 지표 선보다는 아래 (0.49.0, 사용자: 지금 봉이 이평선에 닿았나 봐야 하는데 칸이 선을 가렸다)
     // → 선이 칸 위로 지나가고, 칸(체결이 있던 가격)이 선에 걸쳐 있으면 그 봉이 선 가격에서 거래된 것
     this._views = [{ zOrder: () => "normal", renderer: () => ({ draw: (t) => this.draw(t) }) }];
@@ -392,12 +539,13 @@ export class FootprintView {
     return niceStep(((price * 0.01) / Math.abs(y2 - y1)) * ROW_PX);
   }
   draw(target) {
+    this.pickRect = null;
     const g = this.get();
     if (!g || !this.chart || !g.bars.length) return;
     const ts = this.chart.timeScale();
     const bs = ts.options().barSpacing ?? 6;
     this.zoomOk = bs >= MIN_SPACING;
-    if (!this.zoomOk) return;
+    if (!this.zoomOk) return this.drawPick(target, g, ts);
     const r = ts.getVisibleLogicalRange();
     if (!r) return;
     const i0 = Math.max(0, Math.floor(r.from));
@@ -405,98 +553,153 @@ export class FootprintView {
     const step = this.stepFor(g.bars[i1].c);
     this.step = step;
     if (!step) return;
-    const up = upColor();
-    const dn = downColor();
-    const yOf = (p) => this.series.priceToCoordinate(p);
+    const W = Math.min(bs * 0.92, 220);
     target.useMediaCoordinateSpace(({ context: ctx }) => {
       for (let i = i0; i <= i1; i++) {
         const b = g.bars[i];
         if (g.hidden(b)) continue;
         const x = ts.logicalToCoordinate(i);
-        if (x == null) continue;
-        const W = Math.min(bs * 0.92, 220);
-        const left = x - W / 2;
-        const c = g.fp.candle(b.t);
-        const st = g.fp.state(b.t, g.n(b.t));
-        const yHi = yOf(b.h);
-        const yLo = yOf(b.l);
-        if (yHi == null || yLo == null) continue;
-        if (!c || !c.count) {
-          // 아직 없음: 봉 위에 상태 글자만 (봉 폭에 맞는 가장 긴 글자 → 옆 봉 글자와 겹치지 않게)
-          const est = g.fp.est(g.n(b.t));
-          const texts = st === "heavy" ? [`무거움 · 누르면 받기 (요청 약 ${est}번)`, "무거움 · 누르면 받기", `무거움 ${est}번`, "무거움"] : st === "loading" ? ["받는 중…", "받는 중"] : ["차례 기다림", "차례"];
-          label(ctx, texts, x, yHi - 6, "#a0a6ae", W);
-          continue;
-        }
-        const B = binned(c, step, g.mult);
-        if (!B.rows.length) continue;
-        const top = yOf((B.rows[0].k + 1) * step);
-        const bot = yOf(B.rows[B.rows.length - 1].k * step);
-        if (top == null || bot == null) continue;
-        // 바탕: 봉을 덮는 어두운 칸 + 왼쪽에 얇은 봉
-        ctx.fillStyle = "rgba(11,13,16,0.86)";
-        ctx.fillRect(left, Math.min(top, yHi) - 1, W, Math.max(bot, yLo) - Math.min(top, yHi) + 2);
-        const yo = yOf(b.o);
-        const yc = yOf(b.c);
-        const col = b.c >= b.o ? up : dn;
-        ctx.fillStyle = col;
-        ctx.fillRect(left + 3, Math.min(yHi, yLo), 1, Math.abs(yLo - yHi));
-        if (yo != null && yc != null) ctx.fillRect(left + 2, Math.min(yo, yc), 3, Math.max(1, Math.abs(yc - yo)));
-        const cellL = left + 8;
-        const cellW = W - 9;
-        const mid = cellL + cellW / 2;
-        let maxD = 0;
-        for (const row of B.rows) maxD = Math.max(maxD, Math.abs(row.b - row.s));
-        const imb = g.imbalance ? imbalances(B.rows, g.ratio) : null;
-        B.rows.forEach((row, k) => {
-          const y1 = yOf((row.k + 1) * step);
-          const y2 = yOf(row.k * step);
-          if (y1 == null || y2 == null) return;
-          const h = Math.abs(y2 - y1);
-          const yt = Math.min(y1, y2);
-          const d = row.b - row.s;
-          ctx.fillStyle = rgba(d >= 0 ? up : dn, 0.1 + (maxD > 0 ? (0.5 * Math.abs(d)) / maxD : 0));
-          ctx.fillRect(cellL, yt + 0.5, cellW, Math.max(1, h - 1));
-          if (k === B.poc) {
-            ctx.strokeStyle = "#ffb020";
-            ctx.lineWidth = 1;
-            ctx.strokeRect(Math.round(cellL) + 0.5, Math.round(yt) + 0.5, Math.round(cellW) - 1, Math.max(1, Math.round(h) - 1));
-          }
-          if (h < 10) return;
-          const fs = Math.min(11, Math.floor(h - 3));
-          ctx.textBaseline = "middle";
-          const ym = yt + h / 2;
-          if (g.show === "delta" || cellW < 84) {
-            ctx.font = `${fs}px "Segoe UI", sans-serif`;
-            ctx.textAlign = "center";
-            ctx.fillStyle = d >= 0 ? up : dn;
-            ctx.fillText(qtySigned(d), mid, ym);
-            return;
-          }
-          const ib = imb?.[k];
-          ctx.font = `${ib?.sell ? "bold " : ""}${fs}px "Segoe UI", sans-serif`;
-          ctx.textAlign = "right";
-          ctx.fillStyle = ib?.sell ? dn : "#d5d9de";
-          ctx.fillText(qty(row.s), mid - 5, ym);
-          ctx.font = `${fs}px "Segoe UI", sans-serif`;
-          ctx.textAlign = "center";
-          ctx.fillStyle = "#6b7280";
-          ctx.fillText("×", mid, ym);
-          ctx.font = `${ib?.buy ? "bold " : ""}${fs}px "Segoe UI", sans-serif`;
-          ctx.textAlign = "left";
-          ctx.fillStyle = ib?.buy ? up : "#d5d9de";
-          ctx.fillText(qty(row.b), mid + 5, ym);
-        });
-        // 아래: 델타 · 거래량 (받는 중이면 몇 %)
-        const D = B.buy - B.sell;
-        const yb = Math.max(bot, yLo) + 12;
-        const pct = `${Math.round(g.fp.progress(b.t) * 100)}%`;
-        const V = `V ${qty(B.buy + B.sell)}`;
-        const vs = st === "loading" ? [`${V} · 받는 중 ${pct}`, `${V} · ${pct}`, pct] : st === "heavy" ? [`${V} · 누르면 마저`, `${V} · 누르기`, V] : [V];
-        label(ctx, `Δ ${qtySigned(D)}`, x, yb, D >= 0 ? up : dn, W);
-        label(ctx, vs, x, yb + 13, "#a0a6ae", W);
+        if (x != null) this.drawOne(ctx, g, b, x, W, step);
       }
     });
+  }
+  /**
+   * 멀리서(봉 간격이 좁을 때) 누른 봉 하나만 PICK_W 폭으로 크게 (0.50.0, 사용자: "멀리서 볼 때 캔들 누르면 풋프린트 볼 수 있게").
+   * 칸은 그 봉 가운데에 → 이평선 · VWMA 선이 칸 위로 지나가는 자리가 그 봉 자리의 선 가격. 화면 끝이면 안으로 밀고, 그때는 누른 봉에 테두리
+   */
+  drawPick(target, g, ts) {
+    if (this.pick == null) return;
+    const i = g.bars.findIndex((b) => b.t === this.pick);
+    const b = g.bars[i];
+    if (!b || g.hidden(b)) return;
+    const x0 = ts.logicalToCoordinate(i);
+    const step = this.stepFor(b.c);
+    this.step = step;
+    if (x0 == null || !step) return;
+    const W = PICK_W;
+    const x = Math.max(W / 2 + 2, Math.min(ts.width() - W / 2 - 2, x0));
+    target.useMediaCoordinateSpace(({ context: ctx }) => {
+      const R = this.drawOne(ctx, g, b, x, W, step, true);
+      if (!R) return;
+      ctx.strokeStyle = "#ffb020";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(Math.round(R.left) + 0.5, Math.round(R.top) + 0.5, Math.round(R.right - R.left) - 1, Math.round(R.bottom - R.top) - 1);
+      label(ctx, "다시 누르면 닫기", x, R.top - 9, "#ffb020", W);
+      if (Math.abs(x - x0) > 1) {
+        const yH = this.series.priceToCoordinate(b.h);
+        const yL = this.series.priceToCoordinate(b.l);
+        if (yH != null && yL != null) {
+          const w = Math.max(6, (ts.options().barSpacing ?? 6) * 0.9);
+          ctx.strokeRect(Math.round(x0 - w / 2) + 0.5, Math.round(Math.min(yH, yL) - 3) + 0.5, Math.round(w), Math.round(Math.abs(yL - yH) + 6));
+        }
+      }
+      this.pickRect = { left: R.left, top: R.top - 18, right: R.right, bottom: R.bottom + 30 };
+    });
+  }
+  /** y가 봉 b 위아래 끝에서 12px 안인가 (멀리서 누르기: 좁은 봉도 누르기 쉽게) */
+  onCandle(b, y) {
+    const yH = this.series?.priceToCoordinate(b.h);
+    const yL = this.series?.priceToCoordinate(b.l);
+    return yH != null && yL != null && y >= Math.min(yH, yL) - 12 && y <= Math.max(yH, yL) + 12;
+  }
+  /** (x, y)가 크게 연 칸 안인가 */
+  inPick(x, y) {
+    const R = this.pickRect;
+    return !!R && x >= R.left && x <= R.right && y >= R.top && y <= R.bottom;
+  }
+  /** 봉 하나 (x = 가운데, W = 폭) → 그린 바탕 {left, top, right, bottom} (칸이 아직 없으면 상태 글자 자리) */
+  drawOne(ctx, g, b, x, W, step, picked = false) {
+    const up = upColor();
+    const dn = downColor();
+    const yOf = (p) => this.series.priceToCoordinate(p);
+    const left = x - W / 2;
+    const c = g.fp.candle(b.t);
+    const st = g.fp.state(b.t, g.n(b.t));
+    const yHi = yOf(b.h);
+    const yLo = yOf(b.l);
+    if (yHi == null || yLo == null) return null;
+    if (!c || !c.count) {
+      // 아직 없음: 봉 위에 상태 글자만 (봉 폭에 맞는 가장 긴 글자 → 옆 봉 글자와 겹치지 않게)
+      const est = g.fp.est(g.n(b.t));
+      const texts = c?.db === "checking" ? ["PC에서 찾는 중", "PC"] : st === "heavy" ? [`무거움 · 누르면 받기 (요청 약 ${est}번)`, "무거움 · 누르면 받기", `무거움 ${est}번`, "무거움"] : st === "loading" ? ["받는 중…", "받는 중"] : ["차례 기다림", "차례"];
+      const R = { left, top: yHi - 17, right: left + W, bottom: yHi + 4 };
+      if (picked) {
+        ctx.fillStyle = "rgba(11,13,16,0.86)";
+        ctx.fillRect(R.left, R.top, W, R.bottom - R.top);
+      }
+      label(ctx, texts, x, yHi - 6, "#a0a6ae", W);
+      return R;
+    }
+    const B = binned(c, step, g.mult);
+    if (!B.rows.length) return null;
+    const top = yOf((B.rows[0].k + 1) * step);
+    const bot = yOf(B.rows[B.rows.length - 1].k * step);
+    if (top == null || bot == null) return null;
+    // 바탕: 봉을 덮는 어두운 칸 + 왼쪽에 얇은 봉
+    const bgTop = Math.min(top, yHi) - 1;
+    const bgBot = Math.max(bot, yLo) + 1;
+    ctx.fillStyle = "rgba(11,13,16,0.86)";
+    ctx.fillRect(left, bgTop, W, bgBot - bgTop);
+    const yo = yOf(b.o);
+    const yc = yOf(b.c);
+    const col = b.c >= b.o ? up : dn;
+    ctx.fillStyle = col;
+    ctx.fillRect(left + 3, Math.min(yHi, yLo), 1, Math.abs(yLo - yHi));
+    if (yo != null && yc != null) ctx.fillRect(left + 2, Math.min(yo, yc), 3, Math.max(1, Math.abs(yc - yo)));
+    const cellL = left + 8;
+    const cellW = W - 9;
+    const mid = cellL + cellW / 2;
+    let maxD = 0;
+    for (const row of B.rows) maxD = Math.max(maxD, Math.abs(row.b - row.s));
+    const imb = g.imbalance ? imbalances(B.rows, g.ratio) : null;
+    B.rows.forEach((row, k) => {
+      const y1 = yOf((row.k + 1) * step);
+      const y2 = yOf(row.k * step);
+      if (y1 == null || y2 == null) return;
+      const h = Math.abs(y2 - y1);
+      const yt = Math.min(y1, y2);
+      const d = row.b - row.s;
+      ctx.fillStyle = rgba(d >= 0 ? up : dn, 0.1 + (maxD > 0 ? (0.5 * Math.abs(d)) / maxD : 0));
+      ctx.fillRect(cellL, yt + 0.5, cellW, Math.max(1, h - 1));
+      if (k === B.poc) {
+        ctx.strokeStyle = "#ffb020";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(Math.round(cellL) + 0.5, Math.round(yt) + 0.5, Math.round(cellW) - 1, Math.max(1, Math.round(h) - 1));
+      }
+      if (h < 10) return;
+      const fs = Math.min(11, Math.floor(h - 3));
+      ctx.textBaseline = "middle";
+      const ym = yt + h / 2;
+      if (g.show === "delta" || cellW < 84) {
+        ctx.font = `${fs}px "Segoe UI", sans-serif`;
+        ctx.textAlign = "center";
+        ctx.fillStyle = d >= 0 ? up : dn;
+        ctx.fillText(qtySigned(d), mid, ym);
+        return;
+      }
+      const ib = imb?.[k];
+      ctx.font = `${ib?.sell ? "bold " : ""}${fs}px "Segoe UI", sans-serif`;
+      ctx.textAlign = "right";
+      ctx.fillStyle = ib?.sell ? dn : "#d5d9de";
+      ctx.fillText(qty(row.s), mid - 5, ym);
+      ctx.font = `${fs}px "Segoe UI", sans-serif`;
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#6b7280";
+      ctx.fillText("×", mid, ym);
+      ctx.font = `${ib?.buy ? "bold " : ""}${fs}px "Segoe UI", sans-serif`;
+      ctx.textAlign = "left";
+      ctx.fillStyle = ib?.buy ? up : "#d5d9de";
+      ctx.fillText(qty(row.b), mid + 5, ym);
+    });
+    // 아래: 델타 · 거래량 (받는 중이면 몇 %)
+    const D = B.buy - B.sell;
+    const yb = Math.max(bot, yLo) + 12;
+    const pct = `${Math.round(g.fp.progress(b.t) * 100)}%`;
+    const V = `V ${qty(B.buy + B.sell)}`;
+    const vs = st === "loading" ? [`${V} · 받는 중 ${pct}`, `${V} · ${pct}`, pct] : st === "heavy" ? [`${V} · 누르면 마저`, `${V} · 누르기`, V] : [V];
+    label(ctx, `Δ ${qtySigned(D)}`, x, yb, D >= 0 ? up : dn, W);
+    label(ctx, vs, x, yb + 13, "#a0a6ae", W);
+    return { left, top: bgTop, right: left + W, bottom: bgBot };
   }
 }
 

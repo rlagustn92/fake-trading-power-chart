@@ -33,6 +33,10 @@ CREATE TABLE IF NOT EXISTS events (
   PRIMARY KEY (sym, kind, t)
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS footprint (
+  sym TEXT NOT NULL, t INTEGER NOT NULL, d TEXT NOT NULL,
+  PRIMARY KEY (sym, t)
+);
 ";
 
 impl Db {
@@ -219,7 +223,39 @@ pub async fn db_get_events(db: State<'_, Db>, sym: String) -> Result<Vec<(String
     .await
 }
 
-/// 종목 지우기. tf가 없으면 그 종목의 봉·분할·배당·기록 전부
+/// 풋프린트 1분 조각 넣기 (0.50.0). sym = 바이낸스 종목(BTCUSDT), rows = [(분 시작 t초, 글자)]
+/// 글자 모양은 `web/flow/footprint.js`의 `encodePiece` (화면이 만들고 읽는다, 여기는 넣고 꺼내기만)
+#[tauri::command]
+pub async fn fp_put(db: State<'_, Db>, sym: String, rows: Vec<(i64, String)>) -> Result<usize, String> {
+    check_key(&sym)?;
+    db.run(move |c| {
+        let tx = c.transaction()?;
+        {
+            let mut st = tx.prepare_cached("INSERT OR REPLACE INTO footprint (sym, t, d) VALUES (?1, ?2, ?3)")?;
+            for (t, d) in &rows {
+                st.execute(params![sym, t, d])?;
+            }
+        }
+        tx.commit()?;
+        Ok(rows.len())
+    })
+    .await
+}
+
+/// 풋프린트 1분 조각 읽기: from 이상 to 미만 (시간 순, 많아야 20,000개)
+#[tauri::command]
+pub async fn fp_get(db: State<'_, Db>, sym: String, from: i64, to: i64) -> Result<Vec<(i64, String)>, String> {
+    db.run(move |c| {
+        let mut st = c.prepare_cached("SELECT t, d FROM footprint WHERE sym = ?1 AND t >= ?2 AND t < ?3 ORDER BY t LIMIT 20000")?;
+        let rows = st
+            .query_map(params![sym, from, to], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    })
+    .await
+}
+
+/// 종목 지우기. tf가 없으면 그 종목의 봉·분할·배당·기록 전부 (이름이 같은 풋프린트도)
 #[tauri::command]
 pub async fn db_delete(db: State<'_, Db>, sym: String, tf: Option<String>) -> Result<(), String> {
     db.run(move |c| {
@@ -230,6 +266,7 @@ pub async fn db_delete(db: State<'_, Db>, sym: String, tf: Option<String>) -> Re
             None => {
                 c.execute("DELETE FROM bars WHERE sym = ?1", params![sym])?;
                 c.execute("DELETE FROM events WHERE sym = ?1", params![sym])?;
+                c.execute("DELETE FROM footprint WHERE sym = ?1", params![sym])?;
                 c.execute("DELETE FROM meta WHERE k LIKE ?1", params![format!("{sym}|%")])?;
             }
         }
@@ -313,6 +350,10 @@ mod tests {
             .unwrap();
         assert_eq!(n, 1);
         assert_eq!(close, 1.7);
+        c.execute("INSERT OR REPLACE INTO footprint VALUES ('BTCUSDT', 60, '3|0|100|0:1.5:,2::2')", []).unwrap();
+        c.execute("INSERT OR REPLACE INTO footprint VALUES ('BTCUSDT', 60, '0|')", []).unwrap();
+        let d: String = c.query_row("SELECT d FROM footprint WHERE sym='BTCUSDT' AND t=60", [], |r| r.get(0)).unwrap();
+        assert_eq!(d, "0|");
         drop(c);
         let _ = std::fs::remove_dir_all(dir);
     }
