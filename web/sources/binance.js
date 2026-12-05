@@ -14,7 +14,8 @@ const queue = createLimiter(2, 200);
 
 const toRow = (r) => ({ t: r[0] / 1000, o: +r[1], h: +r[2], l: +r[3], c: +r[4], v: +r[5] });
 // 진짜 매수·매도 (0.47.0): 봉의 10번째 값 = 시장가로 산 양(테이커 매수 거래량). 매도 = v − tb
-const toFlow = (r) => ({ ...toRow(r), tb: +r[9] });
+// n = 그 봉의 체결 수 (풋프린트가 받을 양을 미리 어림한다, 0.48.0)
+const toFlow = (r) => ({ ...toRow(r), tb: +r[9], n: +r[8] });
 
 // ── 바이낸스 한도 (0.12.1, 사용자와 정함 2026-11-01: "한도의 50%로") ──
 // IP 하나에 1분 동안 무게 2,400까지. 넘기면 429(경고), 계속 넘기면 418(IP를 몇 분~며칠 막음).
@@ -59,6 +60,28 @@ export async function klines(symbol, tf, { startSec = null, endSec = null, limit
     const m = /HTTP (418|429)/.exec(String(e?.message ?? e));
     if (m) coolUntil = Date.now() + (m[1] === "418" ? 5 * 60e3 : 60e3); // 너무 많이 보냈다 → 잠깐 전부 멈춤
     setSourceStatus("Binance", false);
+    throw e;
+  }
+}
+
+/**
+ * 체결 묶음 (풋프린트, 0.48.0): 같은 주문·같은 가격 체결을 하나로 묶은 것 → [{a 번호, p, q, T ms, m 매도}]. 요청마다 무게 20, 1,000개까지.
+ * startMs~endMs(1시간 안) 또는 fromId부터. 과거 봉 받기 몫(bulk) 안에서
+ */
+export async function aggTrades(symbol, { startMs = null, endMs = null, fromId = null, limit = 1000 } = {}) {
+  let url = `${REST}/fapi/v1/aggTrades?symbol=${symbol}&limit=${limit}`;
+  if (fromId != null) url += `&fromId=${fromId}`;
+  else {
+    if (startMs != null) url += `&startTime=${Math.floor(startMs)}`;
+    if (endMs != null) url += `&endTime=${Math.floor(endMs)}`;
+  }
+  await takeBudget(20, true);
+  try {
+    const rows = await queue(() => getJson(url));
+    return rows.map((r) => ({ a: r.a, p: +r.p, q: +r.q, T: r.T, m: !!r.m }));
+  } catch (e) {
+    const m = /HTTP (418|429)/.exec(String(e?.message ?? e));
+    if (m) coolUntil = Date.now() + (m[1] === "418" ? 5 * 60e3 : 60e3);
     throw e;
   }
 }
@@ -110,8 +133,12 @@ function ensureWs() {
         const k = d.k;
         const row = { t: k.t / 1000, o: +k.o, h: +k.h, l: +k.l, c: +k.c, v: +k.v };
         // 매수·매도 쪽(subscribeFlow)에만 시장가 매수량과 봉이 끝났는지를 더 준다 (차트 쪽 봉 모양은 그대로)
-        const fr = { ...row, tb: +k.V, x: !!k.x };
+        const fr = { ...row, tb: +k.V, n: +k.n, x: !!k.x };
         for (const cb of set) cb(cb.flow ? fr : row);
+      } else if (d.e === "aggTrade") {
+        // 풋프린트 (0.48.0): 체결 하나 {a 번호, p 가격, q 수량, T ms, m 매도(파는 쪽이 시장가)}
+        const tr = { a: d.a, p: +d.p, q: +d.q, T: d.T, m: !!d.m };
+        for (const cb of set) cb(tr);
       } else if (d.e === "24hrMiniTicker") {
         for (const cb of set) cb({ price: +d.c, prevClose: +d.o, ts: d.E / 1000 });
       }
@@ -145,5 +172,7 @@ export function subscribeFlow(symbol, tf, cb) {
   f.flow = true;
   return subscribe(`${symbol.toLowerCase()}@kline_${TF[tf]}`, f);
 }
+/** 풋프린트 (0.48.0): 체결 하나하나 실시간 {a, p, q, T, m} */
+export const subscribeAggTrade = (symbol, cb) => subscribe(`${symbol.toLowerCase()}@aggTrade`, cb);
 /** 현재가 (prevClose = 24시간 전 가격) */
 export const subscribeQuote = (symbol, cb) => subscribe(`${symbol.toLowerCase()}@miniTicker`, cb);

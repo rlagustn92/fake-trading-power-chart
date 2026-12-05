@@ -1846,10 +1846,36 @@ section("진짜 매수·매도 · 매물대 숫자 · 델타 (0.47.0)");
   check("바이낸스 봉 연결: 시장가 매수량은 매수·매도 쪽에만 (차트 봉 모양은 그대로)", bnSrc.includes("cb(cb.flow ? fr : row)") && bnSrc.includes("tb: +r[9]"), true);
 }
 
+// ── 0.48.0: 풋프린트 ──
+section("풋프린트 (0.48.0)");
+{
+  const FP = await import("../flow/footprint.js");
+  check("칸 크기: 깔끔한 값으로 올림 (0.37 → 0.5, 3 → 5, 12 → 20, 0.0021 → 0.0025)", [FP.niceStep(0.37), FP.niceStep(3), FP.niceStep(12), FP.niceStep(0.0021)], [0.5, 5, 20, 0.0025]);
+  // 가격 100.0~100.9 체결: 매수·매도 → 칸 0.5로 묶기
+  const prices = new Map([[100.1, [2, 1]], [100.4, [3, 0]], [100.6, [1, 5]], [100.9, [0, 4]]]);
+  const B = FP.binPrices(prices, 0.5);
+  check("칸 묶기: 위 칸(100.5~101) 매수 1 · 매도 9, 아래 칸(100~100.5) 매수 5 · 매도 1", B.rows.flatMap((r) => [r.lo, r.b, r.s]), [100.5, 1, 9, 100, 5, 1]);
+  check("칸 묶기: 합계 매수 6 · 매도 10, 가장 큰 칸(POC) = 위 칸", [B.buy, B.sell, B.poc], [6, 10, 0]);
+  const pepe = FP.binPrices(new Map([[0.0027, [1, 0]], [0.0028, [0, 1]]]), 0.0000001, 1000);
+  check("1000PEPE 가격은 1000으로 나눠 차트 가격 칸에", pepe.rows.map((r) => Math.round(r.lo * 1e7)), [28, 27]);
+  // 대각선 불균형: 위에서 아래로 k3 매수 30·매도 1 / k2 매수 5·매도 10 / k1 매수 2·매도 40
+  const rows = [{ k: 3, b: 30, s: 1 }, { k: 2, b: 5, s: 10 }, { k: 1, b: 2, s: 40 }];
+  const im = FP.imbalances(rows, 3);
+  check("불균형: k3 매수 30 ≥ 아래 칸 매도 10 × 3 → 매수 강함, k1 매도 40 ≥ 위 칸 매수 5 × 3 → 매도 강함", im.flatMap((x) => [x.buy ? 1 : 0, x.sell ? 1 : 0]), [1, 0, 0, 0, 0, 1]);
+  check("불균형: 비교할 칸이 비어 있으면(0) 세지 않음", FP.imbalances([{ k: 5, b: 10, s: 0 }, { k: 4, b: 0, s: 0 }], 3)[0].buy, false);
+  check("받을 요청 어림: 체결 7만 5천 × 0.5 ÷ 1,000 = 38번 · 체결 수 모르면 없음", [FP.estRequests(75000, 0.5), FP.estRequests(0, 0.5) == null], [38, true]);
+  const { INDICATORS, ORDER } = await import("../indicators/index.js");
+  const { EXPLAIN } = await import("../indicators/explain.js");
+  check("풋프린트 지표: 가격 창 · 거래량 있는 종목만 · 목록에(매물대 다음) · 설명 있음", [INDICATORS.footprint?.pane === "price" ? 1 : 0, INDICATORS.footprint?.needsVolume ? 1 : 0, ORDER.indexOf("footprint") === ORDER.indexOf("vpvr") + 1 ? 1 : 0, EXPLAIN.footprint?.one ? 1 : 0], [1, 1, 1, 1]);
+  check("풋프린트: 1분에 요청 기본 40번 (바이낸스 한도 무게 2,400 중 800)", INDICATORS.footprint.params.find((p) => p.key === "rate")?.def, 40);
+  const bnSrc = await (await fetch("../sources/binance.js")).text();
+  check("바이낸스 체결 묶음 요청은 무게 20 · 과거 봉 받기 몫 안에서", bnSrc.includes("await takeBudget(20, true);"), true);
+}
+
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {
-  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "ui/welcome", "whales/markets", "whales/panel", "whales/parse"];
+  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "ui/welcome", "whales/markets", "whales/panel", "whales/parse"];
   const broken = [];
   for (const m of MODULES) {
     try {

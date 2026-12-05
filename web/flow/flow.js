@@ -184,7 +184,7 @@ class Store {
   live(r) {
     const last = this.segs[this.segs.length - 1];
     if (!last) return; // 처음 받기가 지금 봉까지 받는다
-    this.rows.set(r.t, { t: r.t, o: r.o, h: r.h, l: r.l, c: r.c, v: r.v, tb: r.tb });
+    this.rows.set(r.t, { t: r.t, o: r.o, h: r.h, l: r.l, c: r.c, v: r.v, tb: r.tb, n: r.n });
     if (r.t >= last.lo && r.t <= last.hi + this.sec) last.hi = Math.max(last.hi, r.t);
     else if (r.t > last.hi + this.sec && r.t - last.hi <= CHUNK * this.sec) {
       // 연결이 끊겼다 이어졌다 → 지금 봉을 새 구간으로 두고 사이를 채운다 (멀리 떨어진 리플레이 구간이면 건드리지 않음)
@@ -257,6 +257,10 @@ export function openFlow(info, tf, onChange) {
     get source() {
       if (!h.sym) return "";
       return info.daily === "binance" ? "바이낸스 체결" : `바이낸스 ${h.sym.replace(/USDT$/, "")} 매수 비율`;
+    },
+    /** 그 봉 (바이낸스 값 그대로: 가격은 바이낸스 단위, n = 체결 수) */
+    row(t) {
+      return store?.rows.get(t) ?? null;
     },
     share(t) {
       const r = store?.rows.get(t);

@@ -8,6 +8,7 @@ import { findTriangle, triangleHistory } from "./triangle.js";
 import { upColor, downColor, rgba } from "../core/colors.js";
 import { guideIndicators, GUIDE_ORDER } from "./guides.js";
 import { openFlow, subTfFor } from "../flow/flow.js";
+import { openFootprint, FootprintView, MIN_SPACING as FP_MIN_SPACING } from "../flow/footprint.js";
 import { qty, qtySigned } from "../ui/format.js";
 
 // 오름·내림 색은 한국식·미국식 설정을 따른다 (core/colors.js, 0.13.0) → 그릴 때마다 읽는다
@@ -964,6 +965,136 @@ export const INDICATORS = {
     },
   },
 
+  // 풋프린트 (0.48.0, 사용자 요청 2026-12-05): 봉마다 가격 칸별 시장가 매도 × 매수 (바이낸스 체결 묶음). 확대했을 때 보이는 봉만 받는다 (flow/footprint.js)
+  footprint: {
+    short: "Footprint",
+    pane: "price",
+    params: [
+      { key: "show", label: "칸 글자", type: "select", def: "both", options: [["both", "매도 × 매수"], ["delta", "칸 델타만"]], tip: "매도 × 매수 = 왼쪽이 시장가로 판 양, 오른쪽이 시장가로 산 양\n칸 델타만 = 매수 − 매도 하나 (봉이 좁을 때도 이렇게 나와요)" },
+      { key: "imbalance", label: "불균형 굵게", type: "bool", def: true, tip: "한 칸의 매수가 바로 아래 칸 매도의 N배 이상이면 매수 숫자를 굵은 양봉 색으로,\n한 칸의 매도가 바로 위 칸 매수의 N배 이상이면 매도 숫자를 굵은 음봉 색으로 (대각선 비교)" },
+      { key: "ratio", label: "불균형 배수", def: 3, min: 1.5, max: 10, step: 0.5, tip: "불균형으로 볼 배수 (3 = 흔히 쓰는 값)" },
+      { key: "rate", label: "1분에 요청", def: 40, min: 5, max: 55, tip: "바이낸스에 체결을 1분에 몇 번까지 물어볼지 (한 번에 1,000개, 무게 20)\n바이낸스 한도는 1분에 무게 2,400 → 40번이면 800 (차트 받기 몫을 남겨요)" },
+      { key: "auto", label: "알아서 받을 봉 (요청 수)", def: 30, min: 1, max: 300, tip: "어림 요청 수가 이보다 많은 봉은 '무거움'으로 두고, 그 봉을 눌러야 받아요\n예) BTC 1분봉은 하나에 20~40번일 때가 있어요" },
+    ],
+    color: "#ffb020",
+    needsVolume: true,
+    make(ctx, inst) {
+      const P = inst.params;
+      const sec = TF_SEC[ctx.tf];
+      const ts = ctx.chart.timeScale();
+      let bars = [];
+      let fp = null;
+      let timer = 0;
+      // 리플레이: 리플레이 시각까지 다 끝난 봉만
+      const done = (b) => !ctx.replaying || ctx.replayEnd == null || b.t + sec <= ctx.replayEnd;
+      const nOf = (t) => flow.row(t)?.n ?? 0;
+      const view = new FootprintView(() => fp && { bars, fp, mult: flow.mult, hidden: (b) => !done(b), n: nOf, imbalance: P.imbalance !== false, ratio: P.ratio ?? 3, show: P.show ?? "both" });
+      ctx.attach(view);
+      const connect = () => {
+        if (fp || flow.state !== "ok" || !flow.sym) return;
+        fp = openFootprint(flow.sym, ctx.tf, sec, () => {
+          view.update();
+          ctx.legendSoon?.();
+        });
+        fp.setLimit(P.rate ?? 40, P.auto ?? 30);
+      };
+      // 봉마다 체결 수(받을 양 어림)는 바이낸스 봉에서 → flow (1분봉 등 그 봉 그대로)
+      const flow = openFlow(ctx.info, ctx.tf, () => {
+        connect();
+        want();
+        view.update();
+      });
+      // 화면이 멈추면(0.3초) 보이는 봉만, 최근 봉부터 받기. 확대 전(봉 간격이 좁음)에는 아무것도 안 받는다
+      // 0.3초는 화면을 움직일 때만 다시 센다. 실시간 봉 갱신은 이미 기다리는 중이면 그대로 둔다 (BTC처럼 0.25초마다 갱신돼도 멈추지 않게)
+      const want = (restart = false) => {
+        if (timer && !restart) return;
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          timer = 0;
+          if (!bars.length) return;
+          const r = ts.getVisibleLogicalRange();
+          const end = bars[bars.length - 1];
+          const i0 = Math.max(0, Math.min(bars.length - 1, Math.floor(r ? r.from : bars.length - 30)));
+          const i1 = Math.max(i0, Math.min(bars.length - 1, Math.ceil(r ? r.to : bars.length - 1)));
+          if (flow.state !== "none") flow.need(bars[i0].t, end.t, { t: end.t, c: end.c, sec });
+          if (!fp) return;
+          if ((ts.options().barSpacing ?? 6) < FP_MIN_SPACING) return fp.want([], end.t);
+          const list = [];
+          for (let i = i1; i >= i0; i--) if (done(bars[i])) list.push({ t: bars[i].t, n: nOf(bars[i].t) });
+          fp.want(list, end.t);
+        }, 300);
+      };
+      const onRange = () => want(true);
+      ts.subscribeVisibleLogicalRangeChange(onRange);
+      // 무거운 봉은 눌러서 받기
+      const onClick = (p) => {
+        if (!fp || !view.zoomOk || p?.logical == null) return;
+        const b = bars[Math.round(p.logical)];
+        if (!b || !done(b)) return;
+        const st = fp.state(b.t, nOf(b.t));
+        if (st === "heavy" || st === "wait") {
+          fp.grab(b.t);
+          ctx.legendSoon?.();
+        }
+      };
+      ctx.chart.subscribeClick(onClick);
+      const visibleCounts = () => {
+        const r = ts.getVisibleLogicalRange();
+        const out = { ok: 0, live: 0, loading: 0, wait: 0, heavy: 0 };
+        if (!r || !fp) return out;
+        for (let i = Math.max(0, Math.floor(r.from)); i <= Math.min(bars.length - 1, Math.ceil(r.to)); i++) if (done(bars[i])) out[fp.state(bars[i].t, nOf(bars[i].t))]++;
+        return out;
+      };
+      return {
+        series: [],
+        prims: [view],
+        render(b) {
+          bars = b;
+          want();
+          view.update();
+        },
+        legend: (i) => {
+          const head = (v) => [{ label: "Footprint", value: v, color: inst.color }];
+          if (flow.state === "none") return head(flow.why);
+          if (!fp) return head(flow.state === "error" ? `바이낸스에서 못 받음 (${flow.error})` : "바이낸스 종목 찾는 중…");
+          const bs = ts.options().barSpacing ?? 6;
+          if (bs < FP_MIN_SPACING) return head(`확대하면 보여요 (봉 간격 ${Math.round(bs)}px → ${FP_MIN_SPACING}px부터) · 그 전에는 안 받아요`);
+          const k = visibleCounts();
+          const parts = [];
+          if (k.ok + k.live) parts.push(`다 받음 ${k.ok + k.live}봉`);
+          if (k.loading) parts.push(`받는 중 ${k.loading}봉`);
+          if (k.wait) parts.push(`차례 ${k.wait}봉`);
+          if (k.heavy) parts.push(`무거움 ${k.heavy}봉 (눌러서 받기)`);
+          const out = [{ label: "Footprint", value: `${parts.join(" · ") || "—"} · 요청 ${fp.usedPerMin()}/${P.rate ?? 40} (1분)`, color: inst.color }];
+          if (fp.error) out.push({ label: "", value: `바이낸스: ${fp.error} (15초 뒤 다시)`, color: "#ff6b6b" });
+          const b = bars[i];
+          const c = b && done(b) ? fp.candle(b.t) : null;
+          if (c?.count && view.step) {
+            const B = c.bin?.step === view.step ? c.bin : null;
+            const buy = B ? B.buy : [...c.prices.values()].reduce((s, x) => s + x[0], 0);
+            const sell = B ? B.sell : [...c.prices.values()].reduce((s, x) => s + x[1], 0);
+            const poc = B && B.poc >= 0 ? B.rows[B.poc] : null;
+            out.push(
+              { label: "매수", value: qty(buy), color: upColor() },
+              { label: "매도", value: qty(sell), color: downColor() },
+              { label: "Δ", value: qtySigned(buy - sell), color: buy >= sell ? upColor() : downColor() },
+              poc ? { label: "POC", value: `${ctx.fmt(poc.lo)}~${ctx.fmt(poc.lo + view.step)}`, color: "#ffb020" } : null,
+              { label: "", value: `체결 ${c.count.toLocaleString()}개 · ${flow.source.replace("매수 비율", "체결")}`, color: "#a0a6ae" }
+            );
+          }
+          return out.filter(Boolean);
+        },
+        dispose() {
+          clearTimeout(timer);
+          ts.unsubscribeVisibleLogicalRangeChange(onRange);
+          ctx.chart.unsubscribeClick(onClick);
+          flow.dispose();
+          fp?.dispose();
+        },
+      };
+    },
+  },
+
   // ── 보조 창 ──
   volume: {
     short: "Vol",
@@ -1387,4 +1518,4 @@ export function withDefaults(inst, k = 0) {
 }
 
 /** 지표 목록 화면 순서 */
-export const ORDER = [...GUIDE_ORDER, "sma", "ema", "mtfma", "dualma", "vwma", "bb", "vwbb", "volume", "rvol", "delta", "rsi", "rsi_div", "macd", "stoch", "atr", "drawdown", "disparity", "fractals", "hl52", "triangle_auto", "vwap", "pvwap", "vpvr", "orb", "pdhl", "pivots"];
+export const ORDER = [...GUIDE_ORDER, "sma", "ema", "mtfma", "dualma", "vwma", "bb", "vwbb", "volume", "rvol", "delta", "rsi", "rsi_div", "macd", "stoch", "atr", "drawdown", "disparity", "fractals", "hl52", "triangle_auto", "vwap", "pvwap", "vpvr", "footprint", "orb", "pdhl", "pivots"];
