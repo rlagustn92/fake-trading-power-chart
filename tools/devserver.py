@@ -39,6 +39,7 @@ ALLOWED_HOSTS = {
     "api.bybit.com",  # 0.44.0 🐋 고래 데이터 (종목 확인 · 롱숏 비율)
     "api.bitget.com",
     "api.gateio.ws",
+    "api.upbit.com",  # 0.54.0 큰 흐름 창 업비트 줄 (누를 때만 · 시세 조회만)
     "cdn.cboe.com",
     "production.dataviz.cnn.io",
     "api.nasdaq.com",

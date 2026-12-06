@@ -68,6 +68,18 @@ export async function loadConfig() {
     cfg.migrated = { ...cfg.migrated, vwap_bands_2: true };
   }
 
+  // 2026-12-06 (0.54.0, 사용자: "자동박스 그냥 기본이 3으로 설정해놧으면 좋겟어 또 4로도 바꿀수있게"): Auto Box 번갈아 터치 기본 4 → 3.
+  // 예전 기본 4로 들어가 있던 Auto Box도 한 번만 3으로 (모든 칸·기본 지표·프리셋). 그 뒤에 직접 4로 바꾼 것은 그대로 둔다
+  if (!cfg.migrated?.box_touch_3) {
+    const fix = (list) => {
+      for (const x of Array.isArray(list) ? list : []) if (x?.id === "box_auto" && (x.params?.touch == null || x.params.touch === 4)) x.params = { ...x.params, touch: 3 };
+    };
+    fix(cfg.indicators);
+    for (const L of Object.values(cfg.grid?.layouts ?? {})) for (const c of L.cells ?? []) fix(c.indicators);
+    for (const list of Object.values(cfg.indicator_presets ?? {})) fix(list);
+    cfg.migrated = { ...cfg.migrated, box_touch_3: true };
+  }
+
   const plain = () => {
     const { save, saveNow, defaults: _d, ...rest } = cfg;
     return rest;

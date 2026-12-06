@@ -1,0 +1,67 @@
+/* 📈 큰 흐름 창 (0.54.0) — panel.js가 처음 열릴 때만 불러온다. styles.css는 건드리지 않는다 */
+.tr2-panel {
+  position: absolute;
+  left: 8px;
+  bottom: 32px;
+  z-index: 5;
+  width: 440px;
+  max-width: calc(100% - 80px);
+  max-height: calc(100% - 16px);
+  display: flex;
+  flex-direction: column;
+  background: rgba(16, 19, 24, 0.95);
+  border: 1px solid #343b45;
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow: hidden;
+}
+.tr2-panel[hidden], .tr2-panel [hidden] { display: none !important; }
+.tr2-panel.moving { border-color: #5b6573; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65); }
+.tr2-panel button { min-height: 0; min-width: 0; padding: 0 8px; border-radius: 6px; font-size: 12px; line-height: 20px; }
+.tr2-panel button.tr2-icon { min-height: 22px; min-width: 22px; padding: 0 4px; background: transparent; border-color: transparent; color: #a7adb5; font-size: 13px; }
+.tr2-panel button.tr2-icon:hover { border-color: #3a414b; }
+.tr2-top { display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 10px; border-bottom: 1px solid #262c35; flex: 0 0 auto; cursor: grab; touch-action: none; }
+.tr2-top button { cursor: pointer; }
+.tr2-panel.moving .tr2-top { cursor: grabbing; }
+.tr2-top .grow { flex: 1 1 auto; }
+.tr2-title { font-size: 14px; color: #f5c542; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tr2-body { overflow-y: auto; min-height: 0; padding: 6px 8px 8px; display: flex; flex-direction: column; gap: 6px; }
+.tr2-dim { color: #8e99a6; }
+.tr2-note { color: #b18cff; font-size: 12px; }
+.tr2-panel .up { color: var(--up); }
+.tr2-panel .down { color: var(--down); }
+.tr2-panel .flat { color: #c8ccd2; }
+.tr2-panel .warn { color: #ffb020; }
+
+/* 두 판정 같은 크기로 나란히 (사용자가 고름) */
+.tr2-two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.tr2-v { background: rgba(255, 255, 255, 0.035); border: 1px solid #262c35; border-radius: 6px; padding: 5px 8px; min-width: 0; }
+.tr2-vh { color: #8e99a6; font-size: 12px; }
+.tr2-vw { font-size: 18px; font-weight: 800; line-height: 1.3; }
+.tr2-vl { color: #c8ccd2; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr2-line { color: #e8eaed; }
+
+/* 시간봉 표 */
+.tr2-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.tr2-table th, .tr2-table td { padding: 2px 4px; text-align: center; white-space: nowrap; border-top: 1px solid rgba(255, 255, 255, 0.05); }
+.tr2-table thead th { color: #8e99a6; font-weight: 600; border-top: 0; }
+.tr2-table tbody th { color: #e8eaed; text-align: left; }
+.tr2-table td.tr2-dim { text-align: left; }
+
+/* 업비트 */
+.tr2-up { border-top: 1px solid #262c35; padding-top: 6px; display: flex; flex-direction: column; gap: 3px; }
+.tr2-uph { display: flex; align-items: center; gap: 6px; }
+.tr2-panel button.tr2-btn { min-height: 22px; background: #1b2028; border-color: #2c333d; color: #e8eaed; }
+.tr2-panel button.tr2-btn:hover { border-color: #5b6573; }
+.tr2-alts { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.tr2-panel button.tr2-alt { min-height: 20px; padding: 0 6px; background: #1b2028; border-color: #2c333d; color: #c8ccd2; font-size: 12px; }
+.tr2-panel button.tr2-alt.flag { color: #ffb020; border-color: #5a4520; }
+.tr2-panel button.tr2-alt:hover { border-color: #8e99a6; }
+
+/* ⚙ 큰 펌핑 기준 */
+.tr2-set { border-top: 1px solid #262c35; padding-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.tr2-chips { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.tr2-panel button.tr2-chip { min-height: 20px; padding: 0 7px; background: #1b2028; border-color: #2c333d; color: #a7adb5; }
+.tr2-panel button.tr2-chip.on { background: #1f6f43; border-color: #2e9c60; color: #fff; }

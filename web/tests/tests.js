@@ -2034,6 +2034,22 @@ section("자동 박스 (0.49.0)");
   const dbSrc = await (await fetch("../ui/drawbar.js")).text();
   const cellSrc = await (await fetch("../ui/cell.js")).text();
   check("그리기 막대에 Auto Box 버튼 · 박스를 네모 그림으로 고정", [dbSrc.includes('toggleAuto("box_auto")') ? 1 : 0, cellSrc.includes('type: "rect", pts, color: "#5ec8d8"') ? 1 : 0], [1, 1]);
+  // 0.54.0: 번갈아 터치 기본 3 (저장된 4는 한 번만 3으로 — config.js box_touch_3)
+  const cfgSrc = await (await fetch("../config.js")).text();
+  check("번갈아 터치 기본 3 · 저장된 4를 한 번 옮김", [INDICATORS.box_auto.params.find((p) => p.key === "touch").def, cfgSrc.includes("box_touch_3") ? 1 : 0], [3, 1]);
+  // 0.54.0 손익비: 박스 100~110, 띠 2, ATR 1, 손절 여유 0.2 → 롱 손절 99.8 · 띠 진입 102 · 가운데 105 · 반대 띠 108
+  const box0 = { hi: 110, lo: 100, band: 2 };
+  const free = { taker: 0, maker: 0, slip: 0 };
+  const L = BX.boxRR(box0, 103, 1, { stopAtr: 0.2, r: free });
+  check("손익비 롱: 손절 · 띠 진입 · 가운데 · 반대 띠 · rr1 · rr2 · 본전 승률(수수료 0)", [L.side, L.stop, L.band.entry, L.t1, L.t2, L.band.rr1, L.band.rr2, L.band.need1, L.band.need2, L.band.cost], [1, 99.8, 102, 105, 108, 3 / 2.2, 6 / 2.2, 2.2 / 5.2, 2.2 / 8.2, 0], 1e-9);
+  check("지금 103에서 롱: 손절폭 3.2 → rr 0.625 · 1.5625", [L.now.entry, L.now.rr1, L.now.rr2], [103, 0.625, 1.5625], 1e-9);
+  const S = BX.boxRR(box0, 107, 1, { stopAtr: 0.2, r: free });
+  check("가운데 위면 숏: 손절 110.2 · 띠 진입 108 · 반대 띠 102", [S.side, S.stop, S.band.entry, S.t2, S.band.rr2], [-1, 110.2, 108, 102, 6 / 2.2], 1e-9);
+  const O = BX.boxRR(box0, 112, 1, { stopAtr: 0.2, r: free });
+  const M = BX.boxRR(box0, 105, 1, { stopAtr: 0.2, r: free });
+  check("박스 밖(112)이면 지금 진입 없음 · 딱 가운데(105)도 지금 진입 없음 (1차 목표에 이미 닿음)", [O.now == null ? 1 : 0, M.now == null ? 1 : 0], [1, 1]);
+  const F = BX.boxRR(box0, 103, 1, { stopAtr: 0.2 });
+  check("수수료를 넣으면 본전 승률이 오르고 수수료 몫이 생김", [F.band.need2 > L.band.need2 ? 1 : 0, F.band.cost > 0 && F.band.cost < 1 ? 1 : 0, F.now.entry > 103 ? 1 : 0], [1, 1, 1]);
 }
 
 section("종목 찾기 거래소 탭 거래대금 100위 (0.53.0)");
@@ -2069,10 +2085,80 @@ section("종목 찾기 거래소 탭 거래대금 100위 (0.53.0)");
   check("거래소 목록에 쪽 붙임: 바이낸스 TradFi · OKX 코인(instCategory 1) · Hyperliquid xyz = TradFi", [src.includes('x.type === "TRADIFI_PERPETUAL" ? "tradfi" : "coin"') ? 1 : 0, src.includes('x.cat === "1" ? "coin" : "tradfi"') ? 1 : 0, src.includes('"주식·지수·원자재", "tradfi"') ? 1 : 0], [1, 1, 1]);
 }
 
+section("큰 흐름 창 (0.54.0)");
+{
+  const T = await import("../trend/calc.js");
+  // 글자가 섞인 값은 통째로 견준다 (check는 숫자만)
+  const same = (name, got, want) => {
+    const ok = JSON.stringify(got) === JSON.stringify(want);
+    check(ok ? name : `${name} → 얻음 ${JSON.stringify(got)}`, [ok ? 1 : 0], [1]);
+  };
+  const H = 3600;
+  const mkb = (cs) => cs.map((c, k) => ({ t: k * H, o: c, h: c + 0.5, l: c - 0.5, c }));
+  // 1~260으로 꾸준히 오름: 50선 = 211~260 평균, 200선 = 61~260 평균, TR = 1.5
+  const up = T.maState(mkb(Array.from({ length: 260 }, (_, k) => k + 1)));
+  check("이평 상태 (오름): 50선 · 200선 · ↑↑ · 정배열 · ATR · 50선까지 ATR 배 · 롱 쪽 · 교차 없음", [up.m50, up.m200, up.d50, up.d200, up.order, up.atr, up.dist50, up.stage === "up" ? 1 : 0, up.cross == null ? 1 : 0], [235.5, 160.5, 1, 1, 1, 1.5, 24.5 / 1.5, 1, 1], 1e-9);
+  const v = [...Array.from({ length: 300 }, (_, k) => 400 - k), ...Array.from({ length: 300 }, (_, k) => 101 + k)];
+  const vs = T.maState(mkb(v));
+  same("V자: 마지막 교차 = 골든 · 끝은 롱 쪽", [vs.cross?.gold ? 1 : 0, vs.stage], [1, "up"]);
+  const dn = T.maState(mkb(Array.from({ length: 120 }, (_, k) => 200 - k)));
+  same("봉 120개 (200선 없음): 50선만으로 숏 쪽 · 200 위치 없음 · 고점 대비 %", [dn.m200 == null ? 1 : 0, dn.above200 == null ? 1 : 0, dn.stage, Math.round(dn.fromHi * 1000)], [1, 1, "down", Math.round((81 / 200.5 - 1) * 1000)]);
+  // 고점 120 → 115 (낮아짐), 저점 105 → 95 (낮아짐)
+  const path = (pts) => {
+    const out = [pts[0]];
+    for (let k = 1; k < pts.length; k++) {
+      const [a, b] = [pts[k - 1], pts[k]];
+      const st = Math.abs(b - a);
+      for (let j = 1; j <= st; j++) out.push(a + ((b - a) * j) / st);
+    }
+    return out;
+  };
+  const z = path([100, 120, 105, 115, 95, 110]);
+  const sw = T.swingState(mkb(z));
+  same("고점·저점 흐름: 고점 120→115 · 저점 105→95 = 내려가는 중", [sw.state, sw.highs.map((x) => x.p + 0), sw.lows.map((x) => x.p), sw.brk == null ? 1 : 0], ["down", [120.5, 115.5], [104.5, 94.5], 1]);
+  const z2 = mkb([...z, 117]);
+  same("지금 가격이 마지막 고점(115.5) 위로 → 고점 높아짐 · 저점 낮아짐 = 엇갈림", [T.swingState(z2).state, T.swingState(z2).brk], ["mixed", "up"]);
+  same("두 시간봉 묶기: 같은 쪽 · 반대 = 엇갈림 · 애매 섞임", [T.combine("up", "up"), T.combine("down", "up"), T.combine("up", "mixed"), T.combine(null, "down")], ["up", "split", "mixed", "mixed"]);
+  const D = 86400;
+  const daily = [100, 130, 131, 100, 125, 126].map((c, k) => ({ t: k * D, o: c, h: c * 1.1, l: c, c }));
+  const pumps = T.bigPumps(daily, { pct: 20, days: 30, nowT: 5 * D });
+  same("최근 큰 펌핑 (+20%↑): 최근 날부터 +25% · +30%", [pumps.length, Math.round(pumps[0].pct), Math.round(pumps[1].pct), pumps[0].t], [2, 25, 30, 4 * D]);
+  same("기간 2일이면 +25%만", [T.bigPumps(daily, { pct: 20, days: 2, nowT: 5 * D }).length], [1]);
+  same("한국 날짜 · 요일 (2026-12-05 = 토)", [T.dayLabel(Date.UTC(2026, 11, 5) / 1000), T.dayLabel(Date.UTC(2026, 11, 5) / 1000, true)], ["12/05(토)", "26/12/05(토)"]);
+  const osc = mkb(Array.from({ length: 160 }, (_, k) => 95 + 5 * Math.sin(k / 4)));
+  const bx = T.boxState(osc);
+  same("4시간 박스 줄: 위아래로 오가는 봉 → 박스 안 (위 ≈ 100 · 아래 ≈ 90)", [bx.kind === "in" || bx.kind === "out" ? 1 : 0, bx.hi > 99.5 && bx.hi < 101 ? 1 : 0, bx.lo > 89 && bx.lo < 90.5 ? 1 : 0], [1, 1, 1]);
+  same("봉이 모자라면 박스 없음", [T.boxState(osc.slice(0, 30)).kind], ["none"]);
+  // 업비트 (실제 응답 모양, 2026-12-06 일요일에 받은 것을 줄임)
+  const markets = [
+    { market: "KRW-BTC", korean_name: "비트코인", market_event: { warning: false, caution: {} } },
+    { market: "KRW-USDT", korean_name: "테더", market_event: { warning: false, caution: {} } },
+    { market: "KRW-O", korean_name: "오원익스체인지", market_event: { warning: false, caution: { PRICE_FLUCTUATIONS: false, TRADING_VOLUME_SOARING: true, DEPOSIT_AMOUNT_SOARING: false, GLOBAL_PRICE_DIFFERENCES: false, CONCENTRATION_OF_SMALL_ACCOUNTS: false } } },
+    { market: "KRW-0G", korean_name: "제로지", market_event: { warning: true, caution: { GLOBAL_PRICE_DIFFERENCES: true } } },
+    { market: "BTC-ETH", korean_name: "이더리움", market_event: { warning: false, caution: {} } },
+  ];
+  const tickers = [
+    { market: "KRW-O", trade_price: 1133, acc_trade_price_24h: 906e8, signed_change_rate: -0.109 },
+    { market: "KRW-BTC", trade_price: 60702000, acc_trade_price_24h: 5163e8, signed_change_rate: 0.022 },
+    { market: "KRW-USDT", trade_price: 1381, acc_trade_price_24h: 1359e8, signed_change_rate: 0.002 },
+    { market: "KRW-0G", trade_price: 900, acc_trade_price_24h: 5e8, signed_change_rate: 0.01 },
+  ];
+  const tb = T.upbitTable(markets, tickers);
+  same("업비트 표: 원화만 · 거래대금 순위 · 테더 가격 · 경고 글자", [tb.rows.map((r) => r.base).join(","), tb.usdt, tb.rows.find((r) => r.base === "O").flags.join(","), tb.rows.find((r) => r.base === "0G").warn ? 1 : 0], ["BTC,USDT,O,0G", 1381, "거래량 급증", 1]);
+  const o = T.upbitFor(tb, "O", 0.8255);
+  check("O: 3위 · ₩906억 · 김프 = 1133 ÷ (0.8255 × 1381) − 1 · 같은 코인", [o.listed ? 1 : 0, o.rank, o.value, o.kimp, o.same ? 1 : 0], [1, 3, 906e8, 1133 / (0.8255 * 1381) - 1, 1], 1e-9);
+  same("이름만 같은 다른 코인 (가격 10배) → same false · 없는 코인 → listed false", [T.upbitFor(tb, "O", 8.255).same ? 1 : 0, T.upbitFor(tb, "PEPE", 1).listed ? 1 : 0], [0, 0]);
+  same("상위 알트: 비트·테더 빼고 순위는 전체 순위 그대로", [T.topAlts(tb, 10).map((r) => `${r.base}${r.rank}`).join(",")], ["O3,0G4"]);
+  same("차트 종목 → 업비트 이름 (1000 배수 · 하이퍼리퀴드 k · 주식 선물 제외)", [JSON.stringify(T.upbitBase("bn:1000PEPEUSDT")), JSON.stringify(T.upbitBase("ok:O-USDT-SWAP")), JSON.stringify(T.upbitBase("hl:kPEPE")), T.upbitBase("hl:xyz:TSLA"), T.upbitBase("NVDA")], ['{"base":"PEPE","mult":1000}', '{"base":"O","mult":1}', '{"base":"PEPE","mult":1000}', null, null]);
+  same("원화 짧게", [T.wonShort(906e8), T.wonShort(1.23e12), T.wonShort(3.4e7)], ["906억", "1.2조", "3,400만"]);
+  const mainSrc = await (await fetch("../main.js")).text();
+  same("큰 흐름 창은 처음 누를 때만 불러옴 (main.js 맨 위에서 안 부름)", [/^import .*trend\//m.test(mainSrc) ? 1 : 0, mainSrc.includes('import("./trend/panel.js")') ? 1 : 0], [0, 1]);
+}
+
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {
-  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "ui/welcome", "whales/markets", "whales/panel", "whales/parse"];
+  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse"];
   const broken = [];
   for (const m of MODULES) {
     try {

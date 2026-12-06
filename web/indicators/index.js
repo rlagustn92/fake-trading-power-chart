@@ -5,7 +5,8 @@ import * as C from "./calc.js";
 import { BandFill, Levels, VolumeProfile, AutoTriangle, AutoBoxes, Segments, AxisTag } from "../ui/primitives.js";
 import { TF_SEC, isDailyTf, isLongTf, periodOf, periodEnd } from "../core/bars.js";
 import { findTriangle, triangleHistory } from "./triangle.js";
-import { scanBoxes, gradeBox, boxProfile, PRIOR_NAME } from "./box.js";
+import { scanBoxes, gradeBox, boxProfile, boxRR, PRIOR_NAME } from "./box.js";
+import { rules as tradeRules } from "../trade/engine.js";
 import { upColor, downColor, rgba } from "../core/colors.js";
 import { guideIndicators, GUIDE_ORDER } from "./guides.js";
 import { openFlow, subTfFor } from "../flow/flow.js";
@@ -748,13 +749,15 @@ export const INDICATORS = {
     short: "Auto Box",
     pane: "price",
     params: [
-      { key: "touch", label: "번갈아 터치", def: 4, min: 3, max: 8, tip: "위 끝 · 아래 끝을 번갈아 몇 번 건드려야 박스로 볼지\n4 = 위·아래·위·아래 (같은 쪽을 연달아 친 건 한 번으로 세요)" },
+      { key: "touch", label: "번갈아 터치", def: 3, min: 3, max: 8, tip: "위 끝 · 아래 끝을 번갈아 몇 번 건드려야 박스로 볼지 (같은 쪽을 연달아 친 건 한 번으로 세요)\n3 = 위·아래·위 (기본, 0.54.0부터) · 4로 올리면 더 늦게 · 더 적게 떠요\n가짜 이탈 거르기는 아래 '가짜 이탈(봉)' 설정이라 이 숫자와 상관없어요" },
       { key: "minBars", label: "최소 폭(봉)", def: 20, min: 8, max: 200, tip: "박스 시작부터 적어도 몇 봉이 지나야 박스로 볼지" },
       { key: "maxAtr", label: "최대 높이(ATR 배)", def: 10, min: 3, max: 30, tip: "박스 높이가 ATR(14)의 몇 배까지면 박스로 볼지 (너무 큰 흔들림은 빼려고)" },
       { key: "back", label: "가짜 이탈(봉)", def: 3, min: 1, max: 10, tip: "종가가 박스 밖으로 나간 뒤 이 봉 수 안에 다시 들어오면 가짜 이탈 (박스는 이어져요)\n이 봉 수 내내 밖에서 끝나면 진짜 이탈 → 박스 끝" },
       { key: "n", label: "꼭짓점 크기", def: 2, min: 1, max: 6, tip: "고점 · 저점 = 왼쪽 N봉보다 높고(낮고) 오른쪽 N봉보다 높거나 같은(낮거나 같은) 봉\n오른쪽 N봉이 생겨야 확정이라 그만큼 늦게 세요" },
       { key: "lookback", label: "찾는 구간(봉)", def: 200, min: 60, max: 600, step: 10, tip: "박스 시작을 몇 봉 앞까지 찾아볼지" },
       { key: "profile", label: "박스 안 매물대", type: "bool", def: true, tip: "박스 왼쪽에 박스 안 거래량을 가격 칸(12칸)으로, 노란 점선 = 가장 많이 거래된 칸(POC)\n코인·선물 차트는 바이낸스 체결로 매수 · 매도를 나눠요 (주식은 봉 색 짐작)" },
+      { key: "rr", label: "손익비", type: "bool", def: true, tip: "범례에 박스 매매의 손익비 (계산만, 매매 신호 아님)\n가격이 박스 가운데 아래면 롱, 위면 숏 쪽을 보여 줘요\n띠에서 = 띠 안쪽 선에 지정가 · 지금 = 지금 가격에 시장가\n1차 목표 = 박스 가운데 · 2차 = 반대쪽 띠 안쪽 선 · 손절 = 박스 끝 너머 (아래 설정)\n본전 승률 = 💰 모의매매 수수료·미끄러짐까지 넣은 값 (이보다 자주 이겨야 남아요)\n손절 때 잃는 돈의 25% 넘게가 수수료면 ⚠ (25% = 제가 정한 값)" },
+      { key: "stopAtr", label: "손절 여유 (ATR 배)", def: 0.2, min: 0, max: 2, step: 0.05, tip: "손절을 박스 끝에서 ATR(14)의 몇 배 더 바깥에 둘지 (0.2 = 제가 정한 값)\n0 = 박스 끝 바로" },
       { key: "past", label: "지난 박스", type: "bool", def: true, tip: "예전에 찾았던 박스를 흐린 점선으로 (불러온 봉 전부 — 차트를 뒤로 넘기면 더 옛날 것까지)\n봉마다 그때까지의 봉으로만 찾은 것이라, 그때 봤어도 똑같이 보였을 박스예요\n작은 화살표 = 진짜 이탈한 쪽, 회색 점 = 가짜 이탈" },
     ],
     color: "#5ec8d8",
@@ -768,9 +771,10 @@ export const INDICATORS = {
       let state = null;
       let grades = [];
       let lastN = -1;
+      let atrNow = null; // 손익비 손절 여유 (0.54.0): 마지막 끝난 봉의 ATR(14)
       let inBox = null; // 박스 안 진짜 매수 · 매도 (코인 · 선물)
       const back = P.back ?? 3;
-      const opt = { n: P.n ?? 2, touch: P.touch ?? 4, minBars: P.minBars ?? 20, maxAtr: P.maxAtr ?? 10, back, lookback: P.lookback ?? 200 };
+      const opt = { n: P.n ?? 2, touch: P.touch ?? 3, minBars: P.minBars ?? 20, maxAtr: P.maxAtr ?? 10, back, lookback: P.lookback ?? 200 };
       const BRK = (k) => (k.up ? "▲ 위 이탈" : "▼ 아래 이탈");
       // 박스 안 매수 · 매도 = 바이낸스 체결 (OKX · 하이퍼리퀴드는 같은 종목의 매수 비율 × 이 차트 거래량)
       const flow = openFlow(ctx.info, ctx.tf, () => paint());
@@ -819,6 +823,25 @@ export const INDICATORS = {
         ctx.setMarkers(inst.uid, marks);
         ctx.legendSoon?.();
       };
+      // 손익비 줄 (0.54.0): 띠에서 들어갈 때 · 지금 가격으로 들어갈 때 · 수수료 몫 경고
+      const rrLegend = (cur, price) => {
+        const q = boxRR(cur, price, atrNow, { stopAtr: P.stopAtr ?? 0.2, r: tradeRules(ctx.tradeCfg?.() ?? {}) });
+        if (!q) return [];
+        const long = q.side > 0;
+        const color = long ? upColor() : downColor();
+        const f = ctx.fmt;
+        const pc = (x) => `${Math.round(x * 100)}%`;
+        const n1 = (x) => x.toFixed(x < 10 ? 1 : 0);
+        const risk = (L) => `${L.riskPct.toFixed(L.riskPct < 1 ? 2 : 1)}%`;
+        const legs = (L, px) => `가운데${px ? ` ${f(q.t1)}` : ""} → ${n1(L.rr1)} (본전 ${pc(L.need1)}) · 반대 띠${px ? ` ${f(q.t2)}` : ""} → ${n1(L.rr2)} (본전 ${pc(L.need2)})`;
+        // 한 줄씩 (br = 다음 줄로)
+        const out = [{ br: true }, { label: `손익비 ${long ? "▲ 롱" : "▼ 숏"}`, value: `${long ? "아래" : "위"} 띠 ${f(q.band.entry)}에서 · 손절 ${f(q.stop)} (${risk(q.band)}) · ${legs(q.band, true)}`, color }];
+        if (q.now) out.push({ br: true }, { label: "", value: `지금 ${f(price)}에서 ${long ? "롱" : "숏"}이면 · 손절 ${risk(q.now)} · ${legs(q.now, false)}`, color });
+        const worst = Math.max(q.band.cost, q.now?.cost ?? 0);
+        if (worst >= 0.25) out.push({ br: true }, { label: "", value: `⚠ 손절폭이 좁아 손절 때 잃는 돈의 ${pc(worst)}가 수수료·미끄러짐이에요`, color: "#ffb020" });
+        out.push({ br: true });
+        return out;
+      };
       const want = () => {
         const c = res.cur;
         if (!c || flow.state === "none" || !bars.length) return;
@@ -840,6 +863,7 @@ export const INDICATORS = {
             state = r.state;
           }
           grades = res.past.map((x) => gradeBox(x, b));
+          if (b.length > 15) atrNow = C.atr(b, 14)[b.length - 2] ?? null;
           want();
           paint();
         },
@@ -857,6 +881,7 @@ export const INDICATORS = {
               const u = cur.fakes.filter((f) => f.up).length;
               out.push({ label: "가짜 이탈", value: `▲ ${u} · ▼ ${cur.fakes.length - u}`, color: "#a0a6ae" });
             }
+            if (P.rr !== false) out.push(...rrLegend(cur, bars[last].c));
             if (inBox) out.push({ label: "박스 안", value: `매수 ${qty(inBox.buy)} · 매도 ${qty(inBox.sell)} · Δ ${qtySigned(inBox.buy - inBox.sell)}${inBox.got < inBox.all ? ` (${inBox.got}/${inBox.all}봉)` : ""} · ${flow.source}`, color: inBox.buy >= inBox.sell ? upColor() : downColor() });
             out.push({ label: "", action: { text: "📌 그림으로 고정", tip: "이 박스를 직접 그린 Rectangle(네모 박스)로 바꿔요 (오른쪽으로 계속 늘어나게)", onclick: () => ctx.pinBox({ start: cur.start, end: last, hi: cur.hi, lo: cur.lo, extR: true }) } });
           } else {

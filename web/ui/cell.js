@@ -507,6 +507,8 @@ export function createCell(env, cc) {
     },
     /** 지금 봉 시각 → 상위 봉 t의 시각과 비교할 값 (상위 봉마다 따로 — 일봉은 날짜, 15분은 시각. QA N1) */
     htfKeyOf: (t) => (isDailyTf(t) && !daily() ? (x) => periodOf(t, localDay(info.dayTz, x)) : (x) => x),
+    /** 💰 모의매매 수수료·미끄러짐 설정 (0.54.0 자동 박스 손익비가 같은 값으로 본전 승률을 잰다) */
+    tradeCfg: () => cfg.trade ?? {},
     get replaying() {
       return !!replay;
     },

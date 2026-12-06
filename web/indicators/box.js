@@ -205,6 +205,42 @@ export function gradeBox(b, bars) {
   return out;
 }
 
+/**
+ * 박스 손익비 (0.54.0, 사용자 "손익비 표시넣구"): 계산만 보여 주는 것 (매매 신호 아님).
+ * 가격이 박스 가운데 아래(같음 포함)면 롱, 위면 숏. 손절 = 박스 끝 너머 ATR × stopAtr (0.2 = 제가 정한 값, 설정),
+ * 1차 목표 = 박스 가운데, 2차 = 반대쪽 띠 안쪽 선.
+ *  band = 띠 안쪽 선에 지정가로 (들어갈 때 지정가 수수료) · now = 지금 가격에 시장가 (미끄러짐 + 시장가 수수료, 박스 안이고 1차 목표 전일 때만)
+ * 나갈 때: 목표 = 지정가 수수료, 손절 = 시장가 (미끄러짐 + 시장가 수수료) — 💰 엔진(rrRead)과 같은 셈.
+ * r = {taker, maker, slip} 비율 (engine.rules 모양)
+ * @returns {{side, stop, t1, t2, band: Leg, now: Leg|null}} Leg = {entry, rr1, rr2, need1, need2, cost, riskPct} · 계산이 안 되면 null
+ *   rr = 가격만으로 (목표 − 진입) ÷ (진입 − 손절) · need = 수수료까지 넣은 본전 승률 · cost = 손절 때 잃는 돈 중 수수료·미끄러짐 몫
+ */
+export function boxRR(b, price, A, { stopAtr = 0.2, r = { taker: 0.0009, maker: 0.0003, slip: 0.0001 } } = {}) {
+  if (!b || !(b.hi > b.lo) || !(price > 0)) return null;
+  const mid = (b.hi + b.lo) / 2;
+  const side = price <= mid ? 1 : -1;
+  const pad = (A > 0 ? A : 0) * stopAtr;
+  const stop = side > 0 ? b.lo - pad : b.hi + pad;
+  const t1 = mid;
+  const t2 = side > 0 ? b.hi - b.band : b.lo + b.band;
+  const leg = (entry, market) => {
+    const e = market ? entry * (1 + side * r.slip) : entry;
+    const risk = side * (e - stop);
+    if (!(risk > 0)) return null;
+    const fin = e * (market ? r.taker : r.maker);
+    const sx = stop * (1 - side * r.slip);
+    const loss = side * (e - sx) + fin + sx * r.taker;
+    const win = (t) => side * (t - e) - fin - t * r.maker;
+    const need = (t) => (win(t) > 0 ? loss / (win(t) + loss) : 1);
+    const rr = (t) => Math.max(0, side * (t - e)) / risk;
+    return { entry: e, rr1: rr(t1), rr2: rr(t2), need1: need(t1), need2: need(t2), cost: Math.min(1, Math.max(0, (loss - risk) / loss)), riskPct: (risk / e) * 100 };
+  };
+  const band = leg(side > 0 ? b.lo + b.band : b.hi - b.band, false);
+  if (!band) return null;
+  const inside = price <= b.hi && price >= b.lo && side * (t1 - price) > 0;
+  return { side, stop, t1, t2, band, now: inside ? leg(price, true) : null };
+}
+
 /** 박스 안 매물대: 박스 봉들의 저가·고가를 박스 안으로 잘라 rows칸에 나눠 담기 → calc.volumeProfile 모양 {lo, hi, step, vol, buy, poc} */
 export function boxProfile(bars, b, endIdx, rows = 12) {
   const H = b.hi - b.lo;

@@ -410,6 +410,7 @@ const toolbar = createToolbar($("#toolbar"), {
   openAlerts: () => alertPanel.open(),
   openScan: () => scanPanel.open(),
   toggleWhales: () => toggleWhales(),
+  toggleTrend: () => toggleTrend(),
   toggleDrawBar: () => drawbar.toggle(),
   startReplay: () => (mode !== "chart" && setMode("chart"), replay.start()),
   toggleTrade: () => (mode !== "chart" && setMode("chart"), trading?.toggle()),
@@ -442,6 +443,37 @@ async function toggleWhales() {
     toast("🐋 고래 데이터를 불러오지 못했어요 (차트는 그대로예요)", 4000);
   } finally {
     whalesLoading = false;
+  }
+}
+
+// 📈 큰 흐름 창 (0.54.0): 고래와 같이 버튼을 처음 누를 때만 trend/ 폴더를 불러온다. 못 불러와도 차트는 그대로
+let trend = null;
+let trendLoading = false;
+async function toggleTrend() {
+  if (trend) return trend.toggle();
+  if (trendLoading) return;
+  trendLoading = true;
+  try {
+    const { createTrend } = await import("./trend/panel.js");
+    trend = createTrend({
+      grid,
+      cfg,
+      data,
+      isLive: (c) => mode === "chart" && !c?.replaying,
+      replayT: () => (replay.active ? replay.endT : null),
+      prep: (info, tf, t) => beforeReplayLoad(info, tf, t),
+      openSymbol: (id) => {
+        if (mode !== "chart") setMode("chart");
+        grid.setSymbol(id);
+      },
+      onState: (on) => toolbar.trendBtn.classList.toggle("on", on),
+    });
+    trend.toggle();
+  } catch (e) {
+    console.warn("[trend] 불러오기 실패", e);
+    toast("📈 큰 흐름 창을 불러오지 못했어요 (차트는 그대로예요)", 4000);
+  } finally {
+    trendLoading = false;
   }
 }
 

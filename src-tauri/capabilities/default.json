@@ -20,6 +20,7 @@
         { "url": "https://api.bybit.com/*" },
         { "url": "https://api.bitget.com/*" },
         { "url": "https://api.gateio.ws/*" },
+        { "url": "https://api.upbit.com/*" },
         { "url": "https://cdn.cboe.com/*" },
         { "url": "https://production.dataviz.cnn.io/*" },
         { "url": "https://api.nasdaq.com/*" },
