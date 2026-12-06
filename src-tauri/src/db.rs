@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS footprint (
   sym TEXT NOT NULL, t INTEGER NOT NULL, d TEXT NOT NULL,
   PRIMARY KEY (sym, t)
 );
+CREATE TABLE IF NOT EXISTS liqs (
+  coin TEXT NOT NULL, t INTEGER NOT NULL, ex INTEGER NOT NULL, side INTEGER NOT NULL, px REAL NOT NULL, usd REAL NOT NULL,
+  PRIMARY KEY (coin, t, ex, side, px)
+) WITHOUT ROWID;
 ";
 
 impl Db {
@@ -255,6 +259,49 @@ pub async fn fp_get(db: State<'_, Db>, sym: String, from: i64, to: i64) -> Resul
     .await
 }
 
+/// 실제 청산 기록 넣기 (0.55.0 🎯 청산 지도). rows = [(코인, t 밀리초, 거래소 번호, 쪽 1=롱 청산 · -1=숏 청산, 코인 1개 가격, 달러)]
+/// 다시 연결해서 같은 청산이 또 와도 한 번만 (같은 코인 · 시각 · 거래소 · 쪽 · 가격)
+#[tauri::command]
+pub async fn liq_put(db: State<'_, Db>, rows: Vec<(String, i64, i64, i64, f64, f64)>) -> Result<usize, String> {
+    for r in &rows {
+        check_key(&r.0)?;
+    }
+    db.run(move |c| {
+        let tx = c.transaction()?;
+        {
+            let mut st = tx.prepare_cached(
+                "INSERT INTO liqs (coin, t, ex, side, px, usd) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT (coin, t, ex, side, px) DO UPDATE SET usd = MAX(usd, excluded.usd)",
+            )?;
+            for (coin, t, ex, side, px, usd) in &rows {
+                st.execute(params![coin, t, ex, side, px, usd])?;
+            }
+        }
+        tx.commit()?;
+        Ok(rows.len())
+    })
+    .await
+}
+
+/// 실제 청산 기록 읽기: from 이상 to 미만 (밀리초, 시간 순, 많아야 100,000개) → [(t, 거래소, 쪽, 가격, 달러)]
+#[tauri::command]
+pub async fn liq_get(db: State<'_, Db>, coin: String, from: i64, to: i64) -> Result<Vec<(i64, i64, i64, f64, f64)>, String> {
+    db.run(move |c| {
+        let mut st = c.prepare_cached("SELECT t, ex, side, px, usd FROM liqs WHERE coin = ?1 AND t >= ?2 AND t < ?3 ORDER BY t LIMIT 100000")?;
+        let rows = st
+            .query_map(params![coin, from, to], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    })
+    .await
+}
+
+/// 오래된 청산 기록 지우기 (t < before 밀리초) → 지운 개수
+#[tauri::command]
+pub async fn liq_prune(db: State<'_, Db>, before: i64) -> Result<usize, String> {
+    db.run(move |c| c.execute("DELETE FROM liqs WHERE t < ?1", params![before])).await
+}
+
 /// 종목 지우기. tf가 없으면 그 종목의 봉·분할·배당·기록 전부 (이름이 같은 풋프린트도)
 #[tauri::command]
 pub async fn db_delete(db: State<'_, Db>, sym: String, tf: Option<String>) -> Result<(), String> {
@@ -354,6 +401,17 @@ mod tests {
         c.execute("INSERT OR REPLACE INTO footprint VALUES ('BTCUSDT', 60, '0|')", []).unwrap();
         let d: String = c.query_row("SELECT d FROM footprint WHERE sym='BTCUSDT' AND t=60", [], |r| r.get(0)).unwrap();
         assert_eq!(d, "0|");
+        // 청산 기록 (0.55.0): 같은 청산이 두 번 와도 한 줄
+        for usd in [1000.0, 1500.0] {
+            c.execute(
+                "INSERT INTO liqs VALUES ('BTC', 1000, 1, 1, 50000.5, ?1) ON CONFLICT (coin, t, ex, side, px) DO UPDATE SET usd = MAX(usd, excluded.usd)",
+                params![usd],
+            )
+            .unwrap();
+        }
+        let (n, usd): (i64, f64) = c.query_row("SELECT COUNT(*), MAX(usd) FROM liqs WHERE coin='BTC'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(n, 1);
+        assert_eq!(usd, 1500.0);
         drop(c);
         let _ = std::fs::remove_dir_all(dir);
     }

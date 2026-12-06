@@ -411,6 +411,7 @@ const toolbar = createToolbar($("#toolbar"), {
   openScan: () => scanPanel.open(),
   toggleWhales: () => toggleWhales(),
   toggleTrend: () => toggleTrend(),
+  toggleLiqmap: () => toggleLiqmap(),
   toggleDrawBar: () => drawbar.toggle(),
   startReplay: () => (mode !== "chart" && setMode("chart"), replay.start()),
   toggleTrade: () => (mode !== "chart" && setMode("chart"), trading?.toggle()),
@@ -476,6 +477,37 @@ async function toggleTrend() {
     trendLoading = false;
   }
 }
+
+// 🎯 청산 지도 (0.55.0): 고래 · 큰 흐름과 같이 버튼을 처음 누를 때만 liqmap/ 폴더를 불러온다. 고래 데이터와 따로 (사용자 요청)
+let liqmap = null;
+let liqmapLoading = false;
+async function toggleLiqmap() {
+  if (liqmap) return liqmap.toggle();
+  if (liqmapLoading) return;
+  liqmapLoading = true;
+  try {
+    const { createLiqmap } = await import("./liqmap/panel.js");
+    liqmap = createLiqmap({
+      grid,
+      cfg,
+      replayT: () => (replay.active ? replay.endT : null),
+      onState: (on) => toolbar.liqBtn.classList.toggle("on", on),
+    });
+    liqmap.toggle();
+  } catch (e) {
+    console.warn("[liqmap] 불러오기 실패", e);
+    toast("🎯 청산 지도를 불러오지 못했어요 (차트는 그대로예요)", 4000);
+  } finally {
+    liqmapLoading = false;
+  }
+}
+// 실제 청산 기록 (기본 켬, 🎯 ⚙에서 끔): 앱이 켜지고 10초 뒤 기록 담당만 불러온다 (연결 2개 · 차트와 따로)
+setTimeout(() => {
+  if (cfg.liqmap?.record === false) return;
+  import("./liqmap/hub.js")
+    .then((hub) => hub.set({ rec: true, keepDays: cfg.liqmap?.keepDays ?? 30 }))
+    .catch((e) => console.warn("[liqmap] 청산 기록 시작 실패", e));
+}, 10e3);
 
 const drawbar = createDrawbar($("#drawbar"), { cfg, grid, onToggle: (on) => toolbar.drawBtn.classList.toggle("on", on) });
 toolbar.drawBtn.classList.toggle("on", drawbar.visible);

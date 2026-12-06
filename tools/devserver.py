@@ -57,6 +57,8 @@ CREATE TABLE IF NOT EXISTS events (sym TEXT NOT NULL, kind TEXT NOT NULL, t INTE
   PRIMARY KEY (sym, kind, t)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS footprint (sym TEXT NOT NULL, t INTEGER NOT NULL, d TEXT NOT NULL, PRIMARY KEY (sym, t));
+CREATE TABLE IF NOT EXISTS liqs (coin TEXT NOT NULL, t INTEGER NOT NULL, ex INTEGER NOT NULL, side INTEGER NOT NULL, px REAL NOT NULL, usd REAL NOT NULL,
+  PRIMARY KEY (coin, t, ex, side, px)) WITHOUT ROWID;
 """
 lock = threading.Lock()
 conn = sqlite3.connect(DATA / "market.db", check_same_thread=False)
@@ -155,6 +157,16 @@ def cmd(name, a, raw=None, headers=None):
         n = headers.get("name", "chart.png")
         safe(n).write_bytes(raw)
         return str(DATA / n), False
+    if name == "upbit_get":
+        # 0.55.0: src-tauri/src/upbit.rs와 같은 일. 주소 두 개만 (Origin 머리글 없이)
+        url = {"markets": "https://api.upbit.com/v1/market/all?is_details=true", "tickers": "https://api.upbit.com/v1/ticker/all?quote_currencies=KRW"}.get(a.get("kind"))
+        if not url:
+            raise RuntimeError(f"업비트에서 받을 수 없는 것: {a.get('kind')}")
+        req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "fake-trading-power-chart (devserver)"})
+        try:
+            return urllib.request.urlopen(req, timeout=20).read().decode("utf-8"), False
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"HTTP {e.code} {url}")
     if name in ("fp_archive_size", "fp_archive"):
         # 풋프린트 2일 지난 봉 (0.51.0): src-tauri/src/fparchive.rs와 같은 일 (바이낸스 날짜별 체결 zip → 1분 조각 1,440개)
         sym, day = a["sym"], a["day"]
@@ -247,6 +259,28 @@ def cmd(name, a, raw=None, headers=None):
             need_int(a, "to", name)
             rows = conn.execute("SELECT t, d FROM footprint WHERE sym=? AND t>=? AND t<? ORDER BY t LIMIT 20000", (a["sym"], a["from"], a["to"])).fetchall()
             return [list(r) for r in rows], False
+        if name == "liq_put":
+            # 0.55.0 🎯 청산 지도: src-tauri/src/db.rs liq_put과 같은 일 (시각 · 거래소 · 쪽은 정수만)
+            for r in a["rows"]:
+                need_int({"t": r[1]}, "t", name)
+                need_int({"ex": r[2]}, "ex", name)
+                need_int({"side": r[3]}, "side", name)
+            conn.executemany(
+                "INSERT INTO liqs VALUES (?,?,?,?,?,?) ON CONFLICT (coin, t, ex, side, px) DO UPDATE SET usd = MAX(usd, excluded.usd)",
+                [tuple(r) for r in a["rows"]],
+            )
+            conn.commit()
+            return len(a["rows"]), False
+        if name == "liq_get":
+            need_int(a, "from", name)
+            need_int(a, "to", name)
+            rows = conn.execute("SELECT t, ex, side, px, usd FROM liqs WHERE coin=? AND t>=? AND t<? ORDER BY t LIMIT 100000", (a["coin"], a["from"], a["to"])).fetchall()
+            return [list(r) for r in rows], False
+        if name == "liq_prune":
+            need_int(a, "before", name)
+            n = conn.execute("DELETE FROM liqs WHERE t < ?", (a["before"],)).rowcount
+            conn.commit()
+            return n, False
         if name == "db_size":
             return sum(p.stat().st_size for p in DATA.glob("market.db*")), False
         if name == "db_vacuum":

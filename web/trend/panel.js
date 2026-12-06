@@ -6,7 +6,7 @@
 // - 저장소 봉만 읽고, 실시간이면 5분에 한 번 이어 받기를 부탁한다 (칸의 "기준 봉" 지표와 같은 규칙)
 import { h } from "../ui/dom.js";
 import { toast } from "../ui/dialog.js";
-import { getJson } from "../platform.js";
+import { invoke } from "../platform.js";
 import { num } from "../ui/format.js";
 import { loadSeries } from "../core/series.js";
 import { TF_SEC, isDailyTf, periodEnd } from "../core/bars.js";
@@ -253,7 +253,9 @@ export function createTrend(env) {
     upErr = "";
     paint(true);
     try {
-      const [m, t] = await Promise.all([getJson("https://api.upbit.com/v1/market/all?is_details=true"), getJson("https://api.upbit.com/v1/ticker/all?quote_currencies=KRW")]);
+      // 0.55.0: 앱 본체(Rust)로 받는다. 화면의 HTTP 플러그인은 Origin 머리글을 붙여서 업비트가 두 번째 요청부터 429로 거절했다
+      const get = async (kind) => JSON.parse(await invoke("upbit_get", { kind }));
+      const [m, t] = await Promise.all([get("markets"), get("tickers")]);
       up = { at: Date.now(), table: upbitTable(m, t) };
     } catch (e) {
       upErr = "업비트에서 받지 못했어요 · 잠시 뒤 다시 눌러 보세요";

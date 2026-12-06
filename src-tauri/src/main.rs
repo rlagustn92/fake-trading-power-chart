@@ -6,6 +6,7 @@ mod alpaca_stream;
 mod db;
 mod fparchive;
 mod toss;
+mod upbit;
 mod update;
 
 use serde::{Deserialize, Serialize};
@@ -475,6 +476,10 @@ fn main() {
             db::fp_get,
             fparchive::fp_archive_size,
             fparchive::fp_archive,
+            db::liq_put,
+            db::liq_get,
+            db::liq_prune,
+            upbit::upbit_get,
             alpaca::alpaca_key_status,
             alpaca::alpaca_save_key,
             alpaca::alpaca_delete_key,

@@ -1,0 +1,53 @@
+/* 🎯 청산 지도 창 (0.55.0) — panel.js가 처음 열릴 때만 불러온다. styles.css는 건드리지 않는다 */
+.lq-panel {
+  position: absolute;
+  right: 180px;
+  top: 44px;
+  z-index: 5;
+  width: 400px;
+  max-width: calc(100% - 140px);
+  max-height: calc(100% - 60px);
+  display: flex;
+  flex-direction: column;
+  background: rgba(16, 19, 24, 0.95);
+  border: 1px solid #343b45;
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow: hidden;
+}
+.lq-panel[hidden], .lq-panel [hidden] { display: none !important; }
+.lq-panel.moving { border-color: #5b6573; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65); }
+.lq-panel button { min-height: 0; min-width: 0; padding: 0 8px; border-radius: 6px; font-size: 12px; line-height: 20px; }
+.lq-panel button.lq-icon { min-height: 22px; min-width: 22px; padding: 0 4px; background: transparent; border-color: transparent; color: #a7adb5; font-size: 13px; }
+.lq-panel button.lq-icon:hover { border-color: #3a414b; }
+.lq-top { display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 10px; border-bottom: 1px solid #262c35; flex: 0 0 auto; cursor: grab; touch-action: none; }
+.lq-top button { cursor: pointer; }
+.lq-panel.moving .lq-top { cursor: grabbing; }
+.lq-top .grow { flex: 1 1 auto; }
+.lq-title { font-size: 14px; color: #f5c542; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.lq-body { overflow-y: auto; min-height: 0; padding: 6px 8px 8px; display: flex; flex-direction: column; gap: 6px; }
+.lq-sec { background: rgba(255, 255, 255, 0.035); border: 1px solid #262c35; border-radius: 6px; padding: 5px 8px; display: flex; flex-direction: column; gap: 1px; }
+.lq-h { font-weight: 700; color: #e8eaed; font-size: 13px; margin-bottom: 2px; }
+.lq-dim { color: #8e99a6; font-size: 12px; }
+.lq-note { color: #b18cff; font-size: 12px; }
+.lq-line { color: #e8eaed; }
+.lq-read { color: #e8eaed; font-size: 12px; padding-left: 4px; }
+.lq-ex { color: #c9ced6; margin-left: 6px; white-space: nowrap; }
+.lq-k { font-weight: 700; padding: 0 6px; border-radius: 4px; background: rgba(255, 255, 255, 0.06); }
+.lq-k.long1, .lq-k.long2, .lq-k.long3 { color: var(--up); }
+.lq-k.long3, .lq-k.short3 { background: rgba(255, 176, 32, 0.18); }
+.lq-k.short1, .lq-k.short2, .lq-k.short3 { color: var(--down); }
+.lq-k.flat { color: #c8ccd2; }
+.lq-row { font-size: 14px; font-weight: 600; }
+.lq-now { color: #f5c542; font-size: 12px; border-top: 1px dashed #3a414b; border-bottom: 1px dashed #3a414b; margin: 2px 0; padding: 1px 0; }
+.lq-fuel { color: #c8cdd4; font-size: 12px; }
+.lq-foot { color: #8e99a6; font-size: 11px; }
+.lq-panel .up { color: var(--up); }
+.lq-panel .down { color: var(--down); }
+.lq-panel .flat { color: #c8ccd2; }
+.lq-set { border-top: 1px solid #262c35; padding-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.lq-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.lq-chips .lq-dim { min-width: 84px; }
+.lq-panel button.lq-chip.on { background: #2b5bd7; border-color: #2b5bd7; color: #fff; }

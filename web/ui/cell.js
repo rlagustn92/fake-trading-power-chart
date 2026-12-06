@@ -1190,9 +1190,25 @@ export function createCell(env, cc) {
       try {
         items = hd.legend(i) ?? [];
       } catch {}
+      // 접기 (0.55.0, 사용자 제안): 이름(첫 글자 덩이)을 누르면 이름 · 딱지만 남기고 접는다. 다시 누르면 펼침. 지표마다 저장
+      const fold = !!hd.inst.fold;
+      const toggle = (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const x = insts.find((y) => y.uid === hd.inst.uid) ?? hd.inst;
+        if (fold) delete x.fold;
+        else x.fold = true;
+        hd.inst.fold = x.fold;
+        cc.indicators = insts.map(({ uid, ...y }) => y);
+        env.onChange?.();
+        paintLegend();
+      };
+      let named = false;
       const newRow = () =>
         h("div.lg-row.lg-ind", {
           "data-tip": hd.inst.id,
+          "data-tip-foot": fold ? "▸ 이름을 누르면 펼쳐져요 · 줄의 다른 곳을 누르면 설정" : "이름을 누르면 이 줄을 접어요 (이름만 남김) · 줄의 다른 곳을 누르면 설정",
           onclick: () => env.onIndicatorClick?.(api, hd.inst),
           oncontextmenu: (e) => {
             e.preventDefault();
@@ -1204,6 +1220,7 @@ export function createCell(env, cc) {
         if (!it) continue;
         // 멀티 이평 (0.16.0): br = 다음 줄로, more = 값 뒤에 색 글자 (거리 %)
         if (it.br) {
+          if (fold) continue; // 접힌 지표는 한 줄
           rows.push(row);
           row = newRow();
           continue;
@@ -1211,10 +1228,17 @@ export function createCell(env, cc) {
         // 딱지 (0.22.0 매매 방식 지표): badge = long·short·rest → 큰 글자 한 덩이 + 이유 한 줄. 색은 봉 색(한국식·미국식)을 따른다
         if (it.badge) {
           const bg = it.badge === "long" ? upColor() : it.badge === "short" ? downColor() : "#5a626c";
-          row.append(h(`span.lg-badge.${it.badge}`, { style: `background:${bg}` }, it.label), h("span.lg-why", ` ${it.value ?? ""}  `));
+          // 접혀도 딱지(롱 후보 · 쉼)는 남긴다: 신호를 놓치지 않게. 이유 글은 숨김
+          const first = !named;
+          named = true;
+          row.append(h(`span.lg-badge.${it.badge}${first ? ".lg-tog" : ""}`, { style: `background:${bg}`, ...(first ? { onpointerdown: toggle, onclick: (e) => e.stopPropagation() } : {}) }, `${it.label}${first && fold ? " ▸" : ""}`));
+          if (!fold) row.append(h("span.lg-why", ` ${it.value ?? ""}  `));
+          else row.append(" ");
           continue;
         }
+        if (fold && named) continue; // 접힌 지표: 이름 다음 글은 숨김 (딱지는 위에서 남김)
         if (it.action) {
+          if (fold) continue;
           // 누르는 순간 실행 (0.36.0): 범례는 실시간 가격마다 다시 그려져서, 누르고 떼는 사이에 버튼이 바뀌면 click이 안 왔다
           const act = it.action.onclick;
           row.append(
@@ -1233,6 +1257,18 @@ export function createCell(env, cc) {
               it.action.text
             )
           );
+          continue;
+        }
+        if (!named) {
+          // 첫 이름 = 접기 단추. 누르는 순간 실행 (범례가 실시간으로 다시 그려져서 click이 안 올 수 있다, 0.36.0과 같은 이유)
+          named = true;
+          row.append(h("span.lg-name.lg-tog", { style: `color:${it.color}`, onpointerdown: toggle, onclick: (e) => e.stopPropagation() }, `${it.label}${fold ? " ▸" : ""}`));
+          if (fold) {
+            row.append(" ");
+            continue;
+          }
+          row.append(it.value ? h("span.lg-val", ` ${it.value}${it.more ? " " : "  "}`) : " ");
+          if (it.more) row.append(h(`span.lg-v.${it.more.cls}`, `${it.more.text}  `));
           continue;
         }
         row.append(h("span.lg-name", { style: `color:${it.color}` }, it.label), it.value ? h("span.lg-val", ` ${it.value}${it.more ? " " : "  "}`) : " ");

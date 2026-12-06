@@ -7,6 +7,15 @@ function viewOf(draw, zOrder = "bottom") {
   return { zOrder: () => zOrder, renderer: () => ({ draw }) };
 }
 
+// 🎯 청산 지도 칸 (0.55.0): 가격축 바로 옆을 그 칸이 쓰는 동안 매물대(VPVR)를 그 폭만큼 왼쪽으로 민다. 끄면 0 → 제자리
+const insets = new WeakMap();
+export function setRightInset(chart, px) {
+  if (!chart) return;
+  if (px > 0) insets.set(chart, px);
+  else insets.delete(chart);
+}
+const insetOf = (chart) => (chart && insets.get(chart)) || 0;
+
 class Base {
   attached({ chart, series, requestUpdate }) {
     this.chart = chart;
@@ -266,7 +275,7 @@ export class VolumeProfile extends Base {
     const p = this.prof;
     if (!this.chart || !p || !(Math.max(...p.vol) > 0)) return;
     const ts = this.chart.timeScale();
-    const W = ts.width();
+    const W = ts.width() - insetOf(this.chart);
     const L = this.look;
     const w = this.widths();
     const faint = new Set();
@@ -359,7 +368,7 @@ export class VolumeProfile extends Base {
     const p = this.prof;
     if (!this.chart || !p || !(Math.max(...p.vol) > 0)) return;
     const ts = this.chart.timeScale();
-    const W = ts.width();
+    const W = ts.width() - insetOf(this.chart);
     const L = this.look;
     const w = this.widths();
     target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {

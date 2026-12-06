@@ -1721,7 +1721,7 @@ export function withDefaults(inst, k = 0) {
   if (!def) return null;
   const params = {};
   for (const p of def.params) params[p.key] = inst.params?.[p.key] ?? p.def;
-  return { uid: inst.uid ?? `${inst.id}-${Math.random().toString(36).slice(2, 8)}`, id: inst.id, params, color: inst.color ?? (k ? PALETTE[k % PALETTE.length] : def.color), width: inst.width ?? 1, hidden: !!inst.hidden };
+  return { uid: inst.uid ?? `${inst.id}-${Math.random().toString(36).slice(2, 8)}`, id: inst.id, params, color: inst.color ?? (k ? PALETTE[k % PALETTE.length] : def.color), width: inst.width ?? 1, hidden: !!inst.hidden, ...(inst.fold ? { fold: true } : {}) };
 }
 
 /** 지표 목록 화면 순서 */

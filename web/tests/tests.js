@@ -2155,10 +2155,128 @@ section("큰 흐름 창 (0.54.0)");
   same("큰 흐름 창은 처음 누를 때만 불러옴 (main.js 맨 위에서 안 부름)", [/^import .*trend\//m.test(mainSrc) ? 1 : 0, mainSrc.includes('import("./trend/panel.js")') ? 1 : 0], [0, 1]);
 }
 
+// ── 0.55.0: 🎯 청산 지도 (liqmap/) ──
+section("청산 지도 (0.55.0)");
+{
+  const L = await import("../liqmap/calc.js");
+  const same = (name, got, want) => {
+    const ok = JSON.stringify(got) === JSON.stringify(want);
+    check(ok ? name : `${name} → 얻음 ${JSON.stringify(got)}`, [ok ? 1 : 0], [1]);
+  };
+  // 종목 이름
+  same("묶음 단위 떼기 (1000PEPE · 1000000BOB · 1MBABYDOGE · 1INCH는 그대로)", ["1000PEPE", "1000000BOB", "1MBABYDOGE", "1INCH", "BTC"].map((s) => { const r = L.splitMult(s); return `${r.coin}×${r.mult}`; }), ["PEPE×1000", "BOB×1000000", "BABYDOGE×1000000", "1INCH×1", "BTC×1"]);
+  const co = (id) => { const c = L.coinOf(id); return c && [c.coin, c.mult, c.ex, c.inst, c.dex].join("|"); };
+  same("차트 종목 → 코인 (바이낸스 · OKX · 하이퍼리퀴드 k · xyz:, 주식 · USDC는 없음)", ["bn:1000PEPEUSDT", "ok:BTC-USDT-SWAP", "hl:kPEPE", "hl:xyz:TSLA", "hl:BTC", "NVDA", "bn:BTCUSDC"].map(co), ["PEPE|1000|binance|1000PEPEUSDT|", "BTC|1|okx|BTC-USDT-SWAP|", "PEPE|1000|hl|kPEPE|", "TSLA|1|hl|xyz:TSLA|xyz", "BTC|1|hl|BTC|", null, null]);
+  const names = new Set(["BTC", "kPEPE", "xyz:TSLA"]);
+  same("하이퍼리퀴드 이름 찾기 (BTC · kPEPE ×1000 · xyz:TSLA · 없는 O)", ["bn:BTCUSDT", "bn:1000PEPEUSDT", "ok:TSLA-USDT-SWAP", "ok:O-USDT-SWAP", "hl:kPEPE"].map((id) => { const r = L.hlNameFor(L.coinOf(id), names); return r && `${r.name}×${r.mult}`; }), ["BTC×1", "kPEPE×1000", "xyz:TSLA×1", null, "kPEPE×1000"]);
+  same("같은 코인 가격 확인 (5% 안만): 100 vs 104 같음 · 원유 85 vs 콜게이트 98 다름", [L.samePx(100, 104), L.samePx(85, 98)], [true, false]);
+
+  // 실제 청산 메시지
+  const bnMsg = { stream: "!forceOrder@arr", data: { e: "forceOrder", E: 1765000000123, o: { s: "1000PEPEUSDT", S: "SELL", o: "LIMIT", f: "IOC", q: "100000", p: "0.00500", ap: "0.00510", X: "FILLED", l: "100000", z: "100000", T: 1765000000100 } } };
+  const b1 = L.parseBinanceLiq(JSON.stringify(bnMsg));
+  check("바이낸스 청산: SELL = 롱 청산 · 1000PEPE 가격 ÷1000 · 달러 = 평균가 × 체결량", [b1.length, b1[0].side, b1[0].ex, b1[0].px * 1e6, b1[0].usd, b1[0].t], [1, 1, 1, 5.1, 510, 1765000000100], 1e-6);
+  const b2 = L.parseBinanceLiq({ data: { e: "forceOrder", E: 1, o: { s: "BTCUSDT", S: "BUY", q: "0.5", p: "89000", ap: "90000", z: "0.5", T: 2 } } });
+  same("바이낸스 BUY = 숏 청산 · USDC 종목 · 표시 가격 글은 건너뜀", [b2[0].side, b2[0].usd, L.parseBinanceLiq({ data: { e: "forceOrder", o: { s: "BTCUSDC", S: "SELL", ap: "1", z: "1" } } }).length, L.parseBinanceLiq({ data: { e: "markPriceUpdate", s: "BTCUSDT", p: "1" } }).length, L.parseBinanceLiq("{깨진").length], [-1, 45000, 0, 0, 0]);
+  const okMsg = { arg: { channel: "liquidation-orders", instType: "SWAP" }, data: [{ instId: "BTC-USDT-SWAP", instType: "SWAP", details: [{ bkLoss: "0", bkPx: "90000", posSide: "long", side: "sell", sz: "20", ts: "1765000000200" }, { bkPx: "91000", posSide: "net", side: "buy", sz: "10", ts: "1765000000300" }] }, { instId: "ZZZ-USDT-SWAP", details: [{ bkPx: "1", posSide: "long", side: "sell", sz: "5", ts: "1" }] }] };
+  const o1 = L.parseOkxLiq(JSON.stringify(okMsg), new Map([["BTC-USDT-SWAP", 0.01]]));
+  check("OKX 청산: 계약 수 × ctVal · long = 롱 청산 · net+buy = 숏 청산 · ctVal 모르는 종목은 뺌", [o1.length, o1[0].side, o1[0].usd, o1[1].side, o1[1].usd, o1[0].ex, o1[1].t], [2, 1, 18000, -1, 9100, 2, 1765000000300], 1e-6);
+  same("OKX pong · 다른 채널은 없음", [L.parseOkxLiq("pong", new Map()).length, L.parseOkxLiq({ arg: { channel: "tickers" }, data: [] }, new Map()).length], [0, 0]);
+
+  // 하이퍼리퀴드
+  const tr = { channel: "trades", data: [{ coin: "BTC", side: "B", px: "90000", sz: "0.1", time: 1, users: ["0xAbC0000000000000000000000000000000000001", "0x0000000000000000000000000000000000000002"] }, { coin: "ETH", px: "3000", sz: "1", users: ["0x0000000000000000000000000000000000000003", "0x0000000000000000000000000000000000000004"] }, { coin: "BTC", px: "1", sz: "1", users: ["bad", "0x12"] }] };
+  same("하이퍼리퀴드 체결 → 주소 (그 코인만 · 소문자 · 사는 쪽 · 파는 쪽 둘 다 · 이상한 주소는 뺌)", L.hlTradeUsers(JSON.stringify(tr), "BTC"), [["0xabc0000000000000000000000000000000000001", 9000], ["0x0000000000000000000000000000000000000002", 9000]]);
+  const st = { assetPositions: [{ position: { coin: "ETH", szi: "1" } }, { position: { coin: "BTC", szi: "-0.5", entryPx: "90000", liquidationPx: "99000", leverage: { type: "cross", value: 10 }, positionValue: "45500" } }] };
+  same("포지션: 숏 −0.5 · 청산가 99000 · 교차 10배", L.hlPosition(st, "BTC"), { szi: -0.5, entry: 90000, liq: 99000, lev: 10, cross: true, usd: 45500 });
+  same("청산가 없음(null) = 담보 넉넉 · 크기 0 = 포지션 없음", [L.hlPosition({ assetPositions: [{ position: { coin: "BTC", szi: "1", entryPx: "1", liquidationPx: null, leverage: { type: "isolated", value: 2 }, positionValue: "1" } }] }, "BTC").liq, L.hlPosition({ assetPositions: [{ position: { coin: "BTC", szi: "0" } }] }, "BTC")], [null, null]);
+  const now = 1e7;
+  same("다음 주소: 처음 보는 주소 중 큰 체결 먼저", L.pickNext(new Map([["a", { seen: 5000, seenAt: now, at: 0 }], ["b", { seen: 20000, seenAt: now, at: 0 }]]), now), "b");
+  const bk = new Map([
+    ["c", { seen: 0, seenAt: 0, at: now - 120e3, pos: { usd: 1000 } }],
+    ["d", { seen: 0, seenAt: 0, at: now - 60e3, pos: { usd: 5000 } }],
+    ["e", { seen: 0, seenAt: 0, at: now - 10e3, pos: { usd: 1e6 } }],
+    ["f", { seen: 1e6, seenAt: now - 700e3, at: now - 600e3, pos: null }],
+  ]);
+  same("다시 볼 주소: 금액 × 지난 분 (30초 안은 건너뜀 · 포지션 없던 주소는 그 뒤 체결이 없으면 안 봄)", L.pickNext(bk, now), "d");
+  bk.get("f").seenAt = now;
+  same("포지션 없던 주소가 다시 체결하면 먼저", L.pickNext(bk, now), "f");
+  check("본 몫 = (롱 + 숏) ÷ (2 × 미결제약정), 1을 넘지 않음", [L.coverage(10, 6, 20), L.coverage(50, 50, 20)], [0.4, 1]);
+  same("미결제약정 모르면 본 몫 없음", L.coverage(1, 1, 0), null);
+
+  // 가격 칸
+  const items = [
+    { px: 92, usd: 10, side: 1 },
+    { px: 97, usd: 5, side: 1 },
+    { px: 103, usd: 7, side: -1 },
+    { px: 109.99, usd: 3, side: -1 },
+    { px: 110, usd: 100, side: -1 },
+    { px: 89, usd: 100, side: 1 },
+    { px: 95, usd: 0, side: 1 },
+  ];
+  const Lad = L.ladder(items, 100, { range: 0.1, rows: 4 });
+  same("가격 칸 (±10% · 4칸 = 5씩): 범위 밖 · 0원은 뺌", [Lad.lo, Lad.step, Lad.long, Lad.short, Lad.max], [90, 5, [10, 5, 0, 0], [0, 0, 7, 3], 10]);
+  const pos = [{ szi: 2, liq: 95 }, { szi: 1, liq: 105 }, { szi: -3, liq: 104 }, { szi: -1, liq: 99 }, { szi: 1, liq: null }];
+  same("앞으로 터질 자리: 롱은 아래 · 숏은 위만 (반대쪽 · 청산가 없음은 뺌) · 금액 = 크기 × 청산가", L.futureItems(pos, 100), [{ px: 95, usd: 190, side: 1 }, { px: 104, usd: 312, side: -1 }]);
+  same("하이퍼리퀴드 가격과 차트 가격 단위가 다르면 f를 곱함", L.futureItems([{ szi: 2, liq: 95 }], 200, 2), [{ px: 190, usd: 190, side: 1 }]);
+  const cl = L.clusters(Lad, 100, 1);
+  check("큰 덩어리: 아래 롱 92.5 (−7.5%) · 위 숏 102.5 (+2.5%)", [cl.below.length, cl.below[0].px, cl.below[0].usd, cl.below[0].pct, cl.above[0].px, cl.above[0].usd, cl.above[0].pct], [1, 92.5, 10, -7.5, 102.5, 7, 2.5]);
+  check("연료 끝: 아래 90% → 90 · 위 90% → 110 · 위 50% → 105", [L.fuelEnd(Lad, 100, 1), L.fuelEnd(Lad, 100, -1), L.fuelEnd(Lad, 100, -1, 0.5)], [90, 110, 105]);
+  same("쌓인 게 없으면 연료 끝 없음", L.fuelEnd(L.ladder([], 100, { rows: 4 }), 100, 1), null);
+
+  // 실제 청산 점
+  const recs = [
+    { t: 30e3, side: 1, px: 10, usd: 100 },
+    { t: 59e3, side: 1, px: 12, usd: 300 },
+    { t: 60e3, side: -1, px: 11, usd: 50 },
+    { t: 500e3, side: 1, px: 9, usd: 10 },
+    { t: -1000, side: 1, px: 9, usd: 999 },
+  ];
+  same("봉마다 쪽마다 점 하나 (달러 가중 평균가 × f · 첫 봉 전은 뺌)", L.perBar(recs, [0, 60, 120], 2), [{ i: 0, side: 1, px: 23, usd: 400 }, { i: 1, side: -1, px: 22, usd: 50 }, { i: 2, side: 1, px: 18, usd: 10 }]);
+  same("기록 합 (그 시각부터)", L.sumSince(recs, 59e3), { long: 310, short: 50 });
+
+  // 펀딩 · 미결제약정
+  check("펀딩 8시간 기준: 4시간 주기 ×2 · 1시간 주기 ×8", [L.to8h(0.0001, 4), L.to8h(0.0001, 1), L.to8h(0.0001, 8)], [0.0002, 0.0008, 0.0001]);
+  same("주기를 모르면 NaN", [L.to8h(NaN, 8), L.to8h(0.0001, 0)].map(Number.isNaN), [true, true]);
+  same("쏠림 말 (0.01% 보통 · 0.025% 롱 쪽 · 0.035% 롱 과열 · 0.1% 롱 아주 과열 · −0.015% 숏 쪽 · −0.03% 숏 과열 · −0.06% 숏 아주 과열)", [0.0001, 0.00025, 0.00035, 0.001, -0.00015, -0.0003, -0.0006].map((r) => L.fundingKind(r).k).concat([L.fundingKind(NaN)]), ["flat", "long1", "long2", "long3", "short1", "short2", "short3", null]);
+  const ser = [[0, 1], [100, 2], [200, 3]];
+  same("가까운 시각 값 (멀면 NaN)", [L.valueAt(ser, 140, 50), Number.isNaN(L.valueAt(ser, 400, 50))], [2, true]);
+  const nowT = 10 * 3600e3;
+  const H1 = 3600e3;
+  const oc = L.oiChange([
+    [[nowT - H1, 100], [nowT - 60e3, 110]],
+    [[nowT - H1, 200], [nowT, 220]],
+    [[nowT - H1, 10], [nowT - 40 * 60e3, 20]],
+    [],
+    [[nowT, 5]],
+  ], H1, nowT);
+  check("미결제약정 1시간 변화: 지금 값이 30분 안이고 1시간 전 값도 있는 거래소만 (2곳, 300 → 330 = +10%)", [oc.n, oc.pct], [2, 10]);
+  same("가격 · 미결제약정 읽기 6가지", [[1, 0.2], [0.1, 2], [2, 3], [2, -3], [-2, 3], [-2, -3], [NaN, 1]].map(([p, o]) => L.oiRead(p, o)), ["포지션 수는 거의 그대로", "가격은 그대로인데 포지션이 늘어요 (쌓이는 중)", "오르면서 새 포지션이 늘어요", "오르면서 포지션이 줄어요 (숏 정리 · 청산 쪽)", "내리면서 새 포지션이 늘어요", "내리면서 포지션이 줄어요 (롱 정리 · 청산 쪽)", null]);
+
+  // 보기
+  same("원화 줄여 쓰기", [1.35e9, 8e8, 1.5e7, 7e6, 8e5, 1.23e12, 2.5e10, 0].map(L.wonText), ["13.5억", "8억", "1.5천만", "700만", "80만", "1.2조", "250억", "0"]);
+  same("남은 시간", [L.leftText(7509e3), L.leftText(570e3), L.leftText(0)], ["2:05:09", "9:30", "곧"]);
+
+  // 따로 떼어 둔 기능: main.js 맨 위에서 liqmap/을 불러오지 않는다 → 이 폴더가 깨져도 차트는 켜진다
+  const mainSrc = await (await fetch("../main.js")).text();
+  same("청산 지도는 버튼 · 기록 시작 때만 불러옴 (main.js 맨 위 import 없음)", [/^import[^\n]*liqmap\//m.test(mainSrc) ? 1 : 0, mainSrc.includes('import("./liqmap/panel.js")') ? 1 : 0, mainSrc.includes('import("./liqmap/hub.js")') ? 1 : 0], [0, 1, 1]);
+
+  // 작업 칸: 뜨면 "준비됨", 기록 · 하이퍼리퀴드 둘 다 끄면 연결 0개
+  const wk = await new Promise((res) => {
+    const w = new Worker(new URL("../liqmap/worker.js", import.meta.url), { type: "module" });
+    const end = (v) => (clearTimeout(t), w.terminate(), res(v));
+    const t = setTimeout(() => end(null), 6000);
+    w.onmessage = (e) => {
+      if (e.data?.type === "ready") w.postMessage({ type: "set", rec: false, hl: null });
+      else if (e.data?.type === "status") end(e.data.st);
+    };
+    w.onerror = () => end(null);
+  });
+  same("작업 칸(worker.js)이 뜨고 상태를 보냄 · 끄면 거래소 3곳 모두 연결 안 함", wk ? ["binance", "okx", "hl"].map((k) => wk[k]?.state) : null, ["off", "off", "off"]);
+}
+
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {
-  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse"];
+  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse", "liqmap/calc", "liqmap/hl", "liqmap/hub", "liqmap/markets", "liqmap/panel", "liqmap/view"];
   const broken = [];
   for (const m of MODULES) {
     try {

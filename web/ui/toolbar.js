@@ -38,6 +38,8 @@ export function createToolbar(root, app) {
   const scanBtn = h("button.icon", { onclick: () => app.openScan(), "data-tip-text": "🔎 조건 검색\n관심종목 중 '종가가 20일선 위로 돌파' 같은 종목만 찾아요 (본장 일봉 기준)" }, "🔎");
   // 🐋 고래 데이터 (0.44.0): 누르면 선택한 칸 위에 패널이 열리고 접힌다. 받기는 패널 안 "전체" 스위치를 켜야 시작
   const whaleBtn = h("button.icon", { onclick: () => app.toggleWhales?.(), "data-tip-text": "🐋 고래 데이터\n이 종목의 큰 체결 · 청산 · 롱숏 비율 (거래소 6곳 모아서)\n바이낸스 · OKX · 하이퍼리퀴드 선물 차트에서만 · 패널 안 '전체'를 켜야 받아요" }, "🐋");
+  // 🎯 청산 지도 (0.55.0): 고래와 따로. 버튼을 처음 누를 때 liqmap/ 폴더를 불러온다
+  const liqBtn = h("button.icon", { onclick: () => app.toggleLiqmap?.(), "data-tip-text": "🎯 청산 지도\n어디서 찌르면 청산이 줄줄이 터질지 (하이퍼리퀴드 실제 포지션)\n지난 실제 청산 자리 (바이낸스 · OKX, 이 PC 기록) · 펀딩 · 미결제약정\n코인 선물 차트에서만 · 차트 오른쪽에 칸이 생겨요" }, "🎯");
   // 📈 큰 흐름 (0.54.0): 일봉 · 4시간 · 1시간 이평과 고점·저점 흐름을 칸 위 창으로
   const trendBtn = h("button.icon", { onclick: () => app.toggleTrend?.(), "data-tip-text": "📈 큰 흐름\n이 종목의 일봉 · 4시간 · 1시간 50·200선과 고점·저점 흐름\n최근 큰 펌핑 · 4시간 박스 · 업비트 순위(누를 때만)" }, "📈");
   const fsBtn = h("button.icon", { onclick: () => app.toggleFullscreen(), "data-tip-text": "전체화면 (F11)" }, "⛶");
@@ -47,7 +49,7 @@ export function createToolbar(root, app) {
     wlBtn,
     h("div.tb-group", modeChart, modeBt),
     h("div.tb-sep"),
-    h("div.tb-chart", symBtn, h("div.tb-group.tfs", tfBtns), tradeBtn, indBtn, indClear, drawBtn, measureBtn, gotoBtn, splitBtn, indMatch, matchBtn, viewBtn, alertBtn, scanBtn, whaleBtn, trendBtn),
+    h("div.tb-chart", symBtn, h("div.tb-group.tfs", tfBtns), tradeBtn, indBtn, indClear, drawBtn, measureBtn, gotoBtn, splitBtn, indMatch, matchBtn, viewBtn, alertBtn, scanBtn, whaleBtn, trendBtn, liqBtn),
     h("div.grow"),
     fsBtn,
     gearBtn
@@ -266,5 +268,5 @@ export function createToolbar(root, app) {
     ]);
   }
 
-  return { paint, setMode, measureBtn, drawBtn, tradeBtn, whaleBtn, trendBtn,openGoto: () => openGoto({ grid: app.grid, toast: app.toast }) };
+  return { paint, setMode, measureBtn, drawBtn, tradeBtn, whaleBtn, trendBtn, liqBtn, openGoto: () => openGoto({ grid: app.grid, toast: app.toast }) };
 }

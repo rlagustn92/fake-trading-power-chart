@@ -16,6 +16,7 @@ function content(el) {
       e.ko ? h("div.tip-ko", e.ko) : null,
       h("div.tip-one", e.one),
       e.read ? h("div.tip-read", e.read) : null,
+      el.dataset.tipFoot ? h("div.tip-read", el.dataset.tipFoot) : null,
     ];
   }
   const text = el.dataset.tipText;
@@ -37,6 +38,13 @@ export function hideTip() {
   if (box) box.hidden = true;
 }
 
+/** 같은 설명인가 (0.55.0): 범례·창은 실시간 가격마다 다시 그려져서, 마우스가 가만히 있어도 밑의 칸이 새것으로 바뀐다.
+ *  그때마다 닫고 0.35초 뒤 다시 열어서 설명이 떴다 사라졌다 했다 → 설명이 같으면 새 칸을 이어받기만 한다 */
+function same(a, b) {
+  if (!a || !b) return false;
+  return (a.dataset.tip ?? "") === (b.dataset.tip ?? "") && (a.dataset.tipText ?? "") === (b.dataset.tipText ?? "") && (a.dataset.tipFoot ?? "") === (b.dataset.tipFoot ?? "");
+}
+
 export function setupTips() {
   box = h("div.tip", { hidden: true });
   document.body.append(box);
@@ -46,12 +54,19 @@ export function setupTips() {
     if (e.pointerType === "touch") return;
     const el = e.target.closest?.("[data-tip],[data-tip-text]");
     if (el === target) return;
+    if (el && target && !target.isConnected && same(el, target)) {
+      target = el; // 다시 그려진 같은 칸: 떠 있는 설명(또는 기다리는 0.35초)을 그대로 둔다
+      return;
+    }
     hideTip();
     if (!el) return;
     target = el;
     timer = setTimeout(() => {
-      const c = content(el);
-      if (!c || target !== el) return;
+      // 기다리는 동안 다시 그려졌으면 target은 새 칸 (같은 설명) → 그 칸으로 띄운다
+      const cur = target;
+      if (!cur || (cur !== el && !same(cur, el))) return;
+      const c = content(cur);
+      if (!c) return;
       box.replaceChildren(...c.filter(Boolean));
       box.hidden = false;
       place(lastX, lastY);
