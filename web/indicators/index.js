@@ -11,6 +11,7 @@ import { upColor, downColor, rgba } from "../core/colors.js";
 import { guideIndicators, GUIDE_ORDER } from "./guides.js";
 import { openFlow, subTfFor } from "../flow/flow.js";
 import { openFootprint, FootprintView, MIN_SPACING as FP_MIN_SPACING } from "../flow/footprint.js";
+import { krCodeOf, openKisFootprint, kisState } from "../flow/kis.js";
 import { qty, qtySigned } from "../ui/format.js";
 
 // 오름·내림 색은 한국식·미국식 설정을 따른다 (core/colors.js, 0.13.0) → 그릴 때마다 읽는다
@@ -126,7 +127,7 @@ const tfTag = (want, ctx) => {
 };
 
 /** 가격 창 이동평균류 공통 (SMA·EMA·VWMA) — 기준 봉(tf)이 다르면 그 봉으로 계산. fn(bars, 기간, params) */
-function maIndicator(fn, short) {
+function maIndicator(fn, short, name = null) {
   return (ctx, inst) => {
     const p = inst.params;
     const s = ctx.addLine(0, { color: inst.color, lineWidth: inst.width ?? 1 });
@@ -148,7 +149,7 @@ function maIndicator(fn, short) {
         vals = calc(bars);
         paintLine(s, bars, vals, ctx.time, from);
       },
-      legend: (i) => [{ label: `${short} ${p.length}${srcName}${tfTag(p.tf, ctx)}`, value: ctx.fmt(vals[i]), color: inst.color }],
+      legend: (i) => [{ label: `${name ? name(p) : `${short} ${p.length}`}${srcName}${tfTag(p.tf, ctx)}`, value: ctx.fmt(vals[i]), color: inst.color }],
     };
   };
 }
@@ -375,6 +376,20 @@ export const INDICATORS = {
     params: [lenParam(20), srcParam, tfParam],
     color: "#ff8a3d",
     make: maIndicator((bars, n, p) => C.ema(C.source(bars, p.src), n), "EMA"),
+  },
+  // KAMA (0.56.0, 사용자: "트레이딩뷰에 보이는 그 KAMA로"): TradingView 기본 지표 Kaufman's Adaptive Moving Average와 같은 계산·기본값
+  kama: {
+    short: "KAMA",
+    pane: "price",
+    params: [
+      lenParam(10),
+      { key: "fast", label: "빠른 기간", def: 2, min: 1, max: 200, tip: "곧게 오르내릴 때 이 기간의 EMA만큼 빨리 따라가요 (TradingView 'Fast EMA Length', 기본 2)" },
+      { key: "slow", label: "느린 기간", def: 30, min: 1, max: 2000, tip: "오락가락할 때 이 기간의 EMA보다 더 느리게 거의 멈춰 있어요 (TradingView 'Slow EMA Length', 기본 30)" },
+      srcParam,
+      tfParam,
+    ],
+    color: "#c77dff", // TradingView 기본은 파랑이지만 앱의 내림 캔들(#3d8bff)과 섞여서 보라 (영상의 KAMA 색)
+    make: maIndicator((bars, n, p) => C.kama(C.source(bars, p.src), n, p.fast, p.slow), "KAMA", (p) => `KAMA ${p.length} ${p.fast} ${p.slow}`),
   },
   // 멀티 이평 (0.16.0): 15분·1시간·4시간·일봉·주봉 이동평균을 한 지표로. 설정 칸에서 줄마다 [✓ 봉] [기간]이 한 묶음(group)
   mtfma: {
@@ -1164,20 +1179,26 @@ export const INDICATORS = {
       const nOf = (t) => flow.row(t)?.n ?? 0;
       const view = new FootprintView(() => fp && { bars, fp, mult: flow.mult, hidden: (b) => !done(b), n: nOf, imbalance: P.imbalance !== false, ratio: P.ratio ?? 3, show: P.show ?? "both" });
       ctx.attach(view);
+      // 국내 주식 (0.56.0): 한투 실시간 체결을 앱이 켜져 있는 동안 1분 조각으로 모은 것 (flow/kis.js). 바이낸스 체결은 안 묻는다
+      const kr = krCodeOf(ctx.info);
       const connect = () => {
         if (fp || flow.state !== "ok" || !flow.sym) return;
-        fp = openFootprint(flow.sym, ctx.tf, sec, () => {
+        const onFp = () => {
           view.update();
           ctx.legendSoon?.();
-        });
+        };
+        fp = kr ? openKisFootprint(kr, ctx.tf, sec, onFp) : openFootprint(flow.sym, ctx.tf, sec, onFp);
         fp.setLimit(P.rate ?? 40);
       };
       // 봉마다 체결 수(받을 양 어림)는 바이낸스 봉에서 → flow (1분봉 등 그 봉 그대로)
-      const flow = openFlow(ctx.info, ctx.tf, () => {
-        connect();
-        want();
-        view.update();
-      });
+      const flow = kr
+        ? { state: sec > 0 && sec <= 86400 && sec % 60 === 0 ? "ok" : "none", why: "국내 주식 풋프린트는 1분봉 ~ 일봉에서만 봐요", sym: `KRX:${kr}`, mult: 1, source: "한투 KRX 체결", error: "", row: () => null, need() {}, dispose() {} }
+        : openFlow(ctx.info, ctx.tf, () => {
+            connect();
+            want();
+            view.update();
+          });
+      if (kr) connect();
       // 화면이 멈추면(0.3초) 보이는 봉만, 최근 봉부터 받기. 확대 전(봉 간격이 좁음)에는 아무것도 안 받는다
       // 0.3초는 화면을 움직일 때만 다시 센다. 실시간 봉 갱신은 이미 기다리는 중이면 그대로 둔다 (BTC처럼 0.25초마다 갱신돼도 멈추지 않게)
       const want = (restart = false) => {
@@ -1225,7 +1246,7 @@ export const INDICATORS = {
       ctx.chart.subscribeClick(onClick);
       const visibleCounts = () => {
         const r = ts.getVisibleLogicalRange();
-        const out = { ok: 0, live: 0, loading: 0, wait: 0, checking: 0, archive: 0, fail: 0, none: 0, db: 0 };
+        const out = { ok: 0, live: 0, part: 0, loading: 0, wait: 0, checking: 0, archive: 0, fail: 0, none: 0, db: 0 };
         if (!r || !fp) return out;
         for (let i = Math.max(0, Math.floor(r.from)); i <= Math.min(bars.length - 1, Math.ceil(r.to)); i++) {
           if (!done(bars[i])) continue;
@@ -1233,6 +1254,59 @@ export const INDICATORS = {
           if (fp.fromDb(bars[i].t)) out.db++;
         }
         return out;
+      };
+      // 범례 아래: 봉 하나의 매수 · 매도 · Δ · POC
+      const details = (b, source) => {
+        const c = b && done(b) && fp ? fp.candle(b.t) : null;
+        if (!c?.count || !view.step) return [];
+        const B = c.bin?.step === view.step ? c.bin : null;
+        const buy = B ? B.buy : [...c.prices.values()].reduce((s, x) => s + x[0], 0);
+        const sell = B ? B.sell : [...c.prices.values()].reduce((s, x) => s + x[1], 0);
+        const poc = B && B.poc >= 0 ? B.rows[B.poc] : null;
+        return [
+          { label: "매수", value: qty(buy), color: upColor() },
+          { label: "매도", value: qty(sell), color: downColor() },
+          { label: "Δ", value: qtySigned(buy - sell), color: buy >= sell ? upColor() : downColor() },
+          poc ? { label: "POC", value: `${ctx.fmt(poc.lo)}~${ctx.fmt(poc.lo + view.step)}`, color: "#ffb020" } : null,
+          { label: "", value: `체결 ${c.count.toLocaleString()}건 · ${source}`, color: "#a0a6ae" },
+        ].filter(Boolean);
+      };
+      // 국내 주식 범례: 한투 연결 상태 + 모은 봉 (0.56.0)
+      const krLegend = (i) => {
+        const s = kisState();
+        const conn =
+          s.key === false ? "한투 키가 없어요 · ⚙ 설정 → 데이터에서 넣으면 앱을 켜 둔 동안 장중 체결을 모아요"
+          : !s.open ? "장 밖 · 평일 09:00~15:30에 앱을 켜 두면 체결을 모아요 (지난 체결은 한투가 안 줘요)"
+          : s.ok ? `한투 실시간 모으는 중 (${s.codes}종목)`
+          : s.ok === false ? `한투 연결 안 됨${s.msg && s.msg !== "idle" ? ` (${s.msg})` : ""} · 잠시 뒤 다시 붙어요`
+          : "한투 연결 중…";
+        const bs = ts.options().barSpacing ?? 6;
+        const far = bs < FP_MIN_SPACING;
+        const pb = far && view.pick != null ? bars.find((x) => x.t === view.pick && done(x)) : null;
+        const parts = [];
+        if (pb) {
+          const st = fp.state(pb.t);
+          parts.push(
+            st === "ok" ? "누른 봉 다 있음"
+            : st === "live" ? "누른 봉 지금 모으는 중"
+            : st === "part" ? `누른 봉 일부만 ${Math.round(fp.progress(pb.t) * 100)}% (앱을 껐던 사이는 비어요)`
+            : st === "checking" ? "PC에서 찾는 중"
+            : "누른 봉은 모은 체결이 없어요",
+            "다시 누르면 닫기"
+          );
+        } else if (far) parts.push(`봉을 누르면 그 봉만 크게 보여줘요 (봉 간격 ${Math.round(bs)}px · ${FP_MIN_SPACING}px부터는 봉 자리에)`);
+        else {
+          const k = visibleCounts();
+          if (k.ok + k.live) parts.push(`다 있음 ${k.ok + k.live}봉`);
+          if (k.part) parts.push(`일부만 ${k.part}봉`);
+          if (k.checking) parts.push(`PC에서 찾는 중 ${k.checking}봉`);
+          if (!(k.ok + k.live + k.part + k.checking)) parts.push("보이는 봉에 모은 체결이 없어요");
+        }
+        return [
+          { label: "Footprint", value: parts.join(" · "), color: inst.color },
+          { label: "", value: conn, color: s.ok ? "#a0a6ae" : "#f5c542" },
+          ...details(pb ?? bars[i], "한투 KRX 체결 (동시호가는 매수 · 매도 반반)"),
+        ];
       };
       return {
         series: [],
@@ -1245,6 +1319,7 @@ export const INDICATORS = {
         legend: (i) => {
           const head = (v) => [{ label: "Footprint", value: v, color: inst.color }];
           if (flow.state === "none") return head(flow.why);
+          if (kr) return krLegend(i);
           if (!fp) return head(flow.state === "error" ? `바이낸스에서 못 받음 (${flow.error})` : "바이낸스 종목 찾는 중…");
           const bs = ts.options().barSpacing ?? 6;
           const far = bs < FP_MIN_SPACING;
@@ -1274,21 +1349,7 @@ export const INDICATORS = {
           }
           const out = [{ label: "Footprint", value: `${parts.join(" · ")} · 요청 ${fp.usedPerMin()}/${P.rate ?? 40} (1분)`, color: inst.color }];
           if (fp.error) out.push({ label: "", value: `바이낸스: ${fp.error} (15초 뒤 다시)`, color: "#ff6b6b" });
-          const b = pb ?? bars[i];
-          const c = b && done(b) ? fp.candle(b.t) : null;
-          if (c?.count && view.step) {
-            const B = c.bin?.step === view.step ? c.bin : null;
-            const buy = B ? B.buy : [...c.prices.values()].reduce((s, x) => s + x[0], 0);
-            const sell = B ? B.sell : [...c.prices.values()].reduce((s, x) => s + x[1], 0);
-            const poc = B && B.poc >= 0 ? B.rows[B.poc] : null;
-            out.push(
-              { label: "매수", value: qty(buy), color: upColor() },
-              { label: "매도", value: qty(sell), color: downColor() },
-              { label: "Δ", value: qtySigned(buy - sell), color: buy >= sell ? upColor() : downColor() },
-              poc ? { label: "POC", value: `${ctx.fmt(poc.lo)}~${ctx.fmt(poc.lo + view.step)}`, color: "#ffb020" } : null,
-              { label: "", value: `체결 ${c.count.toLocaleString()}개 · ${flow.source.replace("매수 비율", "체결")}`, color: "#a0a6ae" }
-            );
-          }
+          out.push(...details(pb ?? bars[i], flow.source.replace("매수 비율", "체결")));
           return out.filter(Boolean);
         },
         dispose() {
@@ -1725,4 +1786,4 @@ export function withDefaults(inst, k = 0) {
 }
 
 /** 지표 목록 화면 순서 */
-export const ORDER = [...GUIDE_ORDER, "sma", "ema", "mtfma", "dualma", "vwma", "bb", "vwbb", "volume", "rvol", "delta", "rsi", "rsi_div", "macd", "stoch", "atr", "drawdown", "disparity", "fractals", "hl52", "triangle_auto", "box_auto", "vwap", "pvwap", "vpvr", "footprint", "orb", "pdhl", "pivots"];
+export const ORDER = [...GUIDE_ORDER, "sma", "ema", "kama", "mtfma", "dualma", "vwma", "bb", "vwbb", "volume", "rvol", "delta", "rsi", "rsi_div", "macd", "stoch", "atr", "drawdown", "disparity", "fractals", "hl52", "triangle_auto", "box_auto", "vwap", "pvwap", "vpvr", "footprint", "orb", "pdhl", "pivots"];

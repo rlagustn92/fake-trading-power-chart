@@ -24,6 +24,23 @@ section("지표 (TradingView Pine 정의)");
 const s10 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 check("SMA 3", C.sma(s10, 3), [null, null, 2, 3, 4, 5, 6, 7, 8, 9]);
 check("EMA 3 (첫 값은 SMA로 시작)", C.ema(s10, 3), [null, null, 2, 3, 4, 5, 6, 7, 8, 9]);
+{
+  // KAMA (0.56.0, TradingView 기본 KAMA 식): 첫 봉 = 그 가격, 변화가 n개 모이기 전·오락가락은 er 0(느림), 곧게 가면 er 1(빠름)
+  const fa2 = (2 / 3) ** 2;
+  const sa2 = (2 / 31) ** 2;
+  const k1 = sa2 * 2 + (1 - sa2) * 1;
+  const k2 = fa2 * 3 + (1 - fa2) * k1; // 1→2→3: 곧게 2칸 → er 1
+  const k3 = fa2 * 4 + (1 - fa2) * k2;
+  const k4 = fa2 * 5 + (1 - fa2) * k3;
+  const k5 = sa2 * 4 + (1 - sa2) * k4; // 5→4 되돌림: 2봉 전(4)과 같음 → er 0
+  check("KAMA 2·2·30 손계산 (1,2,3,4,5,4)", C.kama([1, 2, 3, 4, 5, 4], 2, 2, 30), [1, k1, k2, k3, k4, k5], 1e-12);
+  const a = ((1 / 3) * (2 / 3 - 2 / 31) + 2 / 31) ** 2; // 1→3→2: 1칸 갔는데 3만큼 움직임 → er 1/3
+  check("KAMA er 1/3 (1,3,2)", C.kama([1, 3, 2], 2, 2, 30)[2], a * 2 + (1 - a) * (sa2 * 3 + (1 - sa2) * 1), 1e-12);
+  check("KAMA: 같은 가격만 이어지면 그 가격 그대로 (변화 합 0)", C.kama([5, 5, 5, 5, 5], 3), [5, 5, 5, 5, 5]);
+  const { INDICATORS: IND, ORDER: ORD } = await import("../indicators/index.js");
+  const { EXPLAIN: EXP } = await import("../indicators/explain.js");
+  check("KAMA 지표: 가격 창 · 기본 10·2·30 종가 · 목록에(EMA 다음) · 설명 있음", [IND.kama?.pane === "price" ? 1 : 0, ...["length", "fast", "slow"].map((k) => IND.kama?.params.find((x) => x.key === k)?.def), IND.kama?.params.find((x) => x.key === "src")?.def === "c" ? 1 : 0, ORD.indexOf("kama") === ORD.indexOf("ema") + 1 ? 1 : 0, EXP.kama?.one ? 1 : 0], [1, 10, 2, 30, 1, 1, 1]);
+}
 const bars5 = [1, 2, 3, 4, 5].map((c) => ({ o: c, h: c, l: c, c, v: 1 }));
 const bb = C.bollinger(bars5, 5, 2);
 check("Bollinger 5·2 위 (모표준편차)", bb.upper[4], 3 + 2 * Math.SQRT2);
@@ -283,7 +300,7 @@ check("XIRR: 1년 뒤 10% → 10%", xirr([[0, -1000], [365 * day, 1100]]), 0.1, 
       }
       if (bad.length) console.warn("[시험] 매매 방식 지표", bad);
       check(`매매 방식 지표 9개: 5분봉·일봉에서 오류 없이 그려지고 범례가 나온다${bad.length ? ` — ${bad.join(" / ")}` : ""}`, bad.length, 0);
-      check("매매 방식 지표 13개 (0.28.0 나뇨띠 지표 · 0.32.0 고점·저점 % · 0.41.0 워뇨띠 지표 포함): 설명서(쓰는 봉·보는 법)가 있고 지표 창 맨 위에 나온다", [GUIDE_ORDER.length, GUIDE_ORDER.filter((id) => EXPLAIN[id]?.one && /\[/.test(EXPLAIN[id].read)).length, yes(ORDER.slice(0, GUIDE_ORDER.length).join() === GUIDE_ORDER.join())], [13, 13, 1]);
+      check("매매 방식 지표 14개 (0.28.0 나뇨띠 지표 · 0.32.0 고점·저점 % · 0.41.0 워뇨띠 지표 · 0.56.0 완브로 지표 포함): 설명서(쓰는 봉·보는 법)가 있고 지표 창 맨 위에 나온다", [GUIDE_ORDER.length, GUIDE_ORDER.filter((id) => EXPLAIN[id]?.one && /\[/.test(EXPLAIN[id].read)).length, yes(ORDER.slice(0, GUIDE_ORDER.length).join() === GUIDE_ORDER.join())], [14, 14, 1]);
       // 0.22.0 딱지: 신호를 내는 지표는 범례가 '롱 후보·숏 후보·쉼' 한 줄로 시작하고, 기본은 그 한 줄뿐 (자세한 글자는 설정에서)
       const SIG = ["regime", "sixma", "pull20", "setup50", "pistol", "lshape", "vwapswing", "barread"];
       const badgeOf = (id, detail) => {
@@ -498,6 +515,86 @@ check("XIRR: 1년 뒤 10% → 10%", xirr([[0, -1000], [365 * day, 1100]]), 0.1, 
       const fl = why(fhd, f0.i);
       const fhdOff = IND.wonyotti.make(fctx, wd({ id: "wonyotti", params: { follow: false } }));
       fhdOff.render(wfb, 0);
+      // ── 0.56.0 완브로 인생풀롱 지표: 주봉 다이버 프레임 → 빵덩어리 → 일봉 RSI 30 (마감된 봉만) ──
+      {
+        const WBm = await import("../indicators/wanbro.js");
+        const DAY = 86400;
+        const SPW = { W: 7 * DAY, D: DAY, H: 4 * 3600 };
+        check("완브로 끝난 봉 수: t + 봉 길이 ≤ 지금 → 0·100 끝, 200은 진행 중 · 빈 목록 0", [WBm.closedCount([{ t: 0 }, { t: 100 }, { t: 200 }], 100, 250), WBm.closedCount([], 100, 250), WBm.closedCount([{ t: 0 }], 100, 100)], [2, 0, 1]);
+        const rb = [...Array(60).fill(50), 72, 78, 82, 85, 60, 75, 81, ...Array(70).fill(50), 71, 77, 60];
+        check("빵덩어리: 60일 동안 70 못 넘다가 70 구간에서 처음 80 넘은 날 1번 (62번) · 바로 뒤 81은 60일 안 깨끗해서 아님 · 77까지만 간 구간은 아님", WBm.breadDays(rb), [62]);
+        const fr = [{ c: 10 }, { c: 11 }, { c: 10.5 }, { c: 12 }, { c: 11.8 }, { c: 13 }];
+        check("진행 중 RSI: 끝난 봉 n개 + 지금 가격 = 봉 하나 더 있는 RSI (지금 가격 = 다음 종가면 같은 값) · 모자라면 없음", [WBm.formingRsi(fr, 5, 13, 3), WBm.formingRsi(fr, 2, 13, 3)], [C.rsi(fr, 3)[5], null], 1e-12);
+        // 손으로 만든 계산 한 벌: 주봉 4개 (1번 주 바닥 상다, 2번 주에 확정) · 일봉 28개 (15번 빵덩어리 85, 20번 RSI 25) · 200일선 +2%
+        const hW = [0, 1, 2, 3].map((k) => ({ t: k * 7 * DAY, c: 100 }));
+        const hD = [...Array(28)].map((_, d) => ({ t: d * DAY, c: 100 }));
+        const hDr = hD.map((_, d) => (d === 15 ? 85 : d === 20 ? 25 : 50));
+        const hm = (o) => ({ o: WBm.WB_DEF, sp: SPW, W: hW, D: hD, H: null, Wr: [40, 45, 50, 55], Dr: hDr, Hr: [50, 25, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50], w20: [], w50: [], d200: hD.map((_, d) => (d === 20 ? 100 / 1.02 : null)), frames: [{ kind: "bull", a: 0, b: 1, conf: 2 }], bread: [15], h4bull: [], ...o });
+        const L = (m, w, d, h) => WBm.lightAt(m, w, d, h).kind;
+        check("신호등: 상다 확정 뒤 + 바닥 주 이후 빵덩어리 + 일봉 RSI 25 = 초록(★ 200일선 +2%) · 다이버 확정 전 주 = 프레임 없음 · 빵덩어리가 바닥 주보다 앞이면 빵 전 · 일봉 50 = 기다림 · 4H 25 = 노랑", [L(hm(), 2, 20, -1) === "green", WBm.lightAt(hm(), 2, 20, -1).star, L(hm(), 1, 20, -1) === "none", L(hm({ bread: [3] }), 2, 20, -1) === "pre", L(hm(), 2, 19, 0) === "wait", L(hm(), 2, 19, 1) === "yellow"].map(yes), [1, 1, 1, 1, 1, 1]);
+        const bear = { frames: [{ kind: "bear", a: 0, b: 1, conf: 2 }], h4bull: [{ kind: "bull", a: 4, b: 7, conf: 10 }] };
+        check("신호등: 하락 프레임 + 일봉 RSI 25 = 빨강 · 일봉 50이면 쉼 · 최근 6개 4시간봉 안에 4H 상다 확정 = 회색 (12번 봉: 10번 확정 → 회색, 16번 봉 → 쉼)", [L(hm(bear), 2, 20, 12) === "red", L(hm(bear), 2, 19, 0) === "rest", L(hm(bear), 2, 19, 12) === "gray", L(hm(bear), 2, 19, 16) === "rest"].map(yes), [1, 1, 1, 1]);
+        check("함정2: 상승 프레임에서 일봉 RSI 80 이상 이틀 이어서 → 참 · 하루만이면 거짓", [yes(WBm.strongAt(hm({ Dr: hD.map((_, d) => (d === 14 || d === 15 ? 85 : 50)) }), 2, 15)), yes(WBm.strongAt(hm(), 2, 15))], [1, 0]);
+        // 4H 저점 후보: 4시간봉 RSI 50 → 25·20·28 (눌림) → 35 (올라옴) → 저점 90 · 그 뒤 종가 89로 깨짐. 일봉 RSI가 30 아래로 가면 후보 아님
+        const H0 = 7 * DAY;
+        const hH = [[100, 99], [96, 95], [92, 90], [94, 92], [96, 93], [97, 95], [89, 88], [90, 89]].map(([c, l], k) => ({ t: H0 + k * 4 * 3600, c, l }));
+        const lm = (dr) => ({ ...hm({ frames: [{ kind: "bull", a: 0, b: 0, conf: 0 }] }), H: hH, Hr: [50, 25, 20, 28, 35, 50, 40, 40], Dr: hD.map(() => dr) });
+        check("4H 저점 후보: 눌림(1~4번 봉) 최저 90 · 4번 봉에 확정 · 6번 봉 종가 89 < 90 → 깨짐 · 5번 봉까지만 보면 안 깨짐 · 그동안 일봉 RSI 25면 후보 아님", [yes(JSON.stringify(WBm.frameLows(lm(50))) === JSON.stringify([{ s: 1, e: 4, low: 2, price: 90, broken: 6 }])), WBm.frameLows(lm(50), 5)[0]?.broken, WBm.frameLows(lm(25)).length], [1, -1, 0]);
+        // 가짜 코인 4년 반치: 오름 → 급락(1차 바닥) → 반등 → 천천히 더 낮은 바닥(주봉 상다) → 급등(빵덩어리) → 눌림(일봉 30) → … → 하다 → 하락 (+ 무작위 흔들림)
+        // 주봉·4시간봉은 일봉으로 만든다
+        let sd = 5;
+        const rnd = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+        const SEG = [[200, 0.002], [70, -0.012], [70, 0.006], [140, -0.0035], [40, 0.0005], [80, 0.012], [30, -0.015], [170, 0.004], [60, 0.012], [60, -0.006], [140, 0.0035], [90, -0.008], [70, -0.012], [70, 0.006], [140, -0.0035], [40, 0.0005], [80, 0.012], [30, -0.015], [60, 0.004]];
+        const wD = [];
+        let px = 100;
+        for (const [cnt, g] of SEG) {
+          for (let k = 0; k < cnt; k++) {
+            const o = px;
+            px *= Math.exp(g + (rnd() - 0.5) * 0.02);
+            wD.push({ t: wD.length * DAY, o, h: Math.max(o, px) * 1.01, l: Math.min(o, px) * 0.99, c: px, v: 1 });
+          }
+        }
+        const wW = [];
+        for (const b of wD) {
+          const t = Math.floor(b.t / (7 * DAY)) * 7 * DAY;
+          const x = wW[wW.length - 1];
+          if (x?.t === t) Object.assign(x, { h: Math.max(x.h, b.h), l: Math.min(x.l, b.l), c: b.c });
+          else wW.push({ ...b, t });
+        }
+        const wH = wD.flatMap((b) => [...Array(6)].map((_, k) => {
+          const o = b.o + ((b.c - b.o) * k) / 6;
+          const c = b.o + ((b.c - b.o) * (k + 1)) / 6;
+          return { t: b.t + k * 4 * 3600, o, c, h: Math.max(o, c) * 1.004, l: Math.min(o, c) * 0.996 };
+        }));
+        const mF = WBm.buildModel({ W: wW, D: wD, H: wH }, SPW);
+        const cutT = 1200 * DAY;
+        const closed = (bs, span) => bs.filter((b) => b.t + span <= cutT);
+        const mP = WBm.buildModel({ W: closed(wW, SPW.W), D: closed(wD, DAY), H: closed(wH, SPW.H) }, SPW);
+        const evF = WBm.dailyEvents(mF);
+        const js = (a) => JSON.stringify(a);
+        check("완브로: 시험 자료에 주봉 상다·하다(1200일 안) · 빵덩어리 · 초록·빵 전·빨강 자리 · 4H 저점 후보가 실제로 있다 (빈 것끼리 비교한 게 아님)", [yes(mF.frames.some((f) => f.kind === "bull" && f.conf < 170) && mF.frames.some((f) => f.kind === "bear" && f.conf < 170)), yes(mF.bread.length >= 2), yes(["green", "pre", "red"].every((k) => evF.some((e) => e.kind === k))), yes(WBm.frameLows(mF).length >= 3)], [1, 1, 1, 1]);
+        check("완브로: 미래 봉을 안 본다 (1200일까지만 준 계산 = 전체에서 1200일까지): 주봉 프레임 · 일봉 30 자리(첫 초록 포함) · 4H 저점 후보 · 빵덩어리", [js(mP.frames) === js(mF.frames.filter((f) => f.conf <= mP.W.length - 1)), js(WBm.dailyEvents(mP)) === js(WBm.dailyEvents(mF, mP.D.length - 1)), js(WBm.frameLows(mP)) === js(WBm.frameLows(mF, mP.H.length - 1)), js(mP.bread) === js(mF.bread.filter((k) => k < mP.D.length))].map(yes), [1, 1, 1, 1]);
+        // 지표: 일봉 차트 · 주봉·4시간봉은 htf로
+        let wbMarks = [];
+        const wbCtx = (o) => ({ ...mkCtx("1D"), htf: (t) => (t === "1W" ? wW : t === "4h" ? wH : null), setMarkers: (_, mm) => (wbMarks = mm), ...o });
+        const wbh = IND.wanbro.make(wbCtx(), wd({ id: "wanbro" }));
+        wbh.render(wD, 0);
+        const wpn = wbh.panel(wD.length - 1);
+        const greens = evF.filter((e) => e.kind === "green" || e.kind === "pre").map((e) => e.d);
+        check("완브로 지표: 표 8줄 순서 · 딱지 · 자동 멈춤 신호 = 초록·빵 전 일봉 30 자리 (일봉 차트는 그 봉) · 가격 차트 표시(인생 풀롱 포함)", [wpn?.rows.map((r) => r.label).join("|") === "신호등|주봉 프레임|빵덩어리|RSI|주봉 이평|4H 저점 후보|200일선|풀 TP", yes(!!wbh.legend(wD.length - 1)[0].badge), yes(js(wbh.signals().map((s) => s.i)) === js(greens) && greens.length > 0), yes(wbMarks.some((x) => /인생 풀롱/.test(x.text)))].map(yes), [1, 1, 1, 1]);
+        // 리플레이: htf가 미래 봉까지 줘도 (저장소) 그 시각에 끝난 봉만 쓴다 → 끝난 봉만 준 것과 같은 표
+        const rT = wD[700].t + DAY / 2;
+        const rBars = [...wD.slice(0, 700), { ...wD[700], c: wD[700].o }];
+        const rOnly = (bs, span) => bs.filter((b) => b.t + span <= rT);
+        const rA = IND.wanbro.make(wbCtx({ replaying: true, replayEnd: rT }), wd({ id: "wanbro" }));
+        const rB = IND.wanbro.make(wbCtx({ replaying: true, replayEnd: rT, htf: (t) => (t === "1W" ? rOnly(wW, SPW.W) : t === "4h" ? rOnly(wH, SPW.H) : null) }), wd({ id: "wanbro" }));
+        rA.render(rBars, 0);
+        rB.render(rBars, 0);
+        check("완브로 지표 리플레이: 저장소가 미래 주봉·4시간봉을 줘도 표·딱지가 끝난 봉만 준 것과 같다 · 신호도 리플레이 시각 전 봉만", [js(rA.panel(700)) === js(rB.panel(700)), js(rA.legend(700)) === js(rB.legend(700)), yes(rA.signals().every((s) => s.i < 700))].map(yes), [1, 1, 1]);
+        const wb5 = IND.wanbro.make(wbCtx({ tf: "1M" }), wd({ id: "wanbro" }));
+        wb5.render(wW, 0);
+        check("완브로 지표: 월봉·년봉에서는 쉼 + 안내 (표 없음)", [yes(wb5.legend(5)[0].badge === "rest" && /이하 차트/.test(wb5.legend(5)[0].value)), yes(wb5.panel(5) == null)], [1, 1]);
+      }
       check("워뇨띠 지표 따라 숏: 신호 봉 딱지 = ▼ 따라 숏 1칸 진입 · 신호 목록에 숏·손절 (자동 멈춤·📝용) · 따라 숏 끄면 숏 없음", [yes(fl.badge === "short" && /따라 숏 1칸 진입/.test(fl.label)), yes(fhd.signals().some((e) => e.i === f0.i && e.short && e.stop === f0.stop)), yes(!fhdOff.signals().some((e) => e.short))], [1, 1, 1]);
     }
   }
@@ -2273,10 +2370,78 @@ section("청산 지도 (0.55.0)");
   same("작업 칸(worker.js)이 뜨고 상태를 보냄 · 끄면 거래소 3곳 모두 연결 안 함", wk ? ["binance", "okx", "hl"].map((k) => wk[k]?.state) : null, ["off", "off", "off"]);
 }
 
+// ── 0.56.0: 한투 실시간 체결 → 국내 주식 풋프린트 (flow/kis.js) ──
+section("한투 실시간 체결 → 국내 주식 풋프린트 (0.56.0)");
+{
+  const K = await import("../flow/kis.js");
+  const FP = await import("../flow/footprint.js");
+  const yes = (v) => (v ? 1 : 0);
+  check("국내 주식만 종목코드: 005930.KS · 247540.KQ / 코스피 지수 · 미국 · 바이낸스는 없음", [K.krCodeOf({ kind: "kr", id: "005930.KS" }), K.krCodeOf({ kind: "kr", id: "247540.KQ" })].map(Number).concat([K.krCodeOf({ kind: "index", id: "^KS11" }), K.krCodeOf({ kind: "us", id: "AAPL" }), K.krCodeOf({ kind: "kr", id: "bn:005930" })].map((x) => (x == null ? 0 : 1))), [5930, 247540, 0, 0, 0]);
+  const t0 = 1795996800; // 2026-11-30 (월) 09:00 한국 시간
+  check("장중 1분: 09:00 · 15:30 예 / 08:59 · 15:31 · 토요일 09:00 아니오", [K.sessionMinute(t0), K.sessionMinute(t0 + 390 * 60), K.sessionMinute(t0 - 60), K.sessionMinute(t0 + 391 * 60), K.sessionMinute(t0 - 2 * 86400)].map(yes), [1, 1, 0, 0, 0]);
+  check("연결 시간: 08:58 ~ 15:31:59 (평일)", [K.connectWindow((t0 - 120) * 1000), K.connectWindow((t0 - 121) * 1000), K.connectWindow((t0 + 391 * 60 + 59) * 1000), K.connectWindow((t0 + 392 * 60) * 1000), K.connectWindow((t0 + 86400 * 5) * 1000)].map(yes), [1, 0, 1, 0, 0]);
+  check("장 구분: 장중(2…) 넣고 장전 · 장후 · 시간외 단일가(1 · 3 · 4) 뺌", ["20", "21", "11", "31", "41", ""].map(K.regularTrade).map(yes), [1, 1, 0, 0, 0, 1]);
+
+  // 가짜 시계 + 가짜 저장
+  let now = (t0 - 120) * 1000;
+  const saved = [];
+  const rec = new K.KisRecorder({ now: () => now, put: async (sym, rows) => saved.push(...rows.map((r) => [sym, ...r])) });
+  rec.status({ ok: true, msg: "connected" });
+  rec.status({ ok: true, msg: "sub", code: "005930" });
+  rec.status({ ok: true, msg: "sub", code: "000660" });
+  const T = (sec, p, q, d, c = "005930", k = "20") => ({ c, t: t0 + sec, p, q, d, n: 1, k });
+  rec.trades([T(0, 71900, 100, 3), T(1, 71900, 10, 1), T(30, 71800, 4, 5), T(40, 71950, 7, 1, "005930", "31")]);
+  now = (t0 + 64) * 1000;
+  rec.tick();
+  const early = rec.minute("005930", t0).saved;
+  rec.trades([T(62, 71900, 1, 1)]); // 거래소 시각이 09:01을 지남 → 09:00을 닫는다
+  rec.tick();
+  clearTimeout(rec.saveTimer);
+  await rec.flush();
+  const r0 = saved.find((r) => r[0] === "KRX:005930" && r[1] === t0);
+  const d0 = r0 ? FP.decodePiece(r0[2]) : null;
+  const sum = (x, i) => [...x.prices.values()].reduce((a, v) => a + v[i], 0);
+  check("09:00을 다 본 뒤 닫음 (거래소 시각이 1분을 넘기 전엔 안 닫음) · 장후 체결 뺌 · 동시호가 100주는 반반", [yes(early), d0?.n, d0 && sum(d0, 0), d0 && sum(d0, 1)], [0, 3, 60, 54]);
+  check("체결이 없던 종목(000660): 그날 첫 체결 전에는 빈 1분을 안 씀", saved.filter((r) => r[0] === "KRX:000660").length, 0);
+  now = (t0 + 125) * 1000;
+  rec.trades([T(130, 180000, 3, 1, "000660")]); // 09:02:10 그 종목 그날 첫 체결 → 앞서 닫힌 09:00 빈 1분 저장
+  rec.tick(); // 거래소 시각이 09:02를 지남 → 09:01을 닫는다 (000660은 체결 없던 장중 1분 → '0|')
+  clearTimeout(rec.saveTimer);
+  await rec.flush();
+  check("그날 첫 체결이 오면 앞서 닫힌 장중 빈 1분을 '0|'로 (09:00 · 09:01)", saved.filter((r) => r[0] === "KRX:000660").map((r) => (r[2] === "0|" ? r[1] - t0 : -1)), [0, 60]);
+  rec.status({ ok: false, msg: "연결이 끊김" }); // 09:02 도중 끊김 → 09:02는 저장 안 함
+  rec.trades([T(150, 71900, 2, 1)]);
+  now = (t0 + 300) * 1000;
+  rec.tick();
+  clearTimeout(rec.saveTimer);
+  await rec.flush();
+  check("끊긴 1분(09:02)은 저장 안 함 · 끊기기 전 1분(09:01)은 저장", [yes(saved.some((r) => r[0] === "KRX:005930" && r[1] === t0 + 120)), yes(saved.some((r) => r[0] === "KRX:005930" && r[1] === t0 + 60))], [0, 1]);
+  check("늦게 온 체결(이미 닫은 09:00)은 버림", (rec.trades([T(5, 71000, 9, 1)]), rec.minute("005930", t0).n), 3);
+
+  // 풋프린트 손잡이: 메모리(이번에 모은 것) + PC(전에 모은 것)
+  const pcRows = [0, 1, 2, 3, 4].map((m) => [t0 + 600 + m * 60, FP.encodePiece(2, new Map([[71500, [1, 2]]]))]);
+  const fp = K.openKisFootprint("005930", "5m", 300, null, rec, async ({ sym, from, to }) => (sym === "KRX:005930" ? pcRows.filter((r) => r[0] >= from && r[0] < to) : []));
+  fp.want([{ t: t0 }, { t: t0 + 300 }, { t: t0 + 600 }]);
+  check("PC에서 찾는 중", yes(fp.state(t0 + 600) === "checking"), 1);
+  await new Promise((r) => setTimeout(r, 0));
+  const c5 = fp.candle(t0);
+  check("5분봉 09:00: 모은 1분(09:00 · 09:01 저장, 09:02 일부) → 일부만 · 체결 수 합", [yes(fp.state(t0) === "part"), c5.count, Math.round(fp.progress(t0) * 100)], [1, 5, 40]);
+  check("5분봉 09:10: PC에 1분 5개 다 있음 → 다 있음 (PC에서)", [yes(fp.state(t0 + 600) === "ok"), yes(fp.fromDb(t0 + 600)), fp.candle(t0 + 600).count], [1, 1, 10]);
+  check("모은 것 없는 봉 → 안 그림(none)", yes(fp.state(t0 + 300) === "none"), 1);
+  const fp1 = K.openKisFootprint("005930", "1m", 60, null, rec, async () => []);
+  check("1분봉 09:00 · 09:01 다 있음, 09:02 일부", [fp1.state(t0), fp1.state(t0 + 60), fp1.state(t0 + 120)].map((s) => ["ok", "part", "none"].indexOf(s)), [0, 0, 1]);
+  fp.dispose();
+  fp1.dispose();
+
+  // 설정 · 연결부: 한투 주소는 Rust에만, 화면은 접속 명령 4개만
+  const src = await (await fetch("../flow/kis.js")).text();
+  check("화면 코드에 한투 주소 · 키 이름이 없음 (Rust kis.rs만 부름)", [/koreainvestment|oauth2|appsecret\s*:/i.test(src.replace(/invoke\("kis_save_key", \{ appkey, appsecret, demo: !!demo \}\)/, "")) ? 1 : 0, (src.match(/invoke\("kis_[a-z_]+"/g) ?? []).length], [0, 4]);
+}
+
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {
-  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse", "liqmap/calc", "liqmap/hl", "liqmap/hub", "liqmap/markets", "liqmap/panel", "liqmap/view"];
+  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "flow/kis", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wanbro", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse", "liqmap/calc", "liqmap/hl", "liqmap/hub", "liqmap/markets", "liqmap/panel", "liqmap/view"];
   const broken = [];
   for (const m of MODULES) {
     try {

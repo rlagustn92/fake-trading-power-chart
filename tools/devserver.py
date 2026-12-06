@@ -194,6 +194,19 @@ def cmd(name, a, raw=None, headers=None):
         if name == "alpaca_key_status":
             return {"saved": False, "hint": None}, False
         raise RuntimeError("no_key: 개발 서버에서는 알파카를 쓰지 않아요")
+    # 한투 실시간 체결 (0.56.0): 키 · 웹소켓은 EXE(Rust kis.rs)에서만. 개발 서버는 "키 없음"으로 흉내
+    if name.startswith("kis_"):
+        if name == "kis_key_status":
+            return {"saved": False, "hint": None, "demo": False}, False
+        if name in ("kis_stream_set", "kis_delete_key"):
+            codes = a.get("codes", [])
+            if not isinstance(codes, list) or not all(isinstance(c, str) for c in codes):
+                raise RuntimeError("invalid args `codes` for command `kis_stream_set`")
+            return None, False
+        if name == "kis_save_key":
+            if not isinstance(a.get("demo"), bool):
+                raise RuntimeError("invalid args `demo` for command `kis_save_key`: expected a boolean")
+            raise RuntimeError("개발 서버에서는 한투 키를 넣을 수 없어요 (EXE에서 넣어 주세요)")
     with lock:
         if name == "db_put":
             rows = [(a["sym"], a["tf"], int(r[0]), r[1], r[2], r[3], r[4], r[5]) for r in a["rows"]]

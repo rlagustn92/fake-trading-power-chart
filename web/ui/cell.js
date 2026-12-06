@@ -1320,7 +1320,7 @@ export function createCell(env, cc) {
     );
     if (fold) return panelEl.replaceChildren(head);
     const rows = pn.rows.map((r) => h("div.ip-row", { "data-tip-text": r.tip ?? "" }, h("span.ip-l", r.label), h(`span.ip-v${r.bold ? ".b" : ""}`, { style: `color:${r.color ?? "#e8eaed"}` }, r.value)));
-    panelEl.replaceChildren(head, pn.summary ? h("div.ip-sum", { "data-tip-text": "표 9줄을 합친 한 줄 요약이에요\n사라·팔아라가 아니라 지금 상황이에요" }, pn.summary) : null, ...rows, pn.foot ? h("div.ip-foot", pn.foot) : null);
+    panelEl.replaceChildren(head, pn.summary ? h("div.ip-sum", { "data-tip-text": pn.sumTip ?? "표 9줄을 합친 한 줄 요약이에요\n사라·팔아라가 아니라 지금 상황이에요" }, pn.summary) : null, ...rows, pn.foot ? h("div.ip-foot", pn.foot) : null);
   }
 
   /** 장이 닫힌 시간: 무기한선물로 본 24시간 추정가를 주황 점선으로 (SPEC §2.6) */

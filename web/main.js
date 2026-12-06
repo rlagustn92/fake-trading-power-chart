@@ -35,6 +35,7 @@ import { createTrading } from "./trade/panel.js";
 import { canBackfill, canToss, ensureMinutes, fetchOlder, probeToss, reachBack } from "./trade/history.js";
 import { baseTf } from "./core/intraday.js";
 import { setCandleStyle } from "./core/colors.js";
+import { startKis } from "./flow/kis.js";
 
 const $ = (s) => document.querySelector(s);
 const t0 = performance.now();
@@ -345,6 +346,7 @@ const status = createStatusbar($("#status"), {
   },
   onSource: (name, state) => {
     if (name === "Toss" && state !== true) takeToss();
+    if (name === "한투") settings.open("데이터");
   },
 });
 
@@ -706,6 +708,12 @@ setSidebar(cfg.layout.sidebar_visible);
 grid.build();
 drawbar.paint();
 updateWatch();
+// 한투 실시간 체결 → 국내 주식 풋프린트 (0.56.0): 키가 있으면 평일 장중에만 관심종목 · 화면 칸의 국내 주식 체결을 1분 조각으로 모은다 (flow/kis.js)
+try {
+  startKis(() => [...cfg.watchlist, ...grid.symbols()]);
+} catch (e) {
+  console.warn("[kis] 시작 못 함", e);
+}
 $("#boot").hidden = true;
 logInfo(`ui ready ${Math.round(performance.now() - t0)}ms`);
 showVersionInTitle();

@@ -5,6 +5,7 @@ mod alpaca;
 mod alpaca_stream;
 mod db;
 mod fparchive;
+mod kis;
 mod toss;
 mod upbit;
 mod update;
@@ -444,6 +445,7 @@ fn main() {
         .manage(db)
         .manage(alpaca::Alpaca::default())
         .manage(alpaca_stream::Stream::default())
+        .manage(kis::Stream::default())
         .manage(toss::Toss::default())
         .invoke_handler(tauri::generate_handler![
             append_log,
@@ -485,6 +487,10 @@ fn main() {
             alpaca::alpaca_delete_key,
             alpaca::alpaca_get,
             alpaca_stream::alpaca_stream_set,
+            kis::kis_key_status,
+            kis::kis_save_key,
+            kis::kis_delete_key,
+            kis::kis_stream_set,
             toss::toss_key_status,
             toss::toss_save_key,
             toss::toss_take,

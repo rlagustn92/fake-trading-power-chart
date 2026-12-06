@@ -3,6 +3,7 @@ import { h, stepper, toggle, segment } from "./dom.js";
 import { invoke, appVersion } from "../platform.js";
 import * as A from "../sources/alpaca.js";
 import * as TS from "../sources/toss.js";
+import * as KIS from "../flow/kis.js";
 import * as db from "../core/db.js";
 import { describe } from "../core/symbols.js";
 import { ymd } from "../core/tz.js";
@@ -159,6 +160,58 @@ export function createSettings(root, app) {
     };
     paintToss();
 
+    // ── 한투 (국내 주식 실시간 체결 → 풋프린트, 0.56.0) ──
+    const kisBox = h("div");
+    const paintKis = async () => {
+      const s = await KIS.keyStatus();
+      const idIn = h("input", { placeholder: "앱키 (App Key)", autocomplete: "off", spellcheck: false });
+      const secIn = h("input", { type: "password", placeholder: "앱시크릿 (App Secret)", autocomplete: "off" });
+      let demo = false;
+      const demoSeg = segment([[false, "실전 계좌 키"], [true, "모의투자 키"]], () => demo, (v) => (demo = v));
+      const out = h("p.hint");
+      const save = h("button.primary", {
+        onclick: async () => {
+          save.disabled = true;
+          out.textContent = "확인 중…";
+          try {
+            await KIS.saveKey(idIn.value, secIn.value, demo);
+            toast("한투 키를 저장했어요. 평일 장중에 국내 주식 체결을 모아 풋프린트로 보여줘요.");
+            paintKis();
+          } catch (e) {
+            const msg = String(e?.message ?? e);
+            out.textContent = /EGW00103|EGW00105|AppKey|AppSecret|HTTP 40[0-3]/i.test(msg) ? `키가 맞지 않아요. 한투 KIS Developers에서 앱키 · 앱시크릿을 다시 복사해 주세요 (실전/모의 선택도 확인). (${msg})` : msg;
+            save.disabled = false;
+          }
+        },
+      }, "저장하고 확인");
+      const st = KIS.kisState();
+      kisBox.replaceChildren(
+        h("h3", "한투 (국내 주식 실시간 체결 → 풋프린트)"),
+        ...(s.saved
+          ? [
+              row(
+                "저장된 키",
+                h("b", `${s.hint ?? "••••"}${s.demo ? " (모의)" : ""}`),
+                h("button", { onclick: async () => { if (await confirmBox("한투 키를 지울까요?", "이 PC에서만 지워져요. 모아 둔 풋프린트는 그대로예요.", { ok: "지우기", danger: true })) { await KIS.deleteKey(); paintKis(); } } }, "키 지우기")
+              ),
+              note(st.open ? (st.ok ? `지금 모으는 중: 관심종목 · 화면 칸의 국내 주식 ${st.codes}개` : "장중이에요 · 곧 연결해요") : "장 밖이에요 · 평일 09:00~15:30에 앱을 켜 두면 체결을 모아요"),
+            ]
+          : [row("앱키", idIn), row("앱시크릿", secIn), row("키 종류", demoSeg), h("div.set-row", save), out]),
+        h(
+          "div.safe",
+          "🔐 키는 이 PC의 Windows 자격 증명 관리자에만 저장돼요(파일 · 로그에 없음).",
+          h(
+            "ul",
+            h("li", "앱이 한투에 부르는 것은 '실시간 시세 접속키' 발급과 국내주식 실시간 체결가(KRX) 하나뿐이에요. 접근 토큰을 받지 않아서 주문 · 잔고 · 계좌는 부를 수 없어요."),
+            h("li", "한투는 지난 체결을 주지 않아요 → 앱을 켜 둔 동안(평일 09:00~15:30) 관심종목과 화면 칸의 국내 주식(최대 40개)을 1분 조각으로 PC에 쌓아요. 껐던 사이는 비어요."),
+            h("li", "차트에 Footprint 지표를 켜면 국내 주식은 이렇게 모은 것으로 그려요. 동시호가처럼 매수 · 매도 구분이 없는 체결은 반반으로 나눠요."),
+            h("li", "키는 KIS Developers(apiportal.koreainvestment.com)에서 앱을 만들면 나와요. 같은 앱키로 다른 프로그램이 실시간에 붙어 있으면 연결이 밀릴 수 있어요.")
+          )
+        )
+      );
+    };
+    paintKis();
+
     const prog = h("p.hint");
     const all = h("button.primary", {
       onclick: async () => {
@@ -298,6 +351,7 @@ export function createSettings(root, app) {
     return [
       keyBox,
       tossBox,
+      kisBox,
       h("h3", "24시간 추정가"),
       row("야간 추정", toggle(() => cfg.perp.enabled ?? true, (v) => ((cfg.perp.enabled = v), cfg.save(), app.onPerpToggle?.())), note("장이 닫힌 시간에 무기한선물(Binance·Hyperliquid) 변화율로 '지금 어디쯤'을 추정해요")),
       note("관심종목에 주황 '야간 ±%', 차트에 주황 점선. 정규장이 열리면 사라지고, 저장하지 않아요."),

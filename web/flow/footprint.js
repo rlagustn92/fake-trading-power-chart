@@ -764,7 +764,11 @@ export class FootprintView {
     const yb = Math.max(bot, yLo) + 12;
     const pct = `${Math.round(g.fp.progress(b.t) * 100)}%`;
     const V = `V ${qty(B.buy + B.sell)}`;
-    const vs = st === "loading" ? [`${V} · 받는 중 ${pct}`, `${V} · ${pct}`, pct] : st === "fail" ? [`${V} · 못 받음 (다시 누르기)`, `${V} · 못 받음`, V] : [V];
+    const vs =
+      st === "loading" ? [`${V} · 받는 중 ${pct}`, `${V} · ${pct}`, pct]
+      : st === "fail" ? [`${V} · 못 받음 (다시 누르기)`, `${V} · 못 받음`, V]
+      : st === "part" ? [`${V} · 일부만 ${pct} (앱 켜 둔 동안만)`, `${V} · 일부만 ${pct}`, `일부 ${pct}`] // 국내 주식 (한투, 0.56.0)
+      : [V];
     label(ctx, `Δ ${qtySigned(D)}`, x, yb, D >= 0 ? up : dn, W);
     label(ctx, vs, x, yb + 13, "#a0a6ae", W);
     return { left, top: bgTop, right: left + W, bottom: bgBot };

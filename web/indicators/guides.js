@@ -6,7 +6,8 @@ import * as C from "./calc.js";
 import * as S from "./setups.js";
 import * as CB from "./cloudboard.js";
 import * as W from "./wonyotti.js";
-import { Levels, Bands, Boxes } from "../ui/primitives.js";
+import * as WB from "./wanbro.js";
+import { Levels, Bands, Boxes, BandFill, Segments } from "../ui/primitives.js";
 import { upColor, downColor, tpColor, rgba } from "../core/colors.js";
 import { isDailyTf, TF_SEC } from "../core/bars.js";
 
@@ -177,6 +178,32 @@ const SIX = [
 const SIX_KO = { up: "정배열 ▲ 롱만", down: "역배열 ▼ 올라올 때 숏", box: "박스 · 위아래 끝에서만 단타", turn: "전환 중 · 확인하고" };
 const stColor = (s) => (s === "up" ? upColor() : s === "down" ? downColor() : "#a0a6ae");
 const BASE_KO = { "1h": "1시간", "4h": "4시간", "1D": "일봉" };
+
+// 완브로 인생풀롱 지표 (0.56.0): 신호등 색 (봉 색과 상관없이 늘 같은 색) · 딱지 · 표 글자
+const WBC = { green: "#2ecc71", pre: "#f5c542", yellow: "#f5c542", red: "#ff5b6e", gray: "#a0a6ae", wait: "#c9ced6", rest: "#c9ced6", none: "#c9ced6", short: "#8e99a6", ob: "#4da3ff", os: "#ff5b6e", bread: "#4da3ff", tp: "#4da3ff", d: "#b18cff", h: "#5ec8d8", w: "#ff8a3d" };
+const WB_LIGHT = {
+  green: { badge: "long", text: "▲ 인생 풀롱 자리", light: "🟢 인생 풀롱 자리" },
+  pre: { badge: "long", text: "▲ 소액만 · 빵덩어리 전", light: "🟡 빵덩어리 전 · 소액만" },
+  yellow: { badge: "long", text: "▲ 소액만 · 4H 눌림", light: "🟡 4H 눌림 · 소액만" },
+  red: { badge: "rest", text: "함정 · 반등만 소액", light: "🔴 함정 · 하락 프레임 과매도" },
+  gray: { badge: "rest", text: "짧은 반등만", light: "⚫ 하락장 4H 상다 · 짧은 반등만" },
+  wait: { badge: "rest", text: "기다림", light: "상승 프레임 · 일봉 30 기다림" },
+  rest: { badge: "rest", text: "롱 쉼", light: "하락 프레임 · 롱 쉼" },
+  none: { badge: "rest", text: "기다림", light: "주봉 다이버 없음 · 기다림" },
+  short: { badge: "rest", text: "봉 모자람", light: "주봉·일봉이 모자라요" },
+};
+const WB_BG = new Set(["green", "pre", "yellow", "red", "gray"]);
+// 표의 줄마다 마우스를 올리면 뜨는 뜻
+const WB_TIP = {
+  light: "지금 자리 (마감된 주봉·일봉·4시간봉으로 정해요)\n🟢 인생 풀롱 = 상승 프레임 + 빵덩어리 뒤 + 일봉 RSI 30 이하\n🟡 빵덩어리 전 = 상승 프레임인데 일봉 RSI 80이 아직 → 소액만\n🟡 4H 눌림 = 상승 프레임 + 4시간봉 RSI 30 이하 (일봉은 30 위) → 소액만\n🔴 함정 = 하락 프레임에서 일봉 RSI 30 이하 → 더 빠질 수 있어요\n⚫ = 하락 프레임에서 4시간봉 상승 다이버 → 짧은 반등만\n손절 규칙은 없어요. 크게 걸면 위험해요",
+  frame: "주봉 프레임 = 가장 최근에 확정된 주봉 RSI 다이버전스\n상다(상승 다이버) = 가격 저점은 더 낮은데 RSI 바닥은 더 높아요 → 상승 프레임\n하다(하락 다이버) = 가격 고점은 더 높은데 RSI 꼭대기는 더 낮아요 → 하락 프레임\nRSI 꼭짓점 왼쪽 5주·오른쪽 5주라 바닥 주에서 5주 뒤에 확정돼요\n다음 다이버가 나올 때까지 그대로예요 (몇 달이 지나도)",
+  bread: "빵덩어리 = 60일 넘게 일봉 RSI 70을 못 넘다가 처음 80까지 간 날\n오래 눌려 있던 게 힘 있게 뒤집혔다는 표시 (좋은 신호)\n그 자체는 사는 자리가 아니에요 → 그 뒤 일봉 RSI 30까지 눌릴 때를 기다려요\n상승 프레임의 다이버 바닥 주 이후에 나온 것만 쳐요",
+  rsi: "RSI(14) 마감값: 주봉 · 일봉 · 4시간봉\n(진행) = 아직 안 끝난 봉을 지금 가격으로 잰 값 — 신호에는 안 써요",
+  ma: "명세의 주봉 추세 (참고용 경고): 종가가 20·50주선 위 + 주봉 RSI 50 위 = 위\n상승 프레임인데 이평이 아래면 ⚠ — 주봉 다이버가 오래돼 늦었을 수 있어요\n2026-11 BTC처럼 프레임은 상승인데 크게 빠진 적이 있어요",
+  low: "4H 저점 후보 = 상승 프레임에서 4시간봉 RSI가 30 아래로 들어갔다가 다시 올라올 때까지의 최저가\n(그동안 일봉 RSI는 30 아래로 안 감)\n그 아래로 4시간봉이 마감하면 깨짐 → 일봉 RSI 30까지 기다리기\n시험에서는 30일 안에 꼬리로 82%가 깨졌어요 — 바닥 보장 아님",
+  d200: "일봉 종가와 200일 단순이평의 거리\n±3% 안이면 ★ (인생 풀롱 자리와 겹치면 더 본다는 자리)\n시험에서는 ★이 붙은 자리가 더 좋지는 않았어요",
+  tp: "마감 주봉 RSI가 70 이상 = 풀 TP(익절) 구간\n시험에서는 처음 70을 넘은 뒤 26주 동안 더 오른 적이 많았어요 — 한 번에 다 팔지 말고 나눠서",
+};
 
 // 나뇨띠 지표 표의 줄마다 마우스를 올리면 뜨는 뜻 (0.28.0, 사용자: "1~9번을 어떻게 해석할지 몰라 · 가이드도 필요")
 // 읽는 순서: 방향(1·2·7) → 위치(4·5·8·9) → 힘(6) → 확인(3)
@@ -886,6 +913,403 @@ export function guideIndicators(T) {
       },
     },
 
+    // ── 완브로 인생풀롱 지표 (0.56.0, 사용자: "완브로 인생풀롱 지표(RSI)" · "영상 방식으로 만들고") ──
+    // 계산은 wanbro.js. 아래 창 = 주봉(굵게)·일봉·4시간봉(얇게) RSI 마감값 계단 + 진행 중 값 점선 + 신호등 배경 + 주봉 다이버 선.
+    // 가격 창 = 주봉 상다·하다 · 빵덩어리 · 인생 풀롱 · 풀 TP 표시, 200일선(20주선), 4H 저점 후보 선. 표는 오른쪽 위. 주문은 내지 않는다
+    wanbro: {
+      short: "완브로 인생풀롱",
+      pane: "sub",
+      noColor: true,
+      params: [
+        { key: "len", label: "RSI 길이", def: WB.WB_DEF.len, min: 2, max: 100, tip: "종가 기준 Wilder RSI (트레이딩뷰 기본 RSI와 같아요)" },
+        { key: "os", label: "과매도", def: WB.WB_DEF.os, min: 5, max: 50, tip: "일봉·4시간봉 RSI가 이 값 이하면 과매도 (신호등 초록·노랑·빨강)" },
+        { key: "ob", label: "과매수", def: WB.WB_DEF.ob, min: 50, max: 95, tip: "마감 주봉 RSI가 이 값 이상이면 풀 TP(익절) 구간\n빵덩어리를 찾을 때 '60일 동안 이 값을 못 넘음'에도 써요" },
+        { key: "bread", label: "빵덩어리 (일봉 RSI)", def: WB.WB_DEF.bread, min: 60, max: 95, tip: "60일 넘게 일봉 RSI가 과매수를 못 넘다가 처음 이 값까지 간 날 = 빵덩어리\n(오래 눌린 뒤 힘 있게 뒤집힘 → 상승 전환 확인)" },
+        { key: "left", label: "다이버 꼭짓점 왼쪽 봉", def: WB.WB_DEF.left, min: 1, max: 20 },
+        { key: "right", label: "다이버 꼭짓점 오른쪽 봉", def: WB.WB_DEF.right, min: 1, max: 20, tip: "오른쪽에 이만큼 봉이 끝나야 꼭짓점이 확정돼요 (주봉 5 = 바닥 주에서 5주 뒤)" },
+        { key: "maxBars", label: "앞 꼭짓점과 최대 봉", def: WB.WB_DEF.maxBars, min: 10, max: 200 },
+        { key: "star", label: "200일선 근처 ±%", def: WB.WB_DEF.star, min: 0.5, max: 20, step: 0.5, tip: "일봉 종가가 200일선에서 이 % 안이면 ★" },
+        { key: "d200", label: "가격 차트에 200일선", def: true, type: "bool", tip: "일봉 200일 단순이평 (마감된 일봉 값, 흰 선)\n캔들 크기를 줄이지 않게 화면 맞춤에서는 빼요 — 멀면 안 보일 수 있어요" },
+        { key: "w20", label: "가격 차트에 20주선", def: false, type: "bool", tip: "주봉 20 단순이평 (마감된 주봉 값, 노란 점선)" },
+        { key: "marks", label: "가격 차트에 표시", def: true, type: "bool", tip: "▲ 주봉 상다 · ▼ 주봉 하다 (확정된 봉)\n● 빵덩어리 · ▲ 인생 풀롱 (프레임 첫 번, ★ = 200일선 근처) · ● 풀롱(또)\n● 빵 전 30 · ● 함정 · ● 풀 TP" },
+        { key: "lows", label: "4H 저점 후보 선", def: true, type: "bool", tip: "노란 선 = 아직 안 깨진 4H 저점 후보 · 회색 점선 = 깨진 것 (최근 5개)\n일봉 이하 차트에서만" },
+        { key: "board", label: "오른쪽 위 표", def: true, type: "bool", tip: "신호등 · 주봉 프레임 · 빵덩어리 · RSI · 주봉 이평 · 4H 저점 · 200일선 · 풀 TP\n표 제목을 누르면 접혀요" },
+        detailParam,
+      ],
+      color: "#b18cff",
+      make(ctx, inst) {
+        const p = inst.params;
+        const D0 = WB.WB_DEF;
+        const num = (v, d) => (v != null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : d);
+        const int = (v, d) => Math.max(1, Math.round(num(v, d)));
+        const o0 = { ...D0, len: Math.max(2, int(p.len, D0.len)), os: num(p.os, D0.os), ob: num(p.ob, D0.ob), bread: num(p.bread, D0.bread), left: int(p.left, D0.left), right: int(p.right, D0.right), maxBars: int(p.maxBars, D0.maxBars), star: num(p.star, D0.star) };
+        const SP = { W: TF_SEC["1W"], D: TF_SEC["1D"], H: TF_SEC["4h"] };
+        const TAG = "완)";
+        const chartSec = () => TF_SEC[ctx.tf] ?? 60;
+        const usable = () => chartSec() <= SP.W; // 월봉·년봉은 안 씀
+        const use4h = () => chartSec() <= SP.D;
+        const showLine = (k) => chartSec() <= SP[k];
+        const fmtR = { type: "price", precision: 2, minMove: 0.01 };
+        const quiet = { lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false };
+        const pane = ctx.newPane();
+        // 주봉 선을 먼저 만든다: 기준선·배경·혹은 늘 값이 있는 주봉 선에 붙인다 (주봉 차트에서는 일봉 선이 비어 있다)
+        const sW = ctx.addLine(pane, { color: WBC.w, lineWidth: 3, priceFormat: fmtR, title: "주", priceLineVisible: false });
+        const sD = ctx.addLine(pane, { color: WBC.d, lineWidth: 2, priceFormat: fmtR, title: "일", priceLineVisible: false });
+        const sH = ctx.addLine(pane, { color: hexA(WBC.h, 0.85), lineWidth: 1, priceFormat: fmtR, ...quiet });
+        const sWf = ctx.addLine(pane, { color: WBC.w, lineWidth: 2, lineStyle: 1, priceFormat: fmtR, ...quiet });
+        const sDf = ctx.addLine(pane, { color: WBC.d, lineWidth: 1, lineStyle: 1, priceFormat: fmtR, ...quiet });
+        const level = (price, color, style) => sW.createPriceLine({ price, color, lineStyle: style, lineWidth: 1, axisLabelVisible: false });
+        level(o0.ob, hexA(WBC.ob, 0.7), 2);
+        level(o0.os, hexA(WBC.os, 0.7), 2);
+        level(o0.bread, hexA(WBC.bread, 0.95), 2);
+        level(50, "rgba(160,166,174,0.25)", 3);
+        const bg = new Bands();
+        const humpHi = new BandFill(hexA(WBC.ob, 0.35));
+        const humpLo = new BandFill(hexA(WBC.os, 0.35));
+        const divSegs = new Segments();
+        for (const x of [bg, humpHi, humpLo, divSegs]) sW.attachPrimitive?.(x);
+        const lv = new Levels();
+        ctx.attach(lv);
+        const s200 = (p.d200 ?? true) ? ctx.addLine(0, { color: "#e8eaed", lineWidth: 2, title: "200일", lastValueVisible: true, priceLineVisible: false, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null }) : null;
+        const s20w = p.w20 ? ctx.addLine(0, { color: "#ffb020", lineWidth: 2, lineStyle: 2, title: "20주", lastValueVisible: true, priceLineVisible: false, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null }) : null;
+
+        let last = [];
+        let m = null;
+        let mKey = "";
+        let vKey = "";
+        let per = null; // 차트 봉마다 {w, d, h, kind}
+        let lows = [];
+        let planned = [];
+        let status = "";
+        const nowT = () => (ctx.replaying ? ctx.replayEnd : Date.now() / 1000);
+        /** 차트 봉 i가 끝나는 때 (다음 봉 시작이 더 이르면 그때 — 빈 곳에서 미래를 안 보게) */
+        const endOf = (i) => {
+          let e = last[i].t + chartSec();
+          const nx = last[i + 1];
+          if (nx && nx.t < e) e = nx.t;
+          return e;
+        };
+        /** 차트 봉 i 자리의 '지금' = 그 봉이 끝난 때 (맨 끝 봉은 지금 시각까지) */
+        const cutOf = (i) => {
+          const e = endOf(i);
+          const n = nowT();
+          return n != null && n < e ? n : e;
+        };
+        /** 시각 T에 끝난 것이 처음 보이는 차트 봉 (차트 밖이면 −1) */
+        const barAt = (T) => {
+          if (!last.length || T <= last[0].t) return -1;
+          let lo = 0;
+          let hi = last.length;
+          while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (endOf(mid) >= T) hi = mid;
+            else lo = mid + 1;
+          }
+          return lo < last.length ? lo : -1;
+        };
+        const srcOf = (tf) => (tf === ctx.tf ? last : ctx.htf(tf));
+        const ymd = (t) => new Date(t * 1000).toISOString().slice(0, 10);
+        const r1 = (v) => (v == null ? "—" : v.toFixed(1));
+        const clear = () => {
+          for (const s of [sW, sD, sH, sWf, sDf, s200, s20w]) s?.setData([]);
+          bg.setTimeBands([]);
+          humpHi.setData([]);
+          humpLo.setData([]);
+          divSegs.setData([]);
+          lv.setData([]);
+          ctx.setMarkers(inst.uid, []);
+          planned = [];
+          per = null;
+          vKey = "";
+        };
+        const setVals = (s, show, vals) => (show ? paintLine(s, last, vals, ctx.time, 0) : s.setData([]));
+
+        /** 끝난 봉 수가 바뀌었을 때만: 봉마다 신호등, 선, 배경, 표시 */
+        const recompute = (o, cl) => {
+          const n = last.length;
+          per = { w: new Int32Array(n), d: new Int32Array(n), h: new Int32Array(n), kind: new Array(n) };
+          const vW = new Array(n).fill(null);
+          const vD = new Array(n).fill(null);
+          const vH = new Array(n).fill(null);
+          const v200 = new Array(n).fill(null);
+          const v20 = new Array(n).fill(null);
+          for (let i = 0; i < n; i++) {
+            const c = WB.closedAt(m, cutOf(i));
+            per.w[i] = c.w;
+            per.d[i] = c.d;
+            per.h[i] = c.h;
+            per.kind[i] = WB.lightAt(m, c.w, c.d, c.h).kind;
+            if (c.w >= 0) {
+              vW[i] = m.Wr[c.w];
+              v20[i] = m.w20[c.w];
+            }
+            if (c.d >= 0) {
+              vD[i] = m.Dr[c.d];
+              v200[i] = m.d200[c.d];
+            }
+            if (c.h >= 0 && m.Hr) vH[i] = m.Hr[c.h];
+          }
+          setVals(sW, showLine("W"), vW);
+          setVals(sD, showLine("D"), vD);
+          setVals(sH, showLine("H") && !!m.Hr, vH);
+          if (s200) paintLine(s200, last, v200, ctx.time, 0);
+          if (s20w) paintLine(s20w, last, v20, ctx.time, 0);
+          // 혹: 기본 선(일봉 이하 차트 = 일봉, 주봉 차트 = 주봉)이 70 위·30 아래로 나간 만큼 칠하기
+          const prim = showLine("D") ? vD : vW;
+          humpHi.setData(prim.map((v) => (v == null ? null : { up: Math.max(v, o.ob), dn: o.ob })));
+          humpLo.setData(prim.map((v) => (v == null ? null : { up: o.os, dn: Math.min(v, o.os) })));
+          // 배경: 풀 TP(마감 주봉 RSI ≥ 70) 위에 신호등
+          const bands = [];
+          const runs = (keyOf, colorOf) => {
+            let s = 0;
+            let k = null;
+            for (let i = 0; i <= n; i++) {
+              const x = i < n ? keyOf(i) : null;
+              if (x === k) continue;
+              if (k != null) bands.push({ from: s, to: i - 1, color: colorOf(k) });
+              k = x;
+              s = i;
+            }
+          };
+          runs((i) => (per.w[i] >= 0 && m.Wr[per.w[i]] >= o.ob ? "tp" : null), () => hexA(WBC.tp, 0.1));
+          runs((i) => (WB_BG.has(per.kind[i]) ? per.kind[i] : null), (k) => hexA(WBC[k], 0.16));
+          bg.setTimeBands(bands);
+          bg.setPriceBands([
+            { lo: o.ob, hi: 100, color: hexA(WBC.ob, 0.06) },
+            { lo: 0, hi: o.os, color: hexA(WBC.os, 0.06) },
+          ]);
+          // 주봉 다이버 선 (주봉 RSI 선 위, 확정된 것만)
+          const segs = [];
+          if (showLine("W")) {
+            for (const f of m.frames) {
+              if (f.conf > cl.w) break;
+              const ia = barAt(m.W[f.a].t + SP.W);
+              const ib = barAt(m.W[f.b].t + SP.W);
+              if (ia < 0 || ib < 0) continue;
+              const bull = f.kind === "bull";
+              segs.push({ a: ia, pa: m.Wr[f.a], b: ib, pb: m.Wr[f.b], color: bull ? upColor() : downColor(), label: bull ? "주봉 상다" : "주봉 하다", above: !bull });
+            }
+          }
+          divSegs.setData(segs);
+          // 가격 차트 표시
+          const marks = [];
+          const at = (T) => barAt(T);
+          const put = (i, x) => i >= 0 && marks.push({ time: ctx.time(last[i].t), ...x });
+          const evs = WB.dailyEvents(m, cl.d);
+          planned = [];
+          if (p.marks ?? true) {
+            for (const f of m.frames) {
+              if (f.conf > cl.w) break;
+              const bull = f.kind === "bull";
+              put(at(m.W[f.conf].t + SP.W), { position: bull ? "belowBar" : "aboveBar", shape: bull ? "arrowUp" : "arrowDown", color: bull ? upColor() : downColor(), text: bull ? "주봉 상다" : "주봉 하다" });
+            }
+            for (const k of m.bread) {
+              if (k > cl.d) break;
+              put(at(m.D[k].t + SP.D), { position: "aboveBar", shape: "circle", size: 0.6, color: WBC.bread, text: "빵덩어리" });
+            }
+            for (const w of WB.tpWeeks(m, cl.w)) put(at(m.W[w].t + SP.W), { position: "aboveBar", shape: "circle", size: 0.6, color: WBC.tp, text: "풀 TP" });
+          }
+          for (const e of evs) {
+            const i = at(m.D[e.d].t + SP.D);
+            if (i < 0) continue;
+            if (e.kind === "green" || e.kind === "pre") planned.push({ i, short: false, kind: e.kind });
+            if (!(p.marks ?? true)) continue;
+            if (e.kind === "green" && e.first) put(i, { position: "belowBar", shape: "arrowUp", color: WBC.green, text: `인생 풀롱${e.star ? " ★" : ""}` });
+            else if (e.kind === "green") put(i, { position: "belowBar", shape: "circle", size: 0.6, color: WBC.green, text: "풀롱(또)" });
+            else if (e.kind === "pre") put(i, { position: "belowBar", shape: "circle", size: 0.6, color: WBC.pre, text: "빵 전 30" });
+            else put(i, { position: "belowBar", shape: "circle", size: 0.6, color: WBC.red, text: "함정" });
+          }
+          marks.sort((a, b) => a.time - b.time);
+          ctx.setMarkers(inst.uid, marks);
+          // 4H 저점 후보 선
+          lows = use4h() && m.H ? WB.frameLows(m, cl.h) : [];
+          const segL = [];
+          if ((p.lows ?? true) && lows.length) {
+            const broken = lows.filter((x) => x.broken >= 0).slice(-5);
+            const keep = new Set([...lows.filter((x) => x.broken < 0), ...broken]);
+            const lastBroken = broken[broken.length - 1];
+            for (const x of lows) {
+              if (!keep.has(x)) continue;
+              let from = at(m.H[x.e].t + SP.H);
+              const to = x.broken >= 0 ? at(m.H[x.broken].t + SP.H) : null;
+              if (to === -1) continue;
+              if (from < 0) from = 0;
+              const live = x.broken < 0;
+              segL.push({ from, to, price: x.price, color: live ? "#f5c542" : MUTE, width: live ? 2 : 1, dash: !live, nudge: true, label: live ? `4H 저점 후보 ${ctx.fmt(x.price)}` : x === lastBroken ? "4H 저점 깨짐" : "" });
+            }
+          }
+          lv.setData(segL);
+        };
+
+        /** 진행 중 주봉·일봉 RSI (지금 가격으로 잰 값): 마지막으로 끝난 값 자리에서 점선으로 이어 오른쪽 끝까지 (신호에는 안 씀) */
+        const forming = (o, cl) => {
+          const price = last[last.length - 1]?.c;
+          const one = (s, show, bars, r, idx, span) => {
+            if (!show || idx < 0) return s.setData([]);
+            const fv = WB.formingRsi(bars, idx + 1, price, o.len);
+            if (fv == null) return s.setData([]);
+            const i0 = barAt(bars[idx].t + span);
+            if (i0 >= last.length - 1) return s.setData([]);
+            const data = [];
+            if (i0 >= 0 && r[idx] != null) data.push({ time: ctx.time(last[i0].t), value: r[idx] });
+            for (let i = Math.max(0, i0 + 1); i < last.length; i++) data.push({ time: ctx.time(last[i].t), value: fv });
+            s.setData(data);
+          };
+          one(sWf, showLine("W"), m.W, m.Wr, cl.w, SP.W);
+          one(sDf, showLine("D"), m.D, m.Dr, cl.d, SP.D);
+        };
+
+        /** i번 차트 봉 자리의 상태 (마우스로 옛 봉을 가리키면 그때 — 미래 안 봄) */
+        const stateAt = (i) => {
+          const c = per && i < per.w.length ? { w: per.w[i], d: per.d[i], h: per.h[i] } : WB.closedAt(m, cutOf(i));
+          const L = WB.lightAt(m, c.w, c.d, c.h);
+          const fl = lows.filter((x) => x.e <= c.h);
+          const lw = fl[fl.length - 1] ?? null;
+          return {
+            c,
+            L,
+            ma: WB.weeklyMa(m, c.w),
+            gap: WB.d200Gap(m, c.d),
+            strong: WB.strongAt(m, c.w, c.d),
+            gray: L.kind === "red" && c.h >= 0 && WB.grayAt(m, c.h),
+            low: lw && { price: lw.price, broken: lw.broken >= 0 && lw.broken <= c.h, at: m.H[lw.e].t },
+          };
+        };
+        const isLast = (i) => i >= last.length - 1;
+        /** 진행 중 값 (맨 끝 봉에서만, 리플레이도 그 시각 가격으로) */
+        const formNow = (bars, r, idx, o) => (idx >= 0 ? WB.formingRsi(bars, idx + 1, last[last.length - 1]?.c, o.len) : null);
+        const frameText = (f, w) => {
+          if (!f) return "없음 (불러온 주봉에 다이버가 없어요)";
+          const weeks = Math.max(0, w - f.b);
+          return `${f.kind === "bull" ? "상승 · 상다 바닥" : "하락 · 하다 꼭대기"} ${ymd(m.W[f.b].t)} 주 (${weeks}주 전)`;
+        };
+        const whyOf = (st, o) => {
+          const { L } = st;
+          const dr = r1(L.dr);
+          const tail = [];
+          if (L.frame?.kind === "bull" && st.ma?.kind === "down") tail.push("⚠ 주봉 이평은 아래 (20·50주선 · RSI 50)");
+          if (st.strong) tail.push("함정2: 추세 강함 · 숏 금지");
+          if (L.wr != null && L.wr >= o.ob) tail.push(`풀 TP 구간 (주봉 RSI ${r1(L.wr)})`);
+          const base = {
+            green: `상승 프레임 + 빵덩어리 뒤 + 일봉 RSI ${dr} ≤ ${o.os}${L.star ? " · ★ 200일선 근처" : ""} · 손절 규칙 없음`,
+            pre: `상승 프레임인데 빵덩어리(일봉 RSI ${o.bread})가 아직 · 일봉 RSI ${dr}`,
+            yellow: `상승 프레임 · 4시간봉 RSI ${r1(L.hr)} ≤ ${o.os} · 일봉 ${dr}`,
+            red: `하락 프레임에서 일봉 RSI ${dr} ≤ ${o.os} → 더 빠질 수 있어요${st.gray ? " · 4H 상다도 있어요 (짧은 반등만)" : ""}`,
+            gray: `하락 프레임 · 4시간봉 상승 다이버 → 1~2% 짧은 반등만`,
+            wait: `상승 프레임 · 일봉 RSI ${dr} (${o.os}까지 기다리기)`,
+            rest: `하락 프레임 · 일봉 RSI ${dr} · 주봉 상다가 나올 때까지 롱 쉼`,
+            none: "불러온 주봉에서 다이버를 못 찾았어요",
+            short: "주봉·일봉이 모자라요 (주봉 20개 넘게 필요)",
+          }[L.kind];
+          return [base, ...tail].join(" · ");
+        };
+        const breadText = (st, o) => {
+          const f = st.L.frame;
+          if (f?.kind !== "bull") return f ? "— (하락 프레임)" : "—";
+          if (st.L.bread < 0) return `아직 (바닥 주 뒤 일봉 RSI ${o.bread} 없음)`;
+          return `${ymd(m.D[st.L.bread].t)} · RSI ${r1(m.Dr[st.L.bread])}`;
+        };
+        const maText = (ma) => (!ma ? "—" : ma.kind === "up" ? "20·50주선 위 · RSI 50 위" : ma.kind === "down" ? "20·50주선 아래 · RSI 50 아래" : `20주선 ${ma.a20 ? "위" : "아래"} · 50주선 ${ma.a50 ? "위" : "아래"} · RSI 50 ${ma.r50 ? "위" : "아래"}`);
+        const rsiText = (st, i, o) => {
+          const L = st.L;
+          const live = isLast(i);
+          const wf = live ? formNow(m.W, m.Wr, st.c.w, o) : null;
+          const df = live && showLine("D") ? formNow(m.D, m.Dr, st.c.d, o) : null;
+          const h = m.Hr ? r1(L.hr) : "—";
+          return `주 ${r1(L.wr)}${wf != null ? ` (진행 ${r1(wf)})` : ""} · 일 ${r1(L.dr)}${df != null ? ` (진행 ${r1(df)})` : ""} · 4H ${h}`;
+        };
+        const lowText = (st) => (!use4h() ? "일봉 이하 차트에서" : !st.low ? "없음" : st.low.broken ? `${ctx.fmt(st.low.price)} 깨짐 → 일봉 30 기다리기` : `${ctx.fmt(st.low.price)} (안 깨짐)`);
+        const gapText = (st, o) => (st.gap == null ? "— (일봉 200개 필요)" : `${pctText(st.gap, 1)}${Math.abs(st.gap) <= o.star ? " ★ 근처" : ""}`);
+        const tpText = (st, i, o) => {
+          const wr = st.L.wr;
+          if (wr == null) return "—";
+          if (wr >= o.ob) return `주봉 RSI ${r1(wr)} → 익절 구간 (나눠서)`;
+          const wf = isLast(i) ? formNow(m.W, m.Wr, st.c.w, o) : null;
+          return wf != null && wf >= o.ob ? `아직 · 진행 중 주봉 ${r1(wf)} (마감 전이라 안 셈)` : `아직 (주봉 RSI ${r1(wr)})`;
+        };
+
+        return {
+          series: [sW, sD, sH, sWf, sDf, s200, s20w].filter(Boolean),
+          prims: [lv],
+          tag: `${TAG} 일봉 30`,
+          signals: () => planned,
+          render(bars) {
+            last = bars;
+            if (!usable() || bars.length < 2) {
+              status = usable() ? "" : "month";
+              m = null;
+              mKey = "";
+              return clear();
+            }
+            const Wb = srcOf("1W");
+            const Db = srcOf("1D");
+            const Hb = use4h() ? srcOf("4h") : null;
+            if (!Wb?.length || !Db?.length) {
+              status = "주봉·일봉 읽는 중";
+              m = null;
+              mKey = "";
+              return clear();
+            }
+            status = "";
+            const o = o0;
+            const k1 = [Wb, Db, Hb].map((x) => (x?.length ? `${x.length}|${x[0].t}|${x[x.length - 1].t}` : "-")).join("/");
+            if (k1 !== mKey) {
+              mKey = k1;
+              m = WB.buildModel({ W: Wb, D: Db, H: Hb?.length ? Hb : null }, SP, o);
+              vKey = "";
+            }
+            const n = bars.length;
+            const cl = WB.closedAt(m, cutOf(n - 1));
+            const k2 = `${n}|${bars[0].t}|${bars[n - 1].t}|${cl.w}|${cl.d}|${cl.h}|${mKey}`;
+            if (k2 !== vKey) {
+              vKey = k2;
+              recompute(o, cl);
+            }
+            forming(o, cl);
+          },
+          legend(i) {
+            if (!usable()) return [{ badge: "rest", label: `${TAG} 쉼`, value: "주봉·일봉·4시간봉 이하 차트에서 써요 (일봉 차트가 기본)" }];
+            if (!m || !last[i]) return [{ badge: "rest", label: `${TAG} 읽는 중`, value: status || "주봉·일봉을 읽고 있어요" }];
+            const o = o0;
+            const st = stateAt(i);
+            const lt = WB_LIGHT[st.L.kind];
+            const v = { kind: lt.badge, text: lt.text, why: whyOf(st, o) };
+            const items = [
+              { label: "주봉 프레임", value: frameText(st.L.frame, st.c.w), color: st.L.frame?.kind === "bull" ? upColor() : st.L.frame ? downColor() : MUTE },
+              { label: "빵덩어리", value: breadText(st, o), color: WBC.bread },
+              { label: "RSI", value: rsiText(st, i, o), color: "#c9ced6" },
+              { br: true },
+              { label: "주봉 이평", value: maText(st.ma), color: st.ma?.kind === "down" ? STOP : "#c9ced6" },
+              { label: "4H 저점", value: lowText(st), color: "#f5c542" },
+              { label: "200일선", value: gapText(st, o), color: "#e8eaed" },
+              { label: "풀 TP", value: tpText(st, i, o), color: WBC.tp },
+            ];
+            return withBadge(p, TAG, v, items);
+          },
+          // 오른쪽 위 표 (cell.js): {title, rows, summary, foot}
+          panel(i) {
+            if (!(p.board ?? true) || !usable() || !m || !last[i]) return null;
+            const o = o0;
+            const st = stateAt(i);
+            const L = st.L;
+            const lt = WB_LIGHT[L.kind];
+            const f = L.frame;
+            const rows = [
+              { label: "신호등", value: `${lt.light}${L.kind === "green" && L.star ? " ★" : ""}`, color: WBC[L.kind], bold: true, tip: WB_TIP.light },
+              { label: "주봉 프레임", value: frameText(f, st.c.w), color: f?.kind === "bull" ? upColor() : f ? downColor() : MUTE, tip: WB_TIP.frame },
+              { label: "빵덩어리", value: breadText(st, o), color: WBC.bread, tip: WB_TIP.bread },
+              { label: "RSI", value: rsiText(st, i, o), color: "#ffffff", tip: WB_TIP.rsi },
+              { label: "주봉 이평", value: `${f?.kind === "bull" && st.ma?.kind === "down" ? "⚠ " : ""}${maText(st.ma)}`, color: st.ma?.kind === "down" ? STOP : "#c9ced6", tip: WB_TIP.ma },
+              { label: "4H 저점 후보", value: lowText(st), color: "#f5c542", tip: WB_TIP.low },
+              { label: "200일선", value: gapText(st, o), color: "#e8eaed", tip: WB_TIP.d200 },
+              { label: "풀 TP", value: tpText(st, i, o), color: WBC.tp, tip: WB_TIP.tp },
+            ];
+            return { title: "완브로 인생풀롱", sub: "RSI 프레임", rows, summary: whyOf(st, o), sumTip: "지금 상황 한 줄 (사라·팔아라가 아니에요)\n신호등 + 경고(주봉 이평 · 함정2 · 풀 TP)", foot: "마감된 봉만 · 손절 규칙 없음 · 주문 안 냄" };
+          },
+        };
+      },
+    },
+
     // ── 공통 1. 손익 계획선 ──
     rplan: {
       short: "계획선",
@@ -1568,4 +1992,4 @@ export function guideIndicators(T) {
 }
 
 /** 지표 창 순서 (맨 위에 모아서 보여 준다) */
-export const GUIDE_ORDER = ["rplan", "regime", "sixma", "pull20", "setup50", "pistol", "lshape", "vwapswing", "barread", "autofib", "hlpct", "nanyotti", "wonyotti"];
+export const GUIDE_ORDER = ["rplan", "regime", "sixma", "pull20", "setup50", "pistol", "lshape", "vwapswing", "barread", "autofib", "hlpct", "nanyotti", "wonyotti", "wanbro"];

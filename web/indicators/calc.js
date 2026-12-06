@@ -66,6 +66,38 @@ export function ema(src, n, alpha = 2 / (n + 1)) {
 /** Wilder 평활 (RSI·ATR): alpha = 1/n */
 export const rma = (src, n) => ema(src, n, 1 / n);
 
+/**
+ * KAMA (0.56.0): TradingView 기본 지표 "Kaufman's Adaptive Moving Average"와 같은 계산 (기본 종가 · 10 · 2 · 30)
+ *   효율 er = |x − x[n]| ÷ (최근 n번의 |봉끼리 변화| 합) — 한 방향으로 곧게 가면 1, 오락가락하면 0에 가깝다
+ *   alpha = (er × (2/(fast+1) − 2/(slow+1)) + 2/(slow+1))²,  kama = alpha × x + (1 − alpha) × 앞 kama
+ * Pine처럼 첫 봉은 그 가격에서 시작하고, 변화가 n개 모이기 전(또는 변화 합이 0)에는 er = 0(가장 느리게).
+ * 시작점의 영향은 봉이 쌓일수록 사라진다 (TradingView와 불러온 봉 수가 다르면 처음 몇백 봉만 조금 다를 수 있다)
+ */
+export function kama(src, n = 10, fast = 2, slow = 30) {
+  const out = new Array(src.length).fill(null);
+  const fa = 2 / (fast + 1);
+  const sa = 2 / (slow + 1);
+  let prev = null;
+  for (let i = 0; i < src.length; i++) {
+    const x = src[i];
+    if (x == null) continue;
+    let er = 0;
+    if (i >= n && src[i - n] != null) {
+      let vol = 0;
+      let ok = true;
+      for (let k = i - n + 1; k <= i; k++) {
+        if (src[k] == null || src[k - 1] == null) ok = false;
+        else vol += Math.abs(src[k] - src[k - 1]);
+      }
+      if (ok && vol !== 0) er = Math.abs(x - src[i - n]) / vol;
+    }
+    const a = (er * (fa - sa) + sa) ** 2;
+    prev = prev == null ? x : a * x + (1 - a) * prev;
+    out[i] = prev;
+  }
+  return out;
+}
+
 export function vwma(bars, n) {
   const pv = bars.map((b) => b.c * b.v);
   const v = bars.map((b) => b.v);
