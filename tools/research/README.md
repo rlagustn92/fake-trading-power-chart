@@ -1,0 +1,26 @@
+# 실험 스크립트
+
+[docs/실험기록.md](../../docs/실험기록.md)에 적힌 시험을 돌린 스크립트다. 앱에는 안 쓰인다. 결론은 그 문서에 있으니, 같은 시험은 다시 돌리지 말고 새 조건을 시험할 때만 고쳐 쓴다.
+
+- 받은 봉 · 결과는 `tools/research/_data/`에 쓴다. 이 폴더와 이 아래의 `*.json` · `*.txt`는 git에 안 올라간다 (공개 저장소에 시세를 다시 나눠 주지 않는다).
+- 부르는 곳은 공개 시세(바이낸스 klines)와 한투 시세 조회 · 실시간 체결뿐이다. 주문 · 잔고 · 계좌 주소는 없다.
+- 한투 스크립트는 키를 그 PC의 Windows 자격 증명 관리자(앱이 저장한 `fake-trading-power-chart` / `kis`)에서 읽고, 키 · 토큰 · 접속키를 출력하거나 저장하지 않는다. 사용자 EXE가 켜져 있을 때는 실시간 시험(probe3 ~ 8, twopc)을 돌리지 않는다.
+
+## 2026-12-box-kama — 자동 박스 + CCI · KAMA · 델타 · 거래량 (실험기록 §1)
+- `node fetch.mjs _data/perp` — 바이낸스 무기한선물 10개 15분봉 2년 · 1시간봉 4년 (taker-buy 거래량 포함)
+- `node analyze.mjs _data/perp ../../web [fake]` — 앱의 `scanBoxes`로 박스를 찾고 이탈 · 가짜 이탈 · 거르개별 R 계산
+- `node tvcheck.mjs ../../web` — KAMA를 TradingView 값과 맞춰 보기 (NEARUSDT 4시간봉)
+
+## 2026-12-wanbro — 완브로 RSI (실험기록 §2)
+- `node fetch_spot.mjs _data/spot` — 바이낸스 현물 10개 주봉 · 일봉 · 4시간봉
+- `node wanbro.mjs _data/spot _data/wanbro.txt` — 설계서 방식(주봉 이평 프레임)
+- `wanbro2.mjs` · `wanbro2b.mjs` — 영상 방식 주봉 다이버 프레임 비교, `wanbro3.mjs` — 다이버 목록 · 연도별, `wanbro4.mjs` — 영상 순서 그대로 (0.56.0이 따른 규칙). 인자는 `wanbro.mjs`와 같다
+
+## 2026-12-kis — 한투 재기 (실험기록 §3, CLAUDE.md 0.57.0 · 0.57.1)
+- `kiscred.py` · `probe2.py` — 자격 증명 관리자에서 키 읽기 · 토큰(메모리만) · 1분봉 조회 공통 함수
+- `minute_probe.py` · `today_probe.py` — 1분봉 조회 모양 · 깊이 · 한도
+- `compare2.py <market.db 복사본>` — 한투 J · UN 1분봉을 앱 규칙대로 묶어 저장된 야후 5분 · 1시간봉과 비교
+- `fixture.py` · `fixture2.py <폴더> <코드> <J 쪽수> <NX 쪽수>` — 개발 서버 시험 자료 (`tools/dev-data/kis/`, 쓰고 지움)
+- `probe.py` · `probe3.py` ~ `probe8.py` — 실시간 응답 모양, 넥스트레이드에 없는 종목, 구독 한도(연결마다 3), 해제 뒤 자리
+- `twopc.py` · `twopc2.py` — 같은 키로 두 연결(= 두 PC)
+- 자막 → 글: `../vtt2txt.py <자막.vtt> <글.txt>` (자막 · 글은 저장소에 올리지 않는다)

@@ -18,3 +18,7 @@ __pycache__/
 prototype/screenshot.jpg
 # PC에만 두는 메모 (사용자 결정 2026-11-25)
 private/
+# 실험 스크립트가 받은 봉 · 결과 (tools/research/README.md: 데이터는 _data/에)
+tools/research/_data/
+tools/research/**/*.json
+tools/research/**/*.txt
