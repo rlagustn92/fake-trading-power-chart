@@ -3,6 +3,7 @@
 Tauri 2 Windows app for paper trading on replayed charts. It is a clone of `POWER CHART AND BACKTEST` (charts with lightweight-charts v5.2.1 + DCA backtest), made on 2026-10-30, with a paper-trading layer added. Motto: easy and simple, big fonts; powerful but light and fast. The user writes in Korean, does not code, and wants replies and UI text in Korean.
 
 - **Start here: [STATUS.md](STATUS.md).** It lists what is done, what is unverified, and what is pending. Check today's date against its date first, and update it at the end of each work round.
+- **Before any new backtest or data-source probe, read [docs/실험기록.md](docs/실험기록.md)**: tests already run (method, numbers, verdict), so they are not run twice.
 - Next steps and handoff notes: [NEXT_START_HERE.md](NEXT_START_HERE.md). Plan: [FAKE_TRADING_기획서.md](FAKE_TRADING_기획서.md). Data research: [DATA_RESEARCH.md](DATA_RESEARCH.md).
 - Usage, shortcuts and dev commands: [README.md](README.md). Original spec: [SPEC.md](SPEC.md). Yearly maintenance (CPI dates, FOMC): [MAINTENANCE.md](MAINTENANCE.md).
 - **The original app is separate and must stay untouched.** It lives elsewhere (its zip is `POWER CHART 이전용.zip` in this folder). Don't mix data folders, ports, or key names with it.
