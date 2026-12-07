@@ -1,16 +1,24 @@
-//! 한국투자증권(한투) Open API: 국내 주식 실시간 체결(KRX)만 받는다 (0.56.0, 조회 전용).
+//! 한국투자증권(한투) Open API: 국내 주식 시세만 받는다 (조회 전용).
+//! - 0.56.0: 실시간 체결 (웹소켓) → 풋프린트
+//! - 0.57.0: 통합(KRX + 넥스트레이드) 실시간 체결 `H0UNCNT0`로 바꿈 (프리 08:00 ~ 애프터 20:00),
+//!   지난 1분봉 조회 `kis_minutes` 추가 (사용자 결정 2026-12-07: "한투 과거 분봉 + 받은 체결 … 실제 주문 안 되게 코드 짜 놓고")
 //!
 //! 지키는 것 (alpaca.rs · toss.rs와 같은 원칙):
-//! - 키(앱키 · 앱시크릿)는 Windows 자격 증명 관리자에만 저장하고, 화면(JS)으로는 절대 넘기지 않는다.
-//! - 부르는 REST 주소는 웹소켓 접속키 발급(`/oauth2/Approval`) 하나뿐이다. 접근 토큰은 받지 않는다 (그 발급 주소가 이 코드에 없다)
-//!   → 주문 · 잔고 · 계좌 API는 접근 토큰이 있어야 부를 수 있으니, 이 앱은 그 API를 부를 수단 자체가 없다.
-//! - 웹소켓은 한투 실시간 시세 서버(`ops.koreainvestment.com`) 하나, 구독하는 TR은 `H0STCNT0`(국내주식 실시간체결가 KRX) 하나뿐.
+//! - 키(앱키 · 앱시크릿)와 접근 토큰은 Rust 안에만 둔다. 화면(JS)으로는 절대 넘기지 않는다 (토큰은 메모리에만, 저장도 안 함).
+//! - 부르는 REST 주소는 세 개로 못 박혀 있다: 웹소켓 접속키 발급, 접근 토큰 발급, 국내주식 분봉 조회 하나 (아래 상수 세 개).
+//!   주문 · 잔고 · 계좌 주소는 이 코드에 글자로도 없다 (시험 `only_quote_paths`가 막는다) → 토큰이 있어도 이 앱은 그 API를 부를 수 없다.
+//! - 분봉 조회는 시장(통합 UN) · TR(FHKST03010230)이 상수다. 화면이 넘길 수 있는 것은 종목코드 6자리 · 날짜 8자리 · 시각 6자리 숫자뿐.
+//! - 웹소켓은 한투 실시간 시세 서버(`ops.koreainvestment.com`) 하나, 구독하는 TR은 `H0UNCNT0`(국내주식 실시간체결가 통합) 하나뿐.
 //!   내 주문 체결통보처럼 계좌가 걸린 TR은 이 코드에 없다.
 //! - 화면이 넘길 수 있는 것은 "볼 종목코드 목록"뿐 (영문 대문자 · 숫자 6자리, 최대 40개 = 한투 세션 한도 41건 안).
 //! - 체결은 0.25초마다 (종목, 초, 가격, 매수/매도 구분)으로 묶어서 화면에 보낸다.
 //!
 //! 확인한 것 (2026-12-07, 가짜 키로): 접속키 발급이 틀리면 HTTP 403 `{"rt_cd":"1","msg1":"유효하지 않은 AppKey입니다.","msg_cd":"EGW00103"}`,
 //! 웹소켓에 틀린 접속키로 구독하면 `{"header":{"tr_id":"H0STCNT0",…},"body":{"rt_cd":"1","msg_cd":"OPSP0011","msg1":"invalid approval : …"}}` 뒤 연결을 끊는다.
+//! 분봉 (2026-12-07, 사용자 키로 하이닉스): 한 번에 120개 · 최신부터 · 날짜를 넘어 이어짐 · 약 1년 전까지. 통합 1분봉은 08:00~08:49 (넥스트레이드 프리),
+//! 09:00(시가 동시호가 포함)~15:19, 15:30(종가 동시호가 하나), 15:40~19:59 (넥스트레이드 애프터). 봉 시각 = 그 1분의 시작.
+//! 토큰은 1분에 한 번만 새로 받을 수 있고 (EGW00133), 하루 안에 다시 받으면 같은 토큰이 온다 → 두 PC가 같이 써도 서로 끊지 않는다.
+//! 초당 요청이 많으면 EGW00201 → 화면(sources/kis.js)이 1초에 한 번씩 줄 세워 부른다.
 
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -25,16 +33,22 @@ use tokio_tungstenite::tungstenite::Message;
 const REST_REAL: &str = "https://openapi.koreainvestment.com:9443";
 const REST_DEMO: &str = "https://openapivts.koreainvestment.com:29443";
 const APPROVAL_PATH: &str = "/oauth2/Approval";
+const TOKEN_PATH: &str = "/oauth2/tokenP";
+const MINUTE_PATH: &str = "/uapi/domestic-stock/v1/quotations/inquire-time-dailychartprice";
+const MINUTE_TR: &str = "FHKST03010230"; // 주식일별분봉조회
+const MINUTE_MARKET: &str = "UN"; // 통합 (KRX + 넥스트레이드)
 const WS_REAL: &str = "ws://ops.koreainvestment.com:21000/tryitout";
 const WS_DEMO: &str = "ws://ops.koreainvestment.com:31000/tryitout";
-const TR_ID: &str = "H0STCNT0";
+const TR_ID: &str = "H0UNCNT0"; // 국내주식 실시간체결가 (통합). 0.56.0은 H0STCNT0 (KRX만)
+/// 분봉 조회 사이 최소 간격 (화면도 1초씩 띄우지만, 여기서 한 번 더 막는다)
+const MINUTE_GAP: Duration = Duration::from_millis(500);
 const KEYRING_SERVICE: &str = "fake-trading-power-chart";
 const KEYRING_USER: &str = "kis";
 const MAX_CODES: usize = 40;
 /// 접속키는 24시간 쓸 수 있다 → 20시간 지나면 새로 받는다
 const APPROVAL_TTL: Duration = Duration::from_secs(20 * 3600);
 
-// H0STCNT0 한 건의 칸 번호 (한투 공식 예제 open-trading-api ccnl_krx.py의 순서)
+// 체결 한 건의 칸 번호 (한투 공식 예제 open-trading-api ccnl_total.py · ccnl_krx.py: 0 ~ 34번은 통합 · KRX가 같은 순서)
 const F_CODE: usize = 0; // MKSC_SHRN_ISCD 종목코드
 const F_TIME: usize = 1; // STCK_CNTG_HOUR 체결 시각 HHMMSS (한국 시간)
 const F_PRICE: usize = 2; // STCK_PRPR 체결가
@@ -187,6 +201,162 @@ fn forget_approval() {
     }
 }
 
+// ── 접근 토큰 (0.57.0): 분봉 조회에만 쓴다. 메모리에만 두고 화면에 넘기지 않는다 ──
+
+struct Token {
+    appkey: String,
+    demo: bool,
+    token: String,
+    until: Instant,
+}
+
+fn token_slot() -> &'static tokio::sync::Mutex<Option<Token>> {
+    static T: std::sync::OnceLock<tokio::sync::Mutex<Option<Token>>> = std::sync::OnceLock::new();
+    T.get_or_init(|| tokio::sync::Mutex::new(None))
+}
+
+/// 받아 둔 토큰 (같은 키 · 만료 10분 전까지) 또는 새로 받기. 잠금을 잡고 받으니 동시에 두 번 받지 않는다
+async fn token(c: &Creds) -> Result<String, String> {
+    let mut g = token_slot().lock().await;
+    if let Some(t) = g.as_ref() {
+        if t.appkey == c.appkey && t.demo == c.demo && Instant::now() < t.until {
+            return Ok(t.token.clone());
+        }
+    }
+    let body = serde_json::json!({ "grant_type": "client_credentials", "appkey": c.appkey, "appsecret": c.appsecret });
+    let res = client()
+        .post(format!("{}{}", rest_base(c.demo), TOKEN_PATH))
+        .header("content-type", "application/json; charset=utf-8")
+        .body(body.to_string())
+        .send()
+        .await
+        .map_err(|e| format!("요청 실패: {}", e.without_url()))?;
+    let status = res.status().as_u16();
+    let text = res.text().await.unwrap_or_default();
+    if !(200..300).contains(&status) {
+        return Err(format!("토큰 {}", error_text(status, &text)));
+    }
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    let tok = match v["access_token"].as_str() {
+        Some(k) if !k.is_empty() && k.len() <= 4096 => k.to_string(),
+        _ => return Err("토큰이 오지 않았어요".into()),
+    };
+    let secs = v["expires_in"].as_i64().or_else(|| v["expires_in"].as_str().and_then(|s| s.parse().ok())).unwrap_or(86400);
+    let until = Instant::now() + Duration::from_secs(secs.clamp(1200, 86400 * 2) as u64 - 600);
+    *g = Some(Token { appkey: c.appkey.clone(), demo: c.demo, token: tok.clone(), until });
+    Ok(tok)
+}
+
+async fn forget_token() {
+    *token_slot().lock().await = None;
+}
+
+/// 1분봉 하나 (t = 그 1분의 시작, 유닉스 초)
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct MinRow {
+    t: i64,
+    o: f64,
+    h: f64,
+    l: f64,
+    c: f64,
+    v: f64,
+}
+
+fn num(v: &serde_json::Value) -> Option<f64> {
+    v.as_str().and_then(|s| s.trim().parse::<f64>().ok()).or_else(|| v.as_f64())
+}
+
+/// 분봉 응답 → 시간순 1분봉 (값이 이상한 줄은 버린다)
+fn read_minutes(body: &serde_json::Value) -> Vec<MinRow> {
+    let mut out: Vec<MinRow> = Vec::new();
+    for r in body["output2"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+        let (Some(d), Some(h)) = (r["stck_bsop_date"].as_str(), r["stck_cntg_hour"].as_str()) else { continue };
+        let Some(t) = kst_unix(d, h) else { continue };
+        let (Some(o), Some(hi), Some(lo), Some(c)) = (num(&r["stck_oprc"]), num(&r["stck_hgpr"]), num(&r["stck_lwpr"]), num(&r["stck_prpr"])) else { continue };
+        if !(o > 0.0 && hi > 0.0 && lo > 0.0 && c > 0.0) {
+            continue;
+        }
+        let v = num(&r["cntg_vol"]).filter(|v| *v >= 0.0).unwrap_or(0.0);
+        out.push(MinRow { t: t - t.rem_euclid(60), o, h: hi.max(o).max(c), l: lo.min(o).min(c), c, v });
+    }
+    out.sort_by_key(|r| r.t);
+    out.dedup_by_key(|r| r.t);
+    out
+}
+
+fn digits(s: &str, n: usize) -> bool {
+    s.len() == n && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// 분봉 조회 사이 간격 지키기 (마지막으로 부른 때)
+fn minute_gate() -> &'static tokio::sync::Mutex<Option<Instant>> {
+    static G: std::sync::OnceLock<tokio::sync::Mutex<Option<Instant>>> = std::sync::OnceLock::new();
+    G.get_or_init(|| tokio::sync::Mutex::new(None))
+}
+
+/// 국내 주식 통합 1분봉: date(YYYYMMDD) hour(HHMMSS) 시각까지 최신부터 120개 → 시간순.
+/// 오류는 글자 앞에 한투 코드: "EGW00201 …" (초당 한도) · "no_key" (키 없음) · "토큰 HTTP 403 … EGW00133" (토큰 1분 한도)
+#[tauri::command]
+pub async fn kis_minutes(code: String, date: String, hour: String) -> Result<Vec<MinRow>, String> {
+    if !valid_code(&code) || !digits(&date, 8) || !digits(&hour, 6) || kst_unix(&date, &hour).is_none() {
+        return Err("종목코드 · 날짜 · 시각 형식이 올바르지 않아요".into());
+    }
+    let Some(creds) = load_creds() else { return Err("no_key".into()) };
+    for attempt in 0..2 {
+        {
+            let mut last = minute_gate().lock().await;
+            if let Some(at) = *last {
+                let gone = at.elapsed();
+                if gone < MINUTE_GAP {
+                    tokio::time::sleep(MINUTE_GAP - gone).await;
+                }
+            }
+            *last = Some(Instant::now());
+        }
+        let tok = token(&creds).await?;
+        // 값은 모두 위에서 숫자 · 영문 대문자만 남겼다 → 따로 인코딩할 글자가 없다
+        let url = format!(
+            "{}{}?FID_COND_MRKT_DIV_CODE={}&FID_INPUT_ISCD={}&FID_INPUT_HOUR_1={}&FID_INPUT_DATE_1={}&FID_PW_DATA_INCU_YN=Y&FID_FAKE_TICK_INCU_YN=",
+            rest_base(creds.demo),
+            MINUTE_PATH,
+            MINUTE_MARKET,
+            code,
+            hour,
+            date
+        );
+        let res = client()
+            .get(url)
+            .header("content-type", "application/json; charset=utf-8")
+            .header("authorization", format!("Bearer {tok}"))
+            .header("appkey", &creds.appkey)
+            .header("appsecret", &creds.appsecret)
+            .header("tr_id", MINUTE_TR)
+            .header("custtype", "P")
+            .header("tr_cont", "")
+            .send()
+            .await
+            .map_err(|e| format!("요청 실패: {}", e.without_url()))?;
+        let status = res.status().as_u16();
+        let text = res.text().await.unwrap_or_default();
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+        let code_of = v["msg_cd"].as_str().unwrap_or("");
+        // 토큰이 만료됐거나 틀림 → 한 번만 새로 받아 다시
+        if attempt == 0 && (code_of == "EGW00123" || code_of == "EGW00121" || status == 401) {
+            forget_token().await;
+            continue;
+        }
+        if !(200..300).contains(&status) {
+            return Err(error_text(status, &text));
+        }
+        if v["rt_cd"].as_str() != Some("0") {
+            let msg: String = v["msg1"].as_str().unwrap_or("").chars().take(120).collect();
+            return Err(format!("{code_of} {msg}").trim().to_string());
+        }
+        return Ok(read_minutes(&v));
+    }
+    Err("토큰을 다시 받지 못했어요".into())
+}
+
 #[tauri::command]
 pub fn kis_key_status() -> KeyStatus {
     match load_creds() {
@@ -206,6 +376,7 @@ pub async fn kis_save_key(appkey: String, appsecret: String, demo: bool) -> Resu
     }
     let creds = Creds { appkey, appsecret, demo };
     forget_approval();
+    forget_token().await;
     approval(&creds).await.map_err(|e| format!("키 확인 실패: {e}"))?;
     entry()?
         .set_password(&serde_json::to_string(&creds).unwrap())
@@ -216,6 +387,9 @@ pub async fn kis_save_key(appkey: String, appsecret: String, demo: bool) -> Resu
 #[tauri::command]
 pub fn kis_delete_key(state: State<'_, Stream>) -> Result<(), String> {
     forget_approval();
+    if let Ok(mut g) = token_slot().try_lock() {
+        *g = None; // 받는 중이면 그대로 둔다: 키가 없으니 다음 조회가 "no_key"로 끝난다
+    }
     if let Ok(g) = state.tx.lock() {
         if let Some(tx) = g.as_ref() {
             let _ = tx.send(BTreeSet::new()); // 연결을 닫는다
@@ -524,16 +698,70 @@ mod tests {
         assert_eq!(APPROVAL_PATH, "/oauth2/Approval");
         assert_eq!(WS_REAL, "ws://ops.koreainvestment.com:21000/tryitout");
         assert_eq!(WS_DEMO, "ws://ops.koreainvestment.com:31000/tryitout");
-        assert_eq!(TR_ID, "H0STCNT0");
+        assert_eq!(TR_ID, "H0UNCNT0");
+        assert_eq!(TOKEN_PATH, "/oauth2/tokenP");
+        assert_eq!(MINUTE_PATH, "/uapi/domestic-stock/v1/quotations/inquire-time-dailychartprice");
+        assert_eq!(MINUTE_TR, "FHKST03010230");
+        assert_eq!(MINUTE_MARKET, "UN");
     }
 
     #[test]
-    fn no_token_or_order_paths() {
-        // 접근 토큰 · 주문 · 계좌 주소는 이 파일에 문자열로도 없어야 한다 (이 시험 자신은 쪼개서 적는다)
+    fn only_quote_paths() {
+        // 0.57.0: 토큰은 받지만, 부를 수 있는 조회 주소는 분봉 조회 하나뿐이어야 한다.
+        // 주문 · 계좌 · 잔고 · 체결통보 주소와 TR은 이 파일에 글자로도 없어야 한다 (이 시험 자신은 쪼개서 적는다)
         let src = include_str!("kis.rs");
-        for bad in [concat!("token", "P"), concat!("/uapi/", "domestic-stock/v1/trading"), concat!("order", "-cash"), concat!("inquire-", "balance"), concat!("H0ST", "CNI0")] {
+        let code = src.split(concat!("#[cfg", "(test)]")).next().unwrap(); // 시험 부분은 빼고 센다
+        assert_eq!(code.matches(concat!("/ua", "pi/")).count(), 1, "조회 주소는 MINUTE_PATH 하나");
+        assert_eq!(code.matches(concat!("/oau", "th2/")).count(), 2, "접속키 · 토큰 발급 두 개");
+        for bad in [
+            concat!("/tra", "ding/"),
+            concat!("order", "-cash"),
+            concat!("order", "-credit"),
+            concat!("order", "-rvsecncl"),
+            concat!("inquire-", "balance"),
+            concat!("inquire-", "psbl"),
+            concat!("inquire-", "daily-ccld"),
+            concat!("inquire-", "account"),
+            concat!("overseas", "-stock"),
+            concat!("H0ST", "CNI0"),
+            concat!("H0ST", "CNI9"),
+            concat!("TTT", "C0"),
+            concat!("VTT", "C0"),
+        ] {
             assert!(!src.contains(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn minute_rows_are_read() {
+        // 2026-12-04 하이닉스 통합 1분봉 실제 답의 모양 (최신부터, 값은 글자)
+        let body: serde_json::Value = serde_json::from_str(
+            r#"{"rt_cd":"0","msg_cd":"MCA00000","msg1":"정상처리 되었습니다.","output1":{"stck_prpr":"1263000"},"output2":[
+            {"stck_bsop_date":"20261204","stck_cntg_hour":"154000","stck_oprc":"1254000","stck_hgpr":"1258000","stck_lwpr":"1254000","stck_prpr":"1256000","cntg_vol":"18424","acml_tr_pbmn":"1"},
+            {"stck_bsop_date":"20261204","stck_cntg_hour":"153000","stck_oprc":"1253000","stck_hgpr":"1253000","stck_lwpr":"1253000","stck_prpr":"1253000","cntg_vol":"245257","acml_tr_pbmn":"1"},
+            {"stck_bsop_date":"20261204","stck_cntg_hour":"151900","stck_oprc":"1260000","stck_hgpr":"1260000","stck_lwpr":"1257000","stck_prpr":"1258000","cntg_vol":"18381","acml_tr_pbmn":"1"},
+            {"stck_bsop_date":"20261204","stck_cntg_hour":"151800","stck_oprc":"0","stck_hgpr":"0","stck_lwpr":"0","stck_prpr":"0","cntg_vol":"0","acml_tr_pbmn":"0"},
+            {"stck_bsop_date":"2026120","stck_cntg_hour":"151700","stck_oprc":"1","stck_hgpr":"1","stck_lwpr":"1","stck_prpr":"1","cntg_vol":"1","acml_tr_pbmn":"0"}
+            ]}"#,
+        )
+        .unwrap();
+        let rows = read_minutes(&body);
+        let t0 = kst_unix("20261204", "151900").unwrap();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0], MinRow { t: t0, o: 1260000.0, h: 1260000.0, l: 1257000.0, c: 1258000.0, v: 18381.0 });
+        assert_eq!(rows[1].t, t0 + 11 * 60);
+        assert_eq!(rows[1].v, 245257.0);
+        assert_eq!(rows[2].t, t0 + 21 * 60);
+        assert!(read_minutes(&serde_json::json!({"rt_cd": "0"})).is_empty());
+    }
+
+    #[test]
+    fn minute_args_are_checked() {
+        assert!(digits("20261204", 8));
+        assert!(!digits("2026-12-", 8));
+        assert!(digits("153000", 6));
+        assert!(!digits("15300", 6));
+        assert!(!digits("15:300", 6));
     }
 
     #[test]
@@ -563,7 +791,7 @@ mod tests {
     }
 
     fn rec(code: &str, time: &str, price: &str, qty: &str, side: &str, mkop: &str) -> String {
-        let mut f = vec!["0"; 46];
+        let mut f = vec!["0"; 46]; // 통합 TR도 46칸 (ccnl_total.py)
         f[F_CODE] = code;
         f[F_TIME] = time;
         f[F_PRICE] = price;
@@ -577,7 +805,7 @@ mod tests {
     #[test]
     fn trades_are_parsed_and_grouped() {
         let msg = format!(
-            "0|H0STCNT0|004|{}^{}^{}^{}",
+            "0|H0UNCNT0|004|{}^{}^{}^{}",
             rec("005930", "090001", "71900", "10", "1", "20"),
             rec("005930", "090001", "71900", "5", "1", "20"),
             rec("005930", "090001", "71800", "3", "5", "20"),
@@ -594,8 +822,9 @@ mod tests {
         // 암호화 · 다른 TR · 칸 수가 안 맞으면 넘긴다
         let before = p.len();
         read_trades(&msg.replacen("0|", "1|", 1), &mut p, &mut ix);
-        read_trades(&msg.replace("H0STCNT0", "H0STASP0"), &mut p, &mut ix);
-        read_trades("0|H0STCNT0|002|a^b^c", &mut p, &mut ix);
+        read_trades(&msg.replace("H0UNCNT0", "H0STASP0"), &mut p, &mut ix);
+        read_trades(&msg.replace("H0UNCNT0", "H0STCNT0"), &mut p, &mut ix); // 0.56.0의 KRX TR은 이제 안 받는다
+        read_trades("0|H0UNCNT0|002|a^b^c", &mut p, &mut ix);
         assert_eq!(p.len(), before);
     }
 
@@ -628,7 +857,7 @@ mod tests {
         assert_eq!(v["header"]["approval_key"], "K");
         assert_eq!(v["header"]["tr_type"], "1");
         assert_eq!(v["header"]["custtype"], "P");
-        assert_eq!(v["body"]["input"]["tr_id"], "H0STCNT0");
+        assert_eq!(v["body"]["input"]["tr_id"], "H0UNCNT0");
         assert_eq!(v["body"]["input"]["tr_key"], "005930");
     }
 }

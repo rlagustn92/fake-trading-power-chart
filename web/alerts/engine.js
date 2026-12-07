@@ -140,7 +140,8 @@ export function createAlerts({ cfg, data, onFire, onChange }) {
     const d = today(info.dayTz);
     if (tf !== "1D") return periodOf(tf, d) > bar.t; // 주·월·년봉: 다음 주·달·해가 시작되면 끝난 것
     if (d > bar.t) return true;
-    const end = info.rth?.[1] ?? (info.kind === "kr" || info.tz === "Asia/Seoul" ? 15.5 * 3600 : null);
+    // 국내 일봉은 15:30 종가 단일가로 끝난다 (0.57.0부터 국내 주식 정규장 표는 15:40까지라 따로)
+    const end = info.kind === "kr" || info.tz === "Asia/Seoul" ? 15.5 * 3600 : info.rth?.[1] ?? null;
     return end != null && localSec(info.tz, now) >= end;
   }
 

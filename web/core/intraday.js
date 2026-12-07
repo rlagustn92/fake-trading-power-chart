@@ -9,7 +9,9 @@ import * as Y from "../sources/yahoo.js";
 import * as HL from "../sources/hyperliquid.js";
 import * as BN from "../sources/binance.js";
 import * as OK from "../sources/okx.js";
-import { TF_SEC, splitList, splitFactorAt } from "./bars.js";
+import * as KIS from "../sources/kis.js";
+import { TF_SEC, splitList, splitFactorAt, filterSession, aggregate } from "./bars.js";
+import { KR_RTH } from "./symbols.js";
 import { DAY, parseYmd, localDay } from "./tz.js";
 import { createLiveGate, fillHole } from "./holes.js";
 import { staleDays } from "./splits.js";
@@ -19,10 +21,14 @@ import { logInfo } from "../platform.js";
 export const BASE_TF = {
   alpaca: { "1m": "1m", "3m": "1m", "5m": "5m", "15m": "5m", "30m": "5m", "1h": "5m", "4h": "5m" },
   yahoo: { "1m": "1m", "3m": "1m", "5m": "5m", "15m": "5m", "30m": "5m", "1h": "1h", "4h": "1h" }, // 30분봉 = 5분봉 6개, 3분봉 = 1분봉 3개 (따로 받지 않는다)
+  // 한투 국내 주식 + 프리·애프터 포함 (0.57.0): 저장된 1시간봉은 정규장만 묶은 것이라 1시간 · 4시간봉은 5분봉에서 만든다
+  kisExt: { "1m": "1m", "3m": "1m", "5m": "5m", "15m": "5m", "30m": "5m", "1h": "5m", "4h": "5m" },
 };
 
-export function baseTf(info, tf) {
+/** ext = 프리·애프터 포함으로 보나 (한투 국내 주식만 저장 봉이 달라진다) */
+export function baseTf(info, tf, ext = false) {
   if (info.kind === "perp") return tf;
+  if (ext && KIS.kisFor(info)) return BASE_TF.kisExt[tf] ?? null;
   return BASE_TF[info.intraday]?.[tf] ?? null;
 }
 
@@ -174,17 +180,18 @@ async function rawConverter(info) {
     });
 }
 
-export async function ensureYahooIntraday(info, tf) {
+/** before가 있으면 (0.57.0 한투 국내 주식): 받을 수 있는 가장 앞부터 before 전까지만 (한투 1분봉이 있는 곳은 건드리지 않는다) */
+export async function ensureYahooIntraday(info, tf, { before = null } = {}) {
   const [interval, chunkDays, maxBack] = Y_TF[tf];
   const sym = info.id;
-  const rng = await db.range(sym, tf);
-  const t = now();
+  const rng = before == null ? await db.range(sym, tf) : null;
+  const t = before ?? now();
   // 처음이면 받을 수 있는 가장 앞부터, 아니면 마지막 저장 봉 조금 앞부터. 너무 오래 꺼 뒀으면 받을 수 있는 만큼만(빈 구간은 비워 둔다)
-  const from = Math.max(rng ? rng.last - 2 * TF_SEC[tf] : 0, t - maxBack * DAY);
+  const from = Math.max(rng ? rng.last - 2 * TF_SEC[tf] : 0, now() - maxBack * DAY);
   const toRaw = await rawConverter(info);
   let total = 0;
   for (let s = from; s < t; s += chunkDays * DAY) {
-    const e = Math.min(t + 60, s + chunkDays * DAY);
+    const e = Math.min(before ?? t + 60, s + chunkDays * DAY);
     let r;
     try {
       r = await Y.intraday(info.yahoo, interval, { from: s, to: e });
@@ -198,6 +205,163 @@ export async function ensureYahooIntraday(info, tf) {
   }
   if (!rng && total) logInfo(`[yahoo] ${sym} ${tf} 처음 ${total}봉 저장`);
   return total;
+}
+
+// ── 한투 국내 분봉 (0.57.0) ──
+// 사용자 결정 (2026-12-07): 국내 주식 분봉은 한투 통합(KRX + 넥스트레이드) 1분봉으로 → 프리(08:00) · 애프터(~20:00)까지.
+// 저장: 1m = 한투 1분봉 그대로, 5m = 그 1분봉을 묶은 것 (프리·애프터 포함),
+//       1h = 정규장(KR_RTH)만 묶은 것 = 예전 야후 1시간봉과 같은 뜻 → 그 앞 2년치 야후 1시간봉과 그대로 이어진다.
+// 메타 `종목|kis` = {from, to, end?}: from ~ to는 한투 1분봉이 빈틈없이 있음 (to = 마지막으로 받은 1분, 아직 자라는 중일 수 있어 다음에 다시 받는다),
+// end = 한투에 그보다 옛날이 없다 (약 1년).
+export const KIS_FIRST_DAYS = 10; // 처음 여는 종목: 최근 10일 (거래일 약 7일 = 요청 약 40번, 1초에 한 번. 첫 쪽은 바로 보인다)
+const KIS_MAX_GAP = 30 * DAY; // 이보다 오래 꺼 뒀으면 최근 10일만 받고 그 사이는 비워 둔다 (📥로 채운다)
+export const KIS_DEPTH_DAYS = 365; // 한투가 주는 가장 옛날 (약 1년: 2026-12-07에 2025-12-01까지 나옴)
+const KIS_PAGE = 120; // 한 번에 오는 1분봉 수
+
+/** 1분봉 → 5분봉(전부) · 1시간봉(정규장만). 한국 시각 정시 = UTC 정시라 9시 기준으로 묶으면 정시마다 끊긴다 */
+export function kisDerive(rows) {
+  return {
+    m5: aggregate(rows, 300, "Asia/Seoul", KR_RTH[0]),
+    h1: aggregate(filterSession(rows, "Asia/Seoul", KR_RTH), 3600, "Asia/Seoul", KR_RTH[0]),
+  };
+}
+
+/** 1분봉 [a, b)를 다시 묶어 5분봉 · 1시간봉에 저장 (앞뒤 1시간 경계까지 넓혀 읽는다 → 끝 묶음이 반쪽이 되지 않게) */
+async function deriveKis(id, a, b) {
+  const rows = await db.getBars(id, "1m", { after: Math.floor(a / 3600) * 3600, before: Math.ceil(b / 3600) * 3600, limit: 200000 });
+  const { m5, h1 } = kisDerive(rows);
+  await db.putBars(id, "5m", m5);
+  await db.putBars(id, "1h", h1);
+}
+
+/** 범위 메타 고치기 (이어 받기와 📥 옛날 받기가 같이 돌 수 있어서 쓰기 직전에 다시 읽어 합친다) */
+async function saveKisCov(id, patch) {
+  const cur = (await db.metaGet(`${id}|kis`)) ?? {};
+  const next = { ...cur, ...patch };
+  if (cur.from != null && patch.from != null && patch.keepFrom) next.from = Math.min(cur.from, patch.from);
+  delete next.keepFrom;
+  await db.metaSet(`${id}|kis`, next);
+  return next;
+}
+
+/**
+ * 한투 1분봉 이어 받기: 지금부터 거꾸로 120개씩, 저장된 끝(to)에 닿을 때까지 (처음이거나 30일 넘게 꺼 뒀으면 최근 10일).
+ * onPage({oldest, pages, first}) = 한 쪽 저장할 때마다. 반환 {n: 받은 1분봉 수, pages, wide: 끝부분보다 앞까지 고쳤나}
+ */
+export async function ensureKis(info, { onPage = () => {} } = {}) {
+  const code = KIS.codeOf(info);
+  if (!code) return { n: 0, pages: 0, wide: false };
+  const cov = await db.metaGet(`${info.id}|kis`);
+  const t = now();
+  const cont = cov?.to != null && cov.to >= t - KIS_MAX_GAP;
+  const stopAt = cont ? cov.to : t - KIS_FIRST_DAYS * DAY;
+  let at = t;
+  let n = 0;
+  let pages = 0;
+  let oldest = null;
+  let newest = null;
+  let end = false;
+  while (pages < 400) {
+    const rows = (await KIS.minutesAt(code, at, { urgent: true })).filter((k) => k.t <= at);
+    pages++;
+    if (!rows.length) {
+      end = oldest != null || !cont; // 처음 받는데 아무것도 없으면 = 한투에 이 종목 분봉이 없다
+      break;
+    }
+    await db.putBars(info.id, "1m", rows);
+    await deriveKis(info.id, rows[0].t, rows[rows.length - 1].t + 60);
+    n += rows.length;
+    oldest = rows[0].t;
+    newest = Math.max(newest ?? 0, rows[rows.length - 1].t);
+    onPage({ oldest, pages, first: !cont });
+    if (oldest <= stopAt) break;
+    if (rows.length < KIS_PAGE) {
+      end = true; // 한투에 더 옛날이 없다 (새로 상장한 종목)
+      break;
+    }
+    at = oldest - 60;
+  }
+  if (newest == null) return { n: 0, pages, wide: false };
+  // 저장된 끝까지 닿았으면 원래 범위에 이어 붙이고, 아니면 이번에 받은 곳부터 새로
+  const joined = cont && oldest <= cov.to;
+  await saveKisCov(info.id, joined ? { from: oldest, to: newest, keepFrom: true } : { from: oldest, to: newest, end: end || undefined });
+  return { n, pages, wide: pages > 1 || !joined };
+}
+
+/**
+ * 📥 한투 옛날 1분봉: 지금 있는 범위(from) 앞을 days일 전까지 (최대 약 1년). 뒷줄로 1초에 한 번씩이라 1년이면 20~25분.
+ * onProgress(0~1, 글자), stop() → 멈춤 (다음에 이어서). 반환: 받은 1분봉 수
+ */
+export async function backfillKis(info, { days = KIS_DEPTH_DAYS, onProgress = () => {}, stop = () => false } = {}) {
+  const code = KIS.codeOf(info);
+  if (!code) return 0;
+  let cov = await db.metaGet(`${info.id}|kis`);
+  if (!cov?.from) {
+    await ensureKis(info);
+    cov = await db.metaGet(`${info.id}|kis`);
+    if (!cov?.from) return 0;
+  }
+  const t = now();
+  const target = t - Math.min(days, KIS_DEPTH_DAYS) * DAY;
+  if (cov.end || cov.from <= target) return onProgress(1, "다 받았어요"), 0;
+  let at = cov.from - 60;
+  let from = cov.from;
+  let n = 0;
+  let pages = 0;
+  let end = false;
+  const day = (x) => new Date((x + 9 * 3600) * 1000).toISOString().slice(0, 10);
+  while (at > target && !stop()) {
+    let rows;
+    try {
+      rows = (await KIS.minutesAt(code, at)).filter((k) => k.t <= at);
+    } catch (e) {
+      // 1년보다 옛날을 물으면 한투가 오류로 답할 수 있다 → 거기를 끝으로 본다 (인터넷 · 한도 문제는 그대로 던진다)
+      if (pages > 0 && t - at > (KIS_DEPTH_DAYS - 20) * DAY && !/EGW00201|EGW00133|요청 실패|no_key/.test(String(e?.message ?? e))) {
+        end = true;
+        break;
+      }
+      await saveKisCov(info.id, { from, keepFrom: true });
+      throw e;
+    }
+    pages++;
+    if (!rows.length) {
+      end = true;
+      break;
+    }
+    await db.putBars(info.id, "1m", rows);
+    await deriveKis(info.id, rows[0].t, rows[rows.length - 1].t + 60);
+    n += rows.length;
+    from = rows[0].t;
+    at = from - 60;
+    if (pages % 10 === 0) await saveKisCov(info.id, { from, keepFrom: true });
+    onProgress(Math.min(0.99, (t - from) / (t - target)), `${day(from)}까지`);
+    if (rows.length < KIS_PAGE) {
+      end = true;
+      break;
+    }
+  }
+  await saveKisCov(info.id, { from, keepFrom: true, ...(end ? { end: true } : {}) });
+  onProgress(1, stop() ? "멈췄어요 (다시 누르면 이어서 받아요)" : end ? "한투에 있는 만큼 다 받았어요 (약 1년)" : "다 받았어요");
+  if (n) logInfo(`[kis] ${info.id} 옛날 1분봉 ${n}개 (${pages}번) · ${day(from)}부터`);
+  return n;
+}
+
+/**
+ * 한투로 처음 보는 국내 주식: 한투 범위(from) 앞을 야후로 한 번 채운다 (1시간봉 2년 · 5분봉 60일 · 1분봉 30일, 정규장만).
+ * 전에는 야후가 이걸 늘 이어 받았다 → 한투로 바꿔도 1시간 · 4시간봉이 2년치 그대로 보이게. 종목 · 봉마다 한 번 (meta `종목|봉|yseed`)
+ */
+export async function seedYahooBeforeKis(info) {
+  const cov = await db.metaGet(`${info.id}|kis`);
+  if (!cov?.from) return 0;
+  let n = 0;
+  for (const tf of ["1h", "5m", "1m"]) {
+    const k = `${info.id}|${tf}|yseed`;
+    if (await db.metaGet(k)) continue;
+    n += await ensureYahooIntraday(info, tf, { before: cov.from }).catch(() => 0);
+    await db.metaSet(k, 1);
+  }
+  if (n) logInfo(`[kis] ${info.id} 한투 범위 앞을 야후로 ${n}봉 채움 (정규장)`);
+  return n;
 }
 
 // ── 무기한선물 ──

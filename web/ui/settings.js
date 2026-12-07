@@ -66,7 +66,8 @@ export function createSettings(root, app) {
       note("수정주가 = 분할·병합을 반영해 처음부터 이어지는 가격(TradingView 기본). 칸마다 보기 ▾에서 따로 바꿀 수도 있어요."),
       row("일·주봉 눈금", segment([["log", "로그"], ["normal", "일반"], ["pct", "%"]], () => c.scale_daily, set("scale_daily"))),
       row("분봉 눈금", segment([["normal", "일반"], ["log", "로그"], ["pct", "%"]], () => c.scale_intraday, set("scale_intraday"))),
-      row("미국 분봉", segment([[true, "정규장만"], [false, "프리·애프터 포함"]], () => c.regular_hours_only, set("regular_hours_only"))),
+      row("주식 분봉", segment([[true, "정규장만"], [false, "프리·애프터 포함"]], () => c.regular_hours_only, set("regular_hours_only"))),
+      note("미국 04:00~20:00 (알파카·야후). 국내는 한투 키가 있으면 넥스트레이드 08:00~20:00까지 (없으면 정규장만 있어요)"),
       row("분할·병합 표시", toggle(() => c.show_split_markers, set("show_split_markers"))),
       row("세션 구분선", toggle(() => c.session_breaks, set("session_breaks"))),
       row("심리 지표 설명", toggle(() => c.show_sentiment_events, set("show_sentiment_events")), note("VIX·풋/콜·공포탐욕에 단계 색 띠와 과거 사건 표시")),
@@ -160,7 +161,7 @@ export function createSettings(root, app) {
     };
     paintToss();
 
-    // ── 한투 (국내 주식 실시간 체결 → 풋프린트, 0.56.0) ──
+    // ── 한투 (국내 주식 실시간 체결 → 풋프린트 0.56.0, 통합 분봉 0.57.0) ──
     const kisBox = h("div");
     const paintKis = async () => {
       const s = await KIS.keyStatus();
@@ -175,7 +176,7 @@ export function createSettings(root, app) {
           out.textContent = "확인 중…";
           try {
             await KIS.saveKey(idIn.value, secIn.value, demo);
-            toast("한투 키를 저장했어요. 평일 장중에 국내 주식 체결을 모아 풋프린트로 보여줘요.");
+            toast("한투 키를 저장했어요. 국내 주식 분봉을 한투(프리·애프터 포함)로 다시 받고, 평일 08:00~20:00 체결을 모아 풋프린트로 보여줘요.");
             paintKis();
           } catch (e) {
             const msg = String(e?.message ?? e);
@@ -186,7 +187,7 @@ export function createSettings(root, app) {
       }, "저장하고 확인");
       const st = KIS.kisState();
       kisBox.replaceChildren(
-        h("h3", "한투 (국내 주식 실시간 체결 → 풋프린트)"),
+        h("h3", "한투 (국내 주식 분봉 · 실시간 체결 → 풋프린트)"),
         ...(s.saved
           ? [
               row(
@@ -194,7 +195,7 @@ export function createSettings(root, app) {
                 h("b", `${s.hint ?? "••••"}${s.demo ? " (모의)" : ""}`),
                 h("button", { onclick: async () => { if (await confirmBox("한투 키를 지울까요?", "이 PC에서만 지워져요. 모아 둔 풋프린트는 그대로예요.", { ok: "지우기", danger: true })) { await KIS.deleteKey(); paintKis(); } } }, "키 지우기")
               ),
-              note(st.open ? (st.ok ? `지금 모으는 중: 관심종목 · 화면 칸의 국내 주식 ${st.codes}개` : "장중이에요 · 곧 연결해요") : "장 밖이에요 · 평일 09:00~15:30에 앱을 켜 두면 체결을 모아요"),
+              note(st.open ? (st.ok ? `지금 모으는 중: 관심종목 · 화면 칸의 국내 주식 ${st.codes}개` : "거래 시간이에요 · 곧 연결해요") : "거래 시간 밖이에요 · 평일 08:00~20:00에 앱을 켜 두면 체결을 모아요"),
             ]
           : [row("앱키", idIn), row("앱시크릿", secIn), row("키 종류", demoSeg), h("div.set-row", save), out]),
         h(
@@ -202,8 +203,9 @@ export function createSettings(root, app) {
           "🔐 키는 이 PC의 Windows 자격 증명 관리자에만 저장돼요(파일 · 로그에 없음).",
           h(
             "ul",
-            h("li", "앱이 한투에 부르는 것은 '실시간 시세 접속키' 발급과 국내주식 실시간 체결가(KRX) 하나뿐이에요. 접근 토큰을 받지 않아서 주문 · 잔고 · 계좌는 부를 수 없어요."),
-            h("li", "한투는 지난 체결을 주지 않아요 → 앱을 켜 둔 동안(평일 09:00~15:30) 관심종목과 화면 칸의 국내 주식(최대 40개)을 1분 조각으로 PC에 쌓아요. 껐던 사이는 비어요."),
+            h("li", "앱이 한투에 부르는 것은 세 가지뿐이에요: 접근 토큰 · 국내주식 1분봉 조회(통합 = KRX + 넥스트레이드) · 실시간 체결가(통합). 주문 · 잔고 · 계좌 주소는 앱 안에 아예 없고, 들어가면 시험이 실패하게 막아 뒀어요."),
+            h("li", "국내 주식 분봉(1분 · 5분 · 1시간…)은 한투 1분봉으로 그려요. 약 1년 전까지 있고, 프리(08:00) · 애프터(~20:00)는 보기 ▾ '프리·애프터 포함'을 켜면 보여요. 한투는 1초에 한 번만 받아서 1년치는 💰 창 '📥 한투 1년치 받기'로 20분쯤 걸려요."),
+            h("li", "한투는 지난 체결을 주지 않아요 → 앱을 켜 둔 동안(평일 08:00~20:00) 관심종목과 화면 칸의 국내 주식(최대 40개)을 1분 조각으로 PC에 쌓아요. 껐던 사이는 비어요."),
             h("li", "차트에 Footprint 지표를 켜면 국내 주식은 이렇게 모은 것으로 그려요. 동시호가처럼 매수 · 매도 구분이 없는 체결은 반반으로 나눠요."),
             h("li", "키는 KIS Developers(apiportal.koreainvestment.com)에서 앱을 만들면 나와요. 같은 앱키로 다른 프로그램이 실시간에 붙어 있으면 연결이 밀릴 수 있어요.")
           )

@@ -491,6 +491,7 @@ fn main() {
             kis::kis_save_key,
             kis::kis_delete_key,
             kis::kis_stream_set,
+            kis::kis_minutes,
             toss::toss_key_status,
             toss::toss_save_key,
             toss::toss_take,

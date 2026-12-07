@@ -148,7 +148,7 @@ export function createReplay(root, { cfg, grid, gridBox, toast, onChange, onPrep
   async function randomTime(cell) {
     const info = cell.info;
     const daily = isDailyTf(cell.tf);
-    const base = daily ? "1D" : baseTf(info, cell.tf);
+    const base = daily ? "1D" : baseTf(info, cell.tf, !(cfg.chart.regular_hours_only ?? true));
     if (!base) return null;
     const [a, m] = await Promise.all([db.range(info.id, base), daily ? null : db.range(info.id, "1m")]);
     if (!a) return null;

@@ -1187,7 +1187,9 @@ export const INDICATORS = {
           view.update();
           ctx.legendSoon?.();
         };
-        fp = kr ? openKisFootprint(kr, ctx.tf, sec, onFp) : openFootprint(flow.sym, ctx.tf, sec, onFp);
+        // 정규장만 보는 차트 · 일봉(정규장 봉)은 프리 · 애프터 1분을 빼야 봉과 같은 시간이 된다 (0.57.0)
+        const keep = (mt) => (ctx.ext && sec < 86400) || ctx.isRegular(mt);
+        fp = kr ? openKisFootprint(kr, ctx.tf, sec, onFp, undefined, undefined, { keep }) : openFootprint(flow.sym, ctx.tf, sec, onFp);
         fp.setLimit(P.rate ?? 40);
       };
       // 봉마다 체결 수(받을 양 어림)는 바이낸스 봉에서 → flow (1분봉 등 그 봉 그대로)

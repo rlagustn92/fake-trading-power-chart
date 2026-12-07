@@ -7,6 +7,8 @@ import * as db from "../core/db.js";
 import * as BN from "../sources/binance.js";
 import * as OK from "../sources/okx.js";
 import * as TS from "../sources/toss.js";
+import * as KIS from "../sources/kis.js";
+import { backfillKis, KIS_DEPTH_DAYS } from "../core/intraday.js";
 import { TF_SEC } from "../core/bars.js";
 import { DAY } from "../core/tz.js";
 import { logInfo } from "../platform.js";
@@ -38,7 +40,9 @@ export async function coverage(info) {
   // 빈 곳으로 자르는 것은 24시간 시장(Binance)만: 주식은 밤마다 장이 닫혀 봉 사이가 벌어진다
   const first = from === 0 || !canBackfill(info) ? r.first : await solidFrom(info.id, "1m", r.first);
   const toss = canToss(info) ? await db.metaGet(`${info.id}|toss_from`) : null;
-  return { first, last: r.last, count: r.count, days: (r.last - first) / DAY, all: from === 0 || toss === 0 };
+  // 한투만 (토스 없음): 한투에 있는 만큼(약 1년) 다 받았으면 전부
+  const kisEnd = !canToss(info) && KIS.kisFor(info) && !!(await db.metaGet(`${info.id}|kis`))?.end;
+  return { first, last: r.last, count: r.count, days: (r.last - first) / DAY, all: from === 0 || toss === 0 || kisEnd };
 }
 
 /**
@@ -236,10 +240,21 @@ export async function chartCoverage(info) {
   let first;
   let all;
   let src;
+  let extra = {};
   if (canBackfill(info)) {
     first = (await db.range(info.id, "5m"))?.first ?? null; // 처음 여는 종목은 차트가 읽히기 전이라 아직 없다
     all = (await db.metaGet(`${info.id}|5m|listed`)) === 1;
     src = "binance";
+  } else if (KIS.kisFor(info)) {
+    // 국내 주식 + 한투 (0.57.0): 한투 통합 1분봉 약 1년 (프리·애프터 포함) → 그보다 옛날은 토스 (정규장만, 토스 키가 있으면)
+    const cov = await db.metaGet(`${info.id}|kis`);
+    const toss = canToss(info) ? await db.metaGet(`${info.id}|toss_from`) : null;
+    first = Math.min(cov?.from ?? now, toss || Infinity, (await db.range(info.id, "1m"))?.first ?? now);
+    // 한투 몫이 끝났나: 한투에 더 옛날이 없다고 나왔거나 1년 전(5일 여유)까지 받았음
+    const kisDone = !!cov?.end || (cov?.from != null && cov.from <= now - (KIS_DEPTH_DAYS - 5) * DAY);
+    all = kisDone && (!canToss(info) || toss === 0);
+    src = "kis";
+    extra = { kisFrom: cov?.from ?? null, kisDone };
   } else if (canToss(info)) {
     // 국내 주식: 토스 1분봉으로 1분·5분·1시간봉을 만든다 (4시간봉은 1시간봉, 15분봉은 5분봉을 묶어서)
     const from = await db.metaGet(`${info.id}|toss_from`);
@@ -247,11 +262,18 @@ export async function chartCoverage(info) {
     all = from === 0;
     src = "toss";
   } else return null;
-  return { first, years: first == null ? 0 : (now - first) / YEAR, next: nextYears(first ?? now, now), all, src };
+  return { first, years: first == null ? 0 : (now - first) / YEAR, next: nextYears(first ?? now, now), all, src, ...extra };
 }
 
 /** 차트 봉을 지금부터 years년 전까지 (이미 있는 가장 옛 봉 앞부터 이어서). onProgress(0~1, 글자), stop() → 멈춤. 반환: 새로 받은 봉 수 */
 export async function backfillChart(info, { years = CHART_STEP, onProgress = () => {}, stop = () => false } = {}) {
+  // 국내 주식 + 한투: 한투 1분봉을 1년 전까지 먼저 (1초에 한 번이라 1년이면 20분쯤) → 더 옛날은 토스
+  if (KIS.kisFor(info)) {
+    const days = years * 365;
+    let n = await backfillKis(info, { days, onProgress: (f, text) => onProgress(canToss(info) && days > KIS_DEPTH_DAYS ? f / 2 : f, `한투 ${text}`), stop });
+    if (days > KIS_DEPTH_DAYS && canToss(info) && !stop()) n += await backfillToss(info, { days, onProgress: (f, text) => onProgress(0.5 + f / 2, `토스 ${text}`), stop });
+    return n;
+  }
   if (canToss(info)) return backfillToss(info, { days: years * 365, onProgress, stop });
   if (!canBackfill(info)) return 0;
   const want = Math.floor(Date.now() / 1000) - years * YEAR;
@@ -354,7 +376,9 @@ export async function backfillToss(info, { days = null, onProgress = () => {}, s
   const first = {};
   for (const tf of ["1m", "5m", "1h"]) first[tf] = (await db.range(info.id, tf))?.first ?? Infinity;
   const span = now - (target || now - 4 * 365 * DAY);
-  let before = done ?? now;
+  // 세 봉 모두 이미 있는 구간은 건너뛴다 (한투 1년치가 있으면 그 앞부터, 0.57.0). 토스는 있는 봉보다 옛날 것만 넣으니 빠지는 건 없다
+  const have = Math.max(...Object.values(first));
+  let before = Math.min(done ?? now, Number.isFinite(have) ? have : now);
   let saved = before; // 여기부터 지금까지는 저장했음
   let buf = []; // 아직 1시간이 다 차지 않은 앞쪽 1분봉
   let added = 0;

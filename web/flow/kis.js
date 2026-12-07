@@ -1,18 +1,30 @@
 // 한투(한국투자증권) 실시간 체결로 국내 주식 풋프린트 (0.56.0, 사용자 요청 2026-12-06: "한투 API 붙이는 거까지")
-// - Rust(src-tauri/src/kis.rs)가 한투 웹소켓에서 국내주식 실시간체결가(KRX)만 받아 0.25초마다 보낸다 (키는 Rust 안에만, 주문 · 계좌 주소 없음).
-// - 한투에는 지난 체결을 주는 곳이 없다 → 앱을 켜 둔 동안 장중(09:00~15:30) 체결을 1분 조각으로 모아 PC(market.db footprint 표, 이름 "KRX:005930")에 쌓는다.
-//   끊김 없이 받은 1분만 저장한다. 체결이 없던 장중 1분은 "0|"로 (그날 그 종목 체결을 하나라도 봤을 때만 → 휴일 · 거래정지는 안 씀).
+// - Rust(src-tauri/src/kis.rs)가 한투 웹소켓에서 국내주식 실시간체결가를 받아 0.25초마다 보낸다 (키는 Rust 안에만, 주문 · 계좌 주소 없음).
+//   0.57.0부터 통합(KRX + 넥스트레이드, H0UNCNT0) → 프리 · 애프터 체결도 온다 (사용자: "프리 애프터도 풋프린트를 받고 싶은 건데").
+// - 한투에는 지난 체결을 주는 곳이 없다 → 앱을 켜 둔 동안 체결을 1분 조각으로 모아 PC(market.db footprint 표, 이름 "KRX:005930")에 쌓는다.
+//   끊김 없이 받은 1분만 저장한다. 체결이 없던 거래 시간 1분은 "0|"로 (그날 그 종목 체결을 하나라도 봤을 때만 → 휴일 · 거래정지는 안 씀).
+// - 거래 시간 (한국 시각, 2026-12-04 한투 통합 1분봉으로 확인): 넥스트레이드 프리 08:00~08:49 · 정규장 09:00~15:19 ·
+//   종가 동시호가 15:30 (한 번) · 넥스트레이드 애프터 15:40~19:59. 넥스트레이드에 없는 종목은 프리 · 애프터가 "0|"로 남는다.
 // - 체결 구분 1 = 시장가로 산 체결(매수), 5 = 판 체결(매도). 그 밖(장 시작 · 마감 동시호가 같은 단일가 체결)은 반반으로 나눈다 → 델타 0.
-// - 장전 · 장후 시간외 체결(장 구분 첫 글자 1 · 3 · 4)은 차트 봉(Yahoo 정규장)에 없으니 뺀다.
-// - 볼 종목 = 관심종목 + 화면 칸의 국내 주식 (최대 40개 = 한투 세션 한도 안). 평일 08:58~15:32에만 연결한다.
-import { invoke, listen } from "../platform.js";
+// - 늦게 온 체결 (0.57.0): 이미 닫아 저장한 1분에 오면 더해서 다시 저장한다 (0.56.0은 버려서 09:00~09:02 거래량이 공식 1분봉보다 최대 2.4% 적었다).
+// - 모은 1분은 지금 봉을 잇는 데도 쓴다 (krTail → core/data.js): 저장된 한투 1분봉 뒤를 실시간으로.
+// - 볼 종목 = 관심종목 + 화면 칸의 국내 주식 (최대 40개 = 한투 세션 한도 안). 평일 07:58~20:02에만 연결한다.
+import { invoke, listen, logInfo } from "../platform.js";
 import { describe } from "../core/symbols.js";
 import { setSourceStatus } from "../sources/status.js";
+import * as KS from "../sources/kis.js";
 import { encodePiece, decodePiece } from "./footprint.js";
 
 export const KST = 9 * 3600;
-export const SES_FROM = 9 * 60; // 09:00 (분)
-export const SES_TO = 15 * 60 + 30; // 15:30 분까지 (마감 동시호가 체결이 15:30에 찍힌다)
+/** 거래 시간 [첫 분, 끝 분] (한국 시각 하루 중 분, 끝 포함) */
+export const SESSIONS = [
+  [8 * 60, 8 * 60 + 49], // 넥스트레이드 프리
+  [9 * 60, 15 * 60 + 19], // 정규장 (09:00 봉 = 시가 동시호가 포함)
+  [15 * 60 + 30, 15 * 60 + 30], // 종가 동시호가
+  [15 * 60 + 40, 19 * 60 + 59], // 넥스트레이드 애프터
+];
+const DAY_FROM = 8 * 60; // 체결을 받는 시간 08:00 ~ 20:00
+const DAY_TO = 20 * 60;
 const MAX_CODES = 40;
 const KEEP_SEC = 3 * 86400; // 메모리에 두는 1분 조각 (그 전은 PC에서)
 
@@ -32,31 +44,41 @@ export const weekend = (t) => {
   const dow = (kstDay(t) + 4) % 7; // 1970-01-01 = 목요일 → 0 = 일요일
   return dow === 0 || dow === 6;
 };
-/** 정규장 1분인가 (평일 09:00 ~ 15:30분, 시작 시각 mt 초) */
-export const sessionMinute = (mt) => !weekend(mt) && kstMin(mt) >= SES_FROM && kstMin(mt) <= SES_TO;
-/** 한투에 붙어 있을 시간인가 (평일 08:58 ~ 15:32) */
+/** 거래 시간 1분인가 (평일 SESSIONS, 시작 시각 mt 초) */
+export const sessionMinute = (mt) => {
+  if (weekend(mt)) return false;
+  const m = kstMin(mt);
+  return SESSIONS.some(([a, b]) => m >= a && m <= b);
+};
+/** 한투에 붙어 있을 시간인가 (평일 07:58 ~ 20:01:59) */
 export const connectWindow = (ms) => {
   const t = Math.floor(ms / 1000);
   const m = kstMin(t);
-  return !weekend(t) && m >= SES_FROM - 2 && m < SES_TO + 2;
+  return !weekend(t) && m >= DAY_FROM - 2 && m < DAY_TO + 2;
 };
-/** 장 구분 첫 글자 1 장개시전 · 3 장종료후 · 4 시간외단일가 → 뺀다 */
-export const regularTrade = (k) => !/^[134]/.test(String(k ?? ""));
+/** 모을 체결인가: 평일 08:00 ~ 20:00 시각의 체결 */
+export const keepTrade = (r) => {
+  const m = kstMin(r.t);
+  return !weekend(r.t) && m >= DAY_FROM && m < DAY_TO;
+};
+const newMin = () => ({ n: 0, p: new Map(), v: 0, saved: false, o: null, h: 0, l: 0, c: 0, vol: 0, ot: 0, ct: 0 });
 
 /**
  * 1분 조각 모으기 (시험에서 시계 · 저장을 바꿔 끼워 쓴다).
  * status({ok, msg, code}) · trades([{c, t, p, q, d, n, k}]) · tick() (1초마다). 끝난 1분은 put(sym, [[mt, 글자]])로 PC에
  */
 export class KisRecorder {
-  constructor({ now = () => Date.now(), put = async () => {}, grace = 3000, margin = 5000 } = {}) {
+  constructor({ now = () => Date.now(), put = async () => {}, grace = 3000, margin = 5000, log = null } = {}) {
     this.now = now;
     this.put = put;
+    this.log = log; // 하루 한 번 장 구분 기록 (app.log)
+    this.diag = null; // {day, b: {"코드 시간대:장구분": [건, 주]}}
     this.grace = grace; // 1분이 끝나고 이만큼 더 기다린 뒤 닫는다 (늦게 오는 체결)
     this.margin = margin; // 구독이 1분 시작보다 이만큼 먼저여야 그 1분을 다 본 것 (PC 시계 차이)
     this.codes = new Map(); // 코드 → {cov, next, mins: Map(mt → {n, p, v, saved}), days: Set, hold: []}
     this.ver = 0;
     this.seen = 0; // 받은 체결 중 가장 늦은 거래소 시각 (초) → PC 시계가 빨라도 1분을 일찍 닫지 않게
-    this.out = new Map(); // sym → [[mt, 글자]] 저장 기다림
+    this.out = new Map(); // sym → Map(mt → 글자) 저장 기다림 (같은 1분을 여러 번 고치면 마지막 것만)
     this.saveTimer = 0;
     this.subs = new Set();
   }
@@ -90,13 +112,22 @@ export class KisRecorder {
   trades(list) {
     let any = false;
     for (const r of list ?? []) {
-      if (!r || !regularTrade(r.k) || !(r.p > 0) || !(r.q > 0)) continue;
+      if (!r || !(r.p > 0) || !(r.q > 0) || !keepTrade(r)) continue;
+      if (this.log) this.note(r);
       const s = this.st(r.c);
       if (r.t > this.seen) this.seen = r.t;
       const mt = Math.floor(r.t / 60) * 60;
       let m = s.mins.get(mt);
-      if (!m) s.mins.set(mt, (m = { n: 0, p: new Map(), v: 0, saved: false }));
-      if (m.saved) continue; // 이미 닫고 저장한 1분에 늦게 온 체결
+      if (!m) s.mins.set(mt, (m = newMin()));
+      // 봉 (지금 봉 잇기용): 시가 · 종가는 체결 시각(초)으로, 같은 초 안은 받은 순서. 늦게 온 체결이 종가를 바꾸지 않게
+      if (m.o == null) (m.o = m.h = m.l = m.c = r.p), (m.ot = m.ct = r.t);
+      else {
+        if (r.t < m.ot) (m.o = r.p), (m.ot = r.t);
+        if (r.t >= m.ct) (m.c = r.p), (m.ct = r.t);
+      }
+      if (r.p > m.h) m.h = r.p;
+      if (r.p < m.l) m.l = r.p;
+      m.vol += r.q;
       const b = r.d === 1 ? r.q : r.d === 5 ? 0 : r.q / 2;
       const x = m.p.get(r.p);
       if (x) {
@@ -106,6 +137,7 @@ export class KisRecorder {
       m.n += r.n || 1;
       m.v = ++this.ver;
       any = true;
+      if (m.saved) this.queue(r.c, mt, m); // 이미 닫아 저장한 1분에 늦게 온 체결 → 더해서 다시 저장 (0.57.0)
       // 그날 첫 체결 → 앞서 체결 없이 닫힌 장중 1분을 "0|"로 저장
       const day = kstDay(mt);
       if (!s.days.has(day)) {
@@ -118,21 +150,46 @@ export class KisRecorder {
     }
     if (any) this.ping();
   }
+  /**
+   * 장 구분 기록 (0.57.0): 시간대(프리 · 정규 · 종가 · 애프터) × 장 구분 코드별 체결 건수 · 양을 하루 한 번 app.log에.
+   * 통합 실시간이 통합 1분봉(KRX + 넥스트레이드)과 같은 체결만 주는지 (KRX 시간외 단일가가 섞이는지) 실제 기록으로 맞춰 보려고
+   */
+  note(r) {
+    const day = kstDay(r.t);
+    if (this.diag && this.diag.day !== day) this.report();
+    if (!this.diag) this.diag = { day, b: {} };
+    const m = kstMin(r.t);
+    const key = `${r.c} ${m < 540 ? "프리" : m < 920 ? "정규" : m < 940 ? "종가" : "애프터"}:${r.k || "-"}`;
+    const x = this.diag.b[key] ?? (Object.keys(this.diag.b).length < 80 ? (this.diag.b[key] = [0, 0]) : null);
+    if (x) (x[0] += r.n || 1), (x[1] += r.q);
+  }
+  report() {
+    const d = this.diag;
+    this.diag = null;
+    if (!d || !this.log) return;
+    const ymd = new Date(d.day * 86400e3).toISOString().slice(0, 10);
+    const list = Object.entries(d.b).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+    if (list.length) this.log(`[kis] ${ymd} 체결 장 구분 (종목 시간대:코드 건/주): ${list.map(([k, [n, v]]) => `${k} ${n}/${Math.round(v)}`).join(" · ")}`);
+  }
   /** 1분 mt를 닫고 저장 */
   save(code, mt, s) {
     let m = s.mins.get(mt);
-    if (!m) s.mins.set(mt, (m = { n: 0, p: new Map(), v: 0, saved: false }));
+    if (!m) s.mins.set(mt, (m = newMin()));
     if (m.saved) return;
     m.saved = true;
     m.v = ++this.ver;
+    this.queue(code, mt, m);
+  }
+  /** 1분 조각을 PC 저장 줄에 (1.5초 모아서 한 번에) */
+  queue(code, mt, m) {
     const sym = `KRX:${code}`;
-    if (!this.out.has(sym)) this.out.set(sym, []);
-    this.out.get(sym).push([mt, encodePiece(m.n, m.p)]);
+    if (!this.out.has(sym)) this.out.set(sym, new Map());
+    this.out.get(sym).set(mt, encodePiece(m.n, m.p));
     if (!this.saveTimer) this.saveTimer = setTimeout(() => this.flush(), 1500);
   }
   async flush() {
     this.saveTimer = 0;
-    const all = [...this.out.entries()];
+    const all = [...this.out.entries()].map(([sym, m]) => [sym, [...m.entries()].sort((a, b) => a[0] - b[0])]);
     this.out.clear();
     for (const [sym, rows] of all) {
       try {
@@ -145,6 +202,8 @@ export class KisRecorder {
   tick() {
     const now = this.now();
     let any = false;
+    // 하루 기록은 애프터가 끝나고 (20:03) 한 번
+    if (this.diag && (kstDay(now / 1000) !== this.diag.day || kstMin(now / 1000) >= 20 * 60 + 3)) this.report();
     for (const [code, s] of this.codes) {
       if (s.cov != null && s.next != null) {
         // 1분이 끝나고 grace만큼 지났고, 거래소 시각도 그 1분을 지났을 때 (조용하면 15초 뒤)
@@ -198,19 +257,35 @@ export class KisRecorder {
   }
 }
 
-// ── 앱 전체에 하나: Rust 연결 · 장중에만 구독 ──
-export const recorder = new KisRecorder({ put: (sym, rows) => invoke("fp_put", { sym, rows }) });
+/**
+ * 한투 체결로 모은 최근 1분봉 (지금 봉 잇기용, core/data.js): 빠짐없이 본 1분만, 최근 10분 → 시간순 [{t,o,h,l,c,v}].
+ * 시가 · 종가는 0.25초 묶음 안에서 받은 순서라 공식 1분봉과 조금 다를 수 있다 → 저장된 한투 1분봉 뒤(아직 안 받은 1분)에만 쓴다
+ */
+export function krTail(rec, code, nowMs = Date.now()) {
+  const s = code ? rec.codes.get(code) : null;
+  if (!s) return [];
+  const from = Math.floor(nowMs / 60000) * 60 - 600;
+  const out = [];
+  for (const [mt, m] of s.mins) if (mt >= from && m.o != null && (m.saved || rec.covering(code, mt))) out.push({ t: mt, o: m.o, h: m.h, l: m.l, c: m.c, v: m.vol });
+  return out.sort((a, b) => a.t - b.t);
+}
+
+// ── 앱 전체에 하나: Rust 연결 · 거래 시간에만 구독 ──
+export const recorder = new KisRecorder({ put: (sym, rows) => invoke("fp_put", { sym, rows }), log: (s) => logInfo(s) });
 const conn = { key: null, ok: null, msg: "", codes: [], sent: "", demo: false };
 let started = false;
 
+// 키 상태는 sources/kis.js와 같이 바꾼다 (0.57.0: 국내 분봉을 한투에서 받을지가 이것으로 정해진다)
 export async function keyStatus() {
   try {
     const s = (await invoke("kis_key_status", {})) ?? { saved: false };
     conn.key = !!s.saved;
     conn.demo = !!s.demo;
+    KS.setKey(s);
     return s;
   } catch {
     conn.key = false;
+    KS.setKey({ saved: false });
     return { saved: false };
   }
 }
@@ -218,6 +293,7 @@ export async function saveKey(appkey, appsecret, demo) {
   const s = await invoke("kis_save_key", { appkey, appsecret, demo: !!demo });
   conn.key = !!s?.saved;
   conn.sent = ""; // 다음 1초에 다시 구독
+  KS.setKey(s);
   return s;
 }
 export async function deleteKey() {
@@ -225,6 +301,7 @@ export async function deleteKey() {
   conn.key = false;
   conn.sent = "";
   conn.ok = null;
+  KS.setKey({ saved: false });
   recorder.status({ ok: false, msg: "idle" });
   setSourceStatus("한투", "wait");
 }
@@ -245,7 +322,7 @@ export function startKis(getIds) {
     }
     conn.ok = !!st?.ok;
     conn.msg = String(st?.msg ?? "");
-    if (st?.msg === "no_key") conn.key = false;
+    if (st?.msg === "no_key") (conn.key = false), KS.setKey({ saved: false });
     // 장 밖(idle) = 노랑 "쉬는 중" (undefined면 상태줄이 빨강으로 그린다)
     if (conn.key) setSourceStatus("한투", st?.msg === "idle" ? "wait" : conn.ok);
     if (!st?.ok && st?.msg && st.msg !== "idle" && st.msg !== "no_key") console.warn(`[kis] ${st.msg}`);
@@ -277,8 +354,9 @@ export function startKis(getIds) {
 /**
  * 풋프린트 지표가 쓰는 손잡이 (flow/footprint.js openFootprint와 같은 모양): 봉 = PC에 모은 1분 조각 + 지금 모으는 1분 조각.
  * 상태: "ok" 다 있음 · "live" 지금 봉(빠짐없이 모으는 중) · "part" 일부만 (앱을 껐던 사이 · 중간에 켬) · "checking" PC에서 찾는 중 · "none" 없음
+ * keep(mt) = 이 1분을 봉에 넣나 (0.57.0: 정규장만 보는 차트는 프리 · 애프터 1분을 뺀다 → 봉과 같은 시간만)
  */
-export function openKisFootprint(code, tf, sec, onChange, rec = recorder, read = (a) => invoke("fp_get", a)) {
+export function openKisFootprint(code, tf, sec, onChange, rec = recorder, read = (a) => invoke("fp_get", a), { keep = () => true } = {}) {
   const sym = `KRX:${code}`;
   const pc = new Map(); // mt → {n, prices} (PC에 저장된 것)
   const asked = new Map(); // 봉 t → "checking" | "done"
@@ -325,6 +403,7 @@ export function openKisFootprint(code, tf, sec, onChange, rec = recorder, read =
     c.count = c.have = c.need = c.fromDb = 0;
     const nowS = Date.now() / 1000;
     for (let mt = t; mt < t + sec; mt += 60) {
+      if (!keep(mt)) continue;
       const mem = rec.minute(code, mt);
       const x = mem?.saved || (mem && mt + 60 > nowS - 5) ? mem : pc.get(mt) ? { n: pc.get(mt).n, p: pc.get(mt).prices, pc: true } : mem;
       const ended = mt + 60 <= nowS;

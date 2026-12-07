@@ -12,6 +12,7 @@ import { num, signed, duration } from "../ui/format.js";
 import * as E from "./engine.js";
 import * as BK from "./books.js";
 import * as HIS from "./history.js";
+import { onKey as onKisKey } from "../sources/kis.js";
 import { createOrderLines } from "./orderlines.js";
 import { createJournal, statTiles, tradeRow, whenText } from "./journal.js";
 import { loadSeries, liveTail } from "../core/series.js";
@@ -1420,18 +1421,23 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
       return;
     }
     const [ch, cov] = await Promise.all([HIS.chartCoverage(info).catch(() => null), HIS.coverage(info).catch(() => null)]);
-    chartText.textContent = !ch ? "" : ch.first == null ? "5분봉: 아직 없어요" : `5분봉 ${ymd(ch.first)}부터 (${spanText(ch.years)}${ch.all ? (ch.src === "toss" ? " · 토스에 있는 만큼 전부" : " · 상장일부터 전부") : ""})`;
-    covText.textContent = cov ? `${info.label}: ${ymd(cov.first)} ~ ${ymd(cov.last)} (${Math.floor(cov.days)}일${cov.all ? " · 상장일부터 전부" : ""})` : `${info.label}: 아직 없어요`;
+    chartText.textContent = !ch ? "" : ch.first == null ? "5분봉: 아직 없어요" : `5분봉 ${ymd(ch.first)}부터 (${spanText(ch.years)}${ch.all ? (ch.src === "toss" ? " · 토스에 있는 만큼 전부" : ch.src === "kis" ? (HIS.canToss(info) ? " · 한투·토스에 있는 만큼 전부" : " · 한투에 있는 만큼 전부 (약 1년)") : " · 상장일부터 전부") : ""})`;
+    covText.textContent = cov ? `${info.label}: ${ymd(cov.first)} ~ ${ymd(cov.last)} (${Math.floor(cov.days)}일${cov.all ? (info.kind === "kr" ? " · 받을 수 있는 만큼 전부" : " · 상장일부터 전부") : ""})` : `${info.label}: 아직 없어요`;
     if (dl) return;
     if (dlProg.dataset.sym !== info.id) dlProg.textContent = ""; // 다른 종목의 "다 받았어요"는 지운다
     paintChart(info, ch);
+    // 국내 주식 + 한투 (0.57.0): 위 "차트 봉 받기"가 한투 1분봉(약 1년, 프리·애프터 포함)부터 받고, 더 옛날은 토스로
+    if (ch?.src === "kis") {
+      dlBtns.replaceChildren(h("span.tr-hint", `위 차트 봉을 받으면 1분봉도 같이 받아요 (한투 약 1년${HIS.canToss(info) ? " · 그보다 옛날은 토스, 약 4년 전까지" : ""}).`));
+      return;
+    }
     // 국내 주식 + 토스: 위 "차트 봉 받기"가 토스 1분봉으로 1분·5분·1시간봉을 같이 받는다
     if (HIS.canToss(info)) {
       dlBtns.replaceChildren(h("span.tr-hint", "위 차트 봉을 받으면 1분봉도 같이 받아요 (토스, 약 4년 전까지)."));
       return;
     }
     if (info.kind === "kr") {
-      dlBtns.replaceChildren(h("span.tr-hint", "지금은 야후 1분봉 30일치뿐이에요. ⚙ 설정 → 데이터에 토스 키를 넣으면 약 4년치를 받을 수 있어요."));
+      dlBtns.replaceChildren(h("span.tr-hint", "지금은 야후 1분봉 30일치뿐이에요. ⚙ 설정 → 데이터에 한투 키를 넣으면 약 1년치(프리·애프터 포함), 토스 키를 넣으면 약 4년치를 받을 수 있어요."));
       return;
     }
     if (!HIS.canBackfill(info)) {
@@ -1461,12 +1467,23 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
       return chartBtns.replaceChildren(h("span.tr-hint", why));
     }
     if (ch.all) return chartBtns.replaceChildren(h("span.tr-hint", "더 옛날 봉은 없어요."));
+    // 한투 (0.57.0): 한투 1년치를 먼저 → 다 받은 뒤에는 토스로 2년씩 (토스 키가 있으면)
+    if (ch.src === "kis" && !ch.kisDone) return chartBtns.replaceChildren(h("button", { onclick: () => download(info, { src: "chart", years: 1 }) }, "📥 한투 1년치 받기"), h("p.tr-hint", kisHint(info, ch)));
     const step = HIS.CHART_STEP;
     const until = ymd(Math.floor(Date.now() / 1000) - ch.next * HIS.YEAR);
     chartBtns.replaceChildren(
       h("button", { onclick: () => download(info, { src: "chart", years: ch.next }) }, ch.next <= step ? `📥 ${step}년치 받기` : `📥 ${step}년 더 받기 (${ch.next}년치까지)`),
-      h("p.tr-hint", `누르면 ${until}까지 · ${ch.src === "toss" ? "토스, 약 3~5분" : "약 2~3분"} · 누를 때마다 ${step}년씩 더`)
+      h("p.tr-hint", `누르면 ${until}까지 · ${ch.src === "toss" || ch.src === "kis" ? "토스, 약 3~5분" : "약 2~3분"} · 누를 때마다 ${step}년씩 더`)
     );
+  }
+
+  /** 한투 국내 주식: 한투는 1초에 한 번 · 약 1년까지라 걸리는 시간을 먼저 알린다 */
+  function kisHint(info, ch) {
+    const now = Math.floor(Date.now() / 1000);
+    const left = Math.max(1, 365 - (now - (ch.kisFrom ?? now)) / DAY); // 한투로 더 받을 날 수
+    const min = Math.max(1, Math.round((left * (5 / 7) * 6) / 60)); // 거래일 하루 약 6번 (프리·정규·애프터 1분봉 약 690개 ÷ 120)
+    const toss = HIS.canToss(info) ? ` · 그보다 옛날은 다음에 토스로` : "";
+    return `누르면 한투 1분봉을 1년 전까지 (프리·애프터 포함) · 1초에 한 번이라 약 ${min}분 · 멈췄다 이어 받기 돼요${toss}`;
   }
 
   /** 받기: src "binance" = 1분봉(과 다른 봉) days일 전까지 · "chart" = 차트 봉 years년 전까지 (국내는 토스로) */
@@ -1505,6 +1522,8 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
 
   if (T.panel) toggle(true);
   else root.hidden = true;
+  // 한투 키 상태를 알게 되면 (켤 때 · 넣거나 지울 때) 국내 주식 받기 안내를 다시 (0.57.0)
+  onKisKey(() => isOpen && paintData());
   if (got.migrated) save(); // 옛 파일(한 계좌) → 프로필 두 개로 나눠 저장
   syncLiveSub(); // 지난번 실시간 판이 있으면 비운 동안을 따진 뒤 이어 간다
 
@@ -1517,7 +1536,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
         info.intraday === "alpaca"
           ? "미국 주식 5분봉은 알파카 키가 있으면 처음 열 때 2016년부터 저절로 받아요"
           : info.kind === "kr"
-            ? "토스 키가 없거나 다른 PC가 토스를 쓰는 중이에요 (야후는 5분봉 60일·1시간봉 2년까지만 줘요)"
+            ? "한투·토스 키가 없거나 다른 PC가 토스를 쓰는 중이에요 (야후는 5분봉 60일·1시간봉 2년까지만 줘요)"
             : "이 종목은 더 받을 수 없어요 (무료 데이터가 주는 만큼만 있어요)",
         6000
       );

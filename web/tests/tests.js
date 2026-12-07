@@ -2376,11 +2376,17 @@ section("한투 실시간 체결 → 국내 주식 풋프린트 (0.56.0)");
   const K = await import("../flow/kis.js");
   const FP = await import("../flow/footprint.js");
   const yes = (v) => (v ? 1 : 0);
+  const same = (name, got, want) => {
+    const ok = JSON.stringify(got) === JSON.stringify(want);
+    check(ok ? name : `${name} → 얻음 ${JSON.stringify(got)}`, [ok ? 1 : 0], [1]);
+  };
   check("국내 주식만 종목코드: 005930.KS · 247540.KQ / 코스피 지수 · 미국 · 바이낸스는 없음", [K.krCodeOf({ kind: "kr", id: "005930.KS" }), K.krCodeOf({ kind: "kr", id: "247540.KQ" })].map(Number).concat([K.krCodeOf({ kind: "index", id: "^KS11" }), K.krCodeOf({ kind: "us", id: "AAPL" }), K.krCodeOf({ kind: "kr", id: "bn:005930" })].map((x) => (x == null ? 0 : 1))), [5930, 247540, 0, 0, 0]);
   const t0 = 1795996800; // 2026-11-30 (월) 09:00 한국 시간
+  const at = (hh, mm) => t0 + ((hh - 9) * 60 + mm) * 60; // 그날 한국 시각
   check("장중 1분: 09:00 · 15:30 예 / 08:59 · 15:31 · 토요일 09:00 아니오", [K.sessionMinute(t0), K.sessionMinute(t0 + 390 * 60), K.sessionMinute(t0 - 60), K.sessionMinute(t0 + 391 * 60), K.sessionMinute(t0 - 2 * 86400)].map(yes), [1, 1, 0, 0, 0]);
-  check("연결 시간: 08:58 ~ 15:31:59 (평일)", [K.connectWindow((t0 - 120) * 1000), K.connectWindow((t0 - 121) * 1000), K.connectWindow((t0 + 391 * 60 + 59) * 1000), K.connectWindow((t0 + 392 * 60) * 1000), K.connectWindow((t0 + 86400 * 5) * 1000)].map(yes), [1, 0, 1, 0, 0]);
-  check("장 구분: 장중(2…) 넣고 장전 · 장후 · 시간외 단일가(1 · 3 · 4) 뺌", ["20", "21", "11", "31", "41", ""].map(K.regularTrade).map(yes), [1, 1, 0, 0, 0, 1]);
+  check("통합 거래 시간 (0.57.0): 08:00 · 08:49 · 15:40 · 19:59 예 / 07:59 · 08:50 · 15:20 · 15:39 · 20:00 아니오", [at(8, 0), at(8, 49), at(15, 40), at(19, 59), at(7, 59), at(8, 50), at(15, 20), at(15, 39), at(20, 0)].map(K.sessionMinute).map(yes), [1, 1, 1, 1, 0, 0, 0, 0, 0]);
+  check("연결 시간 (0.57.0): 07:58 ~ 20:01:59 (평일)", [K.connectWindow(at(7, 58) * 1000), K.connectWindow((at(7, 58) - 1) * 1000), K.connectWindow((at(20, 1) + 59) * 1000), K.connectWindow(at(20, 2) * 1000), K.connectWindow((t0 + 86400 * 5) * 1000)].map(yes), [1, 0, 1, 0, 0]);
+  check("모을 체결 (0.57.0): 08:00 ~ 19:59:59 평일 (장 구분과 상관없이)", [at(8, 0) - 1, at(8, 0), at(20, 0) - 1, at(20, 0), t0 - 2 * 86400].map((t) => K.keepTrade({ t })).map(yes), [0, 1, 1, 0, 0]);
 
   // 가짜 시계 + 가짜 저장
   let now = (t0 - 120) * 1000;
@@ -2401,7 +2407,7 @@ section("한투 실시간 체결 → 국내 주식 풋프린트 (0.56.0)");
   const r0 = saved.find((r) => r[0] === "KRX:005930" && r[1] === t0);
   const d0 = r0 ? FP.decodePiece(r0[2]) : null;
   const sum = (x, i) => [...x.prices.values()].reduce((a, v) => a + v[i], 0);
-  check("09:00을 다 본 뒤 닫음 (거래소 시각이 1분을 넘기 전엔 안 닫음) · 장후 체결 뺌 · 동시호가 100주는 반반", [yes(early), d0?.n, d0 && sum(d0, 0), d0 && sum(d0, 1)], [0, 3, 60, 54]);
+  check("09:00을 다 본 뒤 닫음 (거래소 시각이 1분을 넘기 전엔 안 닫음) · 장 구분 31도 넣음 (0.57.0) · 동시호가 100주는 반반", [yes(early), d0?.n, d0 && sum(d0, 0), d0 && sum(d0, 1)], [0, 4, 67, 54]);
   check("체결이 없던 종목(000660): 그날 첫 체결 전에는 빈 1분을 안 씀", saved.filter((r) => r[0] === "KRX:000660").length, 0);
   now = (t0 + 125) * 1000;
   rec.trades([T(130, 180000, 3, 1, "000660")]); // 09:02:10 그 종목 그날 첫 체결 → 앞서 닫힌 09:00 빈 1분 저장
@@ -2416,7 +2422,16 @@ section("한투 실시간 체결 → 국내 주식 풋프린트 (0.56.0)");
   clearTimeout(rec.saveTimer);
   await rec.flush();
   check("끊긴 1분(09:02)은 저장 안 함 · 끊기기 전 1분(09:01)은 저장", [yes(saved.some((r) => r[0] === "KRX:005930" && r[1] === t0 + 120)), yes(saved.some((r) => r[0] === "KRX:005930" && r[1] === t0 + 60))], [0, 1]);
-  check("늦게 온 체결(이미 닫은 09:00)은 버림", (rec.trades([T(5, 71000, 9, 1)]), rec.minute("005930", t0).n), 3);
+  const before = saved.length;
+  rec.trades([T(5, 71000, 9, 1)]); // 이미 닫아 저장한 09:00에 늦게 온 체결
+  clearTimeout(rec.saveTimer);
+  await rec.flush();
+  const again = saved.slice(before).find((r) => r[0] === "KRX:005930" && r[1] === t0);
+  const d1 = again ? FP.decodePiece(again[2]) : null;
+  check("늦게 온 체결 (0.57.0): 이미 닫은 09:00에 더해서 다시 저장 (n 4 → 5, 매수 +9)", [rec.minute("005930", t0).n, d1?.n, d1 && sum(d1, 0)], [5, 5, 76]);
+  const tail = K.krTail(rec, "005930", (t0 + 300) * 1000);
+  same("지금 봉 잇기 (krTail): 다 본 1분만 (09:00 · 09:01, 끊긴 09:02 뺌) · 늦게 온 09:00:05 체결은 종가를 안 바꿈", [tail.map((k) => k.t - t0), tail[0] && [tail[0].o, tail[0].h, tail[0].l, tail[0].c, tail[0].v]], [[0, 60], [71900, 71950, 71000, 71950, 130]]);
+  check("krTail: 모르는 종목 · 10분 지난 1분은 안 줌", [K.krTail(rec, "123456", (t0 + 300) * 1000).length, K.krTail(rec, "005930", (t0 + 1300) * 1000).length], [0, 0]);
 
   // 풋프린트 손잡이: 메모리(이번에 모은 것) + PC(전에 모은 것)
   const pcRows = [0, 1, 2, 3, 4].map((m) => [t0 + 600 + m * 60, FP.encodePiece(2, new Map([[71500, [1, 2]]]))]);
@@ -2425,23 +2440,90 @@ section("한투 실시간 체결 → 국내 주식 풋프린트 (0.56.0)");
   check("PC에서 찾는 중", yes(fp.state(t0 + 600) === "checking"), 1);
   await new Promise((r) => setTimeout(r, 0));
   const c5 = fp.candle(t0);
-  check("5분봉 09:00: 모은 1분(09:00 · 09:01 저장, 09:02 일부) → 일부만 · 체결 수 합", [yes(fp.state(t0) === "part"), c5.count, Math.round(fp.progress(t0) * 100)], [1, 5, 40]);
+  check("5분봉 09:00: 모은 1분(09:00 · 09:01 저장, 09:02 일부) → 일부만 · 체결 수 합", [yes(fp.state(t0) === "part"), c5.count, Math.round(fp.progress(t0) * 100)], [1, 7, 40]);
   check("5분봉 09:10: PC에 1분 5개 다 있음 → 다 있음 (PC에서)", [yes(fp.state(t0 + 600) === "ok"), yes(fp.fromDb(t0 + 600)), fp.candle(t0 + 600).count], [1, 1, 10]);
   check("모은 것 없는 봉 → 안 그림(none)", yes(fp.state(t0 + 300) === "none"), 1);
   const fp1 = K.openKisFootprint("005930", "1m", 60, null, rec, async () => []);
   check("1분봉 09:00 · 09:01 다 있음, 09:02 일부", [fp1.state(t0), fp1.state(t0 + 60), fp1.state(t0 + 120)].map((s) => ["ok", "part", "none"].indexOf(s)), [0, 0, 1]);
+  const fpk = K.openKisFootprint("005930", "5m", 300, null, rec, async () => [], { keep: (mt) => mt !== t0 + 60 });
+  check("keep (0.57.0): 뺀 1분(09:01)은 봉에 안 넣고 셀 때도 뺌", [fpk.candle(t0).count, Math.round(fpk.progress(t0) * 100)], [6, 25]);
   fp.dispose();
   fp1.dispose();
+  fpk.dispose();
 
   // 설정 · 연결부: 한투 주소는 Rust에만, 화면은 접속 명령 4개만
   const src = await (await fetch("../flow/kis.js")).text();
   check("화면 코드에 한투 주소 · 키 이름이 없음 (Rust kis.rs만 부름)", [/koreainvestment|oauth2|appsecret\s*:/i.test(src.replace(/invoke\("kis_save_key", \{ appkey, appsecret, demo: !!demo \}\)/, "")) ? 1 : 0, (src.match(/invoke\("kis_[a-z_]+"/g) ?? []).length], [0, 4]);
 }
 
+// ── 0.57.0: 한투 통합 1분봉 → 국내 주식 분봉 (sources/kis.js, core/intraday.js) ──
+section("한투 통합 1분봉 → 국내 분봉 (0.57.0)");
+{
+  const KS = await import("../sources/kis.js");
+  const I = await import("../core/intraday.js");
+  const SY = await import("../core/symbols.js");
+  const SE = await import("../core/session.js");
+  const { invoke } = await import("../platform.js");
+  const yes = (v) => (v ? 1 : 0);
+  const same = (name, got, want) => {
+    const ok = JSON.stringify(got) === JSON.stringify(want);
+    check(ok ? name : `${name} → 얻음 ${JSON.stringify(got)}`, [ok ? 1 : 0], [1]);
+  };
+  const t0 = 1795996800; // 2026-11-30 (월) 09:00 한국 시간
+  const at = (hh, mm) => t0 + ((hh - 9) * 60 + mm) * 60;
+  same("한국 날짜 · 시각 글자 (한투 요청): 09:00 → 20261130 · 090000, 23:59:59 → 그날", [KS.kstStamp(t0), KS.kstStamp(at(23, 59) + 59)], [{ ymd: "20261130", hms: "090000" }, { ymd: "20261130", hms: "235959" }]);
+  const kr = SY.describe("005930.KS");
+  same("국내 주식 정보: 정규장 09:00 ~ 15:40 (종가 단일가 포함) · 프리 기준 08:00", [SY.KR_RTH, kr.rth, kr.extAnchor], [[32400, 56400], [32400, 56400], 28800]);
+  same("종목코드: 국내 주식만", [KS.codeOf(kr), KS.codeOf(SY.describe("^KS11")), KS.codeOf(SY.describe("AAPL"))].map((x) => x ?? "-"), ["005930", "-", "-"]);
+  const was = KS.keyInfo();
+  KS.setKey({ saved: true });
+  const withKey = [KS.kisFor(kr), I.baseTf(kr, "1h", true), I.baseTf(kr, "4h", true), I.baseTf(kr, "1h", false), I.baseTf(kr, "15m", true)];
+  KS.setKey({ saved: false });
+  const noKey = [KS.kisFor(kr), I.baseTf(kr, "1h", true)];
+  KS.setKey(was);
+  same("저장 봉: 한투 + 프리·애프터면 1시간 · 4시간봉도 5분봉에서 / 정규장만이면 1시간봉 (예전 야후 2년과 이어짐)", [...withKey, ...noKey].map((x) => (x === true ? 1 : x === false ? 0 : x)), [1, "5m", "5m", "1h", "5m", 0, "1h"]);
+  same("미국 주식은 그대로 (알파카 5분봉)", I.baseTf(SY.describe("AAPL"), "1h", true), I.baseTf(SY.describe("AAPL"), "1h", false));
+  // 한투 1분봉 모양: 프리 08:00~08:02, 정규 09:00~09:05, 종가 15:30, 애프터 15:40
+  const bar = (t, c, v = 10) => ({ t, o: c, h: c + 1, l: c - 1, c, v });
+  const rows = [bar(at(8, 0), 100), bar(at(8, 1), 101), bar(at(8, 2), 102), ...[0, 1, 2, 3, 4, 5].map((m) => bar(at(9, m), 110 + m)), bar(at(15, 30), 130, 500), bar(at(15, 40), 131)];
+  const { m5, h1 } = I.kisDerive(rows);
+  same("5분봉 = 1분봉 전부 (프리 · 애프터 포함)", m5.map((k) => [k.t - t0, k.o, k.c, k.v]), [[-3600, 100, 102, 30], [0, 110, 114, 50], [300, 115, 115, 10], [23400, 130, 130, 500], [24000, 131, 131, 10]]);
+  same("1시간봉 = 정규장만 (09:00 ~ 15:39: 종가 단일가 15:30 넣고 프리 08시 · 애프터 15:40 뺌)", h1.map((k) => [k.t - t0, k.o, k.c, k.v]), [[0, 110, 115, 60], [21600, 130, 130, 500]]);
+  const sat = at(9, 0) - 2 * 86400;
+  check("프리·애프터 열림 (한투 국내): 평일 08:00 ~ 20:00 / 07:58 · 20:02 · 토요일 아니오", [at(8, 0), at(19, 59), at(7, 58), at(20, 2), sat].map((t) => SE.krExtOpen(kr, t)).map(yes), [1, 1, 0, 0, 0]);
+  const sp = (t, ext) => SE.tradingSpan(kr, t, ext);
+  same("봉 마감 타이머 거래 시간: 프리·애프터면 08:00 ~ 20:00, 아니면 09:00 ~ 15:30", [sp(at(8, 30), true) && [sp(at(8, 30), true).open - t0, sp(at(8, 30), true).close - t0], sp(at(8, 30), false), sp(at(10, 0), false) && sp(at(10, 0), false).close - t0], [[-3600, 39600], null, 23400]);
+  // 개발 서버도 Rust처럼 거절 (0.38.1 규칙): 글자가 아닌 시각 · 없는 날짜
+  const err = async (a) => {
+    try {
+      await invoke("kis_minutes", a);
+      return "통과";
+    } catch (e) {
+      return /invalid args|형식/.test(String(e?.message ?? e)) ? "거절" : String(e?.message ?? e).slice(0, 20);
+    }
+  };
+  same("kis_minutes: 숫자 시각 · 13월 · 5자리 코드는 거절", [await err({ code: "005930", date: "20261130", hour: 90000 }), await err({ code: "005930", date: "20261330", hour: "090000" }), await err({ code: "05930", date: "20261130", hour: "090000" })], ["거절", "거절", "거절"]);
+  // 하루 한 번 장 구분 기록 (app.log): 20:03에 한 줄
+  const KF = await import("../flow/kis.js");
+  const lines = [];
+  let nowMs = at(8, 0) * 1000;
+  const rec = new KF.KisRecorder({ now: () => nowMs, log: (s) => lines.push(s) });
+  rec.trades([{ c: "005930", t: at(8, 10), p: 70000, q: 5, d: 1, n: 1, k: "11" }, { c: "005930", t: at(16, 0), p: 70100, q: 7, d: 5, n: 2, k: "31" }, { c: "005930", t: at(16, 1), p: 70100, q: 3, d: 5, n: 1, k: "31" }]);
+  nowMs = at(20, 2) * 1000;
+  rec.tick();
+  const n0 = lines.length;
+  nowMs = at(20, 3) * 1000;
+  rec.tick();
+  rec.tick();
+  same("장 구분 기록: 20:03에 한 번만 · 시간대:코드 건/주", [n0, lines.length, lines[0]?.split(": ")[1]], [0, 1, "005930 애프터:31 3/10 · 005930 프리:11 1/5"]);
+  const ssrc = await (await fetch("../sources/kis.js")).text();
+  same("sources/kis.js: 한투 주소 없음 · Rust 명령은 kis_minutes · kis_key_status만", [yes(/koreainvestment|oauth2|appsecret/i.test(ssrc)), [...new Set(ssrc.match(/invoke\("kis_[a-z_]+"/g) ?? [])].sort().join(",")], [0, 'invoke("kis_key_status",invoke("kis_minutes"']);
+}
+
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {
-  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "flow/kis", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wanbro", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse", "liqmap/calc", "liqmap/hl", "liqmap/hub", "liqmap/markets", "liqmap/panel", "liqmap/view"];
+  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "flow/kis", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wanbro", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/kis", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse", "liqmap/calc", "liqmap/hl", "liqmap/hub", "liqmap/markets", "liqmap/panel", "liqmap/view"];
   const broken = [];
   for (const m of MODULES) {
     try {

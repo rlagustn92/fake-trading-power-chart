@@ -3,9 +3,11 @@
 // - 칸마다 종목·봉·지표·가격 기준·눈금이 따로 있다 (cc = 이 칸의 설정, 레이아웃에 저장됨)
 import { describe, sourcesOf } from "../core/symbols.js";
 import { FOMC_DAYS, earnings } from "../core/events.js";
-import { marketOpen, tradingSpan } from "../core/session.js";
+import { marketOpen, tradingSpan, krExtOpen } from "../core/session.js";
 import { intradaySlot, clockText, clockDone, everySecond } from "../core/barclock.js";
 import { loadSeries, liveTail, dataGaps } from "../core/series.js";
+import { baseTf } from "../core/intraday.js";
+import { kisFor } from "../sources/kis.js";
 import { TF_SEC, isDailyTf, isLongTf, periodOf, periodEnd, heikinAshi, mergeRows, bucketOf, applyLiveQuote } from "../core/bars.js";
 import { PC_TZ, DAY, tzOffset, localDay, parseYmd, ymd } from "../core/tz.js";
 import { TF_NAME } from "../core/data.js";
@@ -498,6 +500,10 @@ export function createCell(env, cc) {
     tod: (t) => localSecOf(t),
     isRegular: (t) => !info.rth || inRth(t),
     isPre: (t) => !!info.rth && localSecOf(t) < info.rth[0] && localSecOf(t) >= 4 * 3600,
+    /** 프리·애프터까지 보나 (설정 "정규장만" 끔) */
+    get ext() {
+      return ext();
+    },
     /** 다른 봉 기준 지표용 상위 봉 t. 저장소에서 읽은 것 + 맨 끝은 이 칸 봉을 직접 묶어서 실시간으로 (QA N2).
      *  과거 구간을 보면 그 구간을 다시 읽는다 (QA N7). 처음에는 null → 읽고 나서 다시 그린다 */
     htf(t) {
@@ -971,7 +977,7 @@ export function createCell(env, cc) {
 
   /** 빈 곳을 메웠다 → 칸 봉을 다시 읽는다 (가운데에 봉이 끼므로 끝부분만 읽는 refresh로는 안 된다). 보던 자리는 그대로 */
   async function refill() {
-    if (replay || windowed || !bars.length || info?.kind !== "perp") return;
+    if (replay || windowed || !bars.length || (info?.kind !== "perp" && info?.kind !== "kr")) return;
     const my = token;
     refilling = true;
     paintHoles();
@@ -1445,10 +1451,13 @@ export function createCell(env, cc) {
     clockTag = null;
   }
 
+  /** 프리·애프터 시간으로 셀까: 국내 주식은 한투로 받을 때만 (0.57.0). 국내 일봉은 정규장 봉이라 장 마감(15:30)까지 */
+  const spanExt = (dayBar = false) => ext() && (info.kind !== "kr" || (!dayBar && kisFor(info)));
+
   /** 주식 일봉 날짜 값 → 그날 장 시간 (낮 12시 현지로 물어본다) */
   function daySpan(day) {
     const noon = day + 12 * 3600;
-    return tradingSpan(info, noon - tzOffset(info.tz, noon), ext());
+    return tradingSpan(info, noon - tzOffset(info.tz, noon), spanExt(true));
   }
 
   /** 지금 만들어지는 봉 {start, end, now} (UTC 초) 또는 null (타이머 없음) */
@@ -1461,7 +1470,7 @@ export function createCell(env, cc) {
       if (info.kind === "ratio" || info.kind === "sentiment") return null;
       const now = replay.endT;
       if (!daily()) {
-        const s = sessionKind() ? tradingSpan(info, last.t, ext()) : null;
+        const s = sessionKind() ? tradingSpan(info, last.t, spanExt()) : null;
         return { start: last.t, end: Math.min(last.t + sec, s?.close ?? Infinity), now };
       }
       if (sessionKind()) {
@@ -1471,7 +1480,7 @@ export function createCell(env, cc) {
       return { start: last.t - tzOffset(info.dayTz, last.t), end: barEnd(last), now };
     }
     const now = Date.now() / 1000;
-    const s = tradingSpan(info, now, ext());
+    const s = tradingSpan(info, now, spanExt(daily()));
     if (!s) return null; // 장 밖·주말·휴장, 비교·심리 차트
     if (!daily()) {
       const slot = intradaySlot(sec, now, s, last.t);
@@ -1572,14 +1581,16 @@ export function createCell(env, cc) {
     } else setText(chgEl, "");
     nameEl.dataset.tipText = sentimentTip(info.id) ?? "";
     // 출처 + 얼마나 새 값인지: "Yahoo 실시간", "Yahoo 15분 늦음", "Alpaca 실시간", "Hyperliquid 24h"
-    const src = sourcesOf(info, env.hasAlpaca(), env.hasToss?.());
-    if (q?.src) src.quote = q.src; // 지금 값을 실제로 준 곳 (예: 국내 장중 Toss)
+    const kis = info.kind === "kr" && kisFor(info);
+    const src = sourcesOf(info, env.hasAlpaca(), env.hasToss?.(), kis);
+    if (q?.src) src.quote = q.src === "KIS" ? "한투" : q.src; // 지금 값을 실제로 준 곳 (예: 국내 장중 Toss · 한투)
     let fresh = "";
     if (info.kind === "perp") fresh = "24h";
     else if (info.kind === "sentiment") fresh = "하루 1번";
     else if (q?.ts) {
       const age = Date.now() / 1000 - q.ts;
-      fresh = age < 150 ? "실시간" : !marketOpen(info) || age > 3600 ? "장 마감" : `${Math.round(age / 60)}분 늦음`;
+      // 한투 국내 주식은 넥스트레이드 08:00 ~ 20:00까지 열려 있다 (0.57.0)
+      fresh = age < 150 ? "실시간" : !(kis ? krExtOpen(info) : marketOpen(info)) || age > 3600 ? "장 마감" : `${Math.round(age / 60)}분 늦음`;
     }
     setText(badgeEl, replay ? "▶ 리플레이" : `${src.quote}${fresh ? ` ${fresh}` : ""}`);
     setClass(badgeEl, "live", !replay && (fresh === "실시간" || fresh === "24h"));
@@ -1981,7 +1992,8 @@ export function createCell(env, cc) {
   function withLiveIntraday(list) {
     const q = data.quote(info.id);
     if (!q?.live || !q.ts || !list.length) return list;
-    if (!ext() && !marketOpen(info, q.ts)) return list; // 정규장만 볼 때 프리·애프터 체결은 빼고
+    // 정규장만 볼 때 프리·애프터 체결은 빼고. 국내는 정규장 표(09:00~15:40, 종가 단일가 포함)로: 넥스트레이드 애프터가 15:40에 시작한다 (0.57.0)
+    if (!ext() && (info.kind === "kr" && info.rth ? !inRth(q.ts) : !marketOpen(info, q.ts))) return list;
     // 무기한선물은 거래소 봉이 실시간으로 오니 마지막 봉만 고친다
     if (info.kind === "perp" && q.ts >= list[list.length - 1].t + TF_SEC[tf]) return list;
     return applyLiveQuote(list, q, TF_SEC[tf], info.tz, (ext() ? info.extAnchor : info.anchor) ?? 0);
@@ -1991,6 +2003,8 @@ export function createCell(env, cc) {
   function withLiveDaily(list) {
     const q = data.quote(info.id);
     if (!q || !list.length || info.kind === "sentiment" || !q.ts) return list;
+    // 국내 일봉은 정규장(KRX) 봉: 한투 통합 체결의 넥스트레이드 프리 · 애프터 값은 넣지 않는다 (0.57.0)
+    if (info.kind === "kr" && info.rth && !inRth(q.ts)) return list;
     const day = periodOf(tf, localDay(info.dayTz, q.ts));
     const last = list[list.length - 1];
     if (day < last.t) return list;
@@ -2020,14 +2034,16 @@ export function createCell(env, cc) {
     const ids = info.kind === "ratio" ? info.parts : [info.id];
     if (!ids.includes(id)) return;
     // 선물 빈 곳을 메웠다 (0.31.0): 지표가 쓰는 큰 시간봉이면 그 기억을 지우고 다시 그림, 이 칸 봉이면 통째로 다시 읽음
-    if (filled && info.kind === "perp") {
+    // 한투 국내 주식 (0.57.0): 끝부분보다 앞까지 한투 봉으로 바꿨다 (처음 열 때 · 오래 꺼 둔 뒤) → 같은 길. 저장 봉(1m·5m·1h)으로 비교
+    if (filled && (info.kind === "perp" || info.kind === "kr")) {
+      const baseOf = (t) => baseTf(info, t, ext()) ?? t;
       let hit = false;
-      for (const k of [...htfCache.keys()]) if (k.startsWith(`${storedTf}|`)) (htfCache.delete(k), (hit = true));
+      for (const k of [...htfCache.keys()]) if (baseOf(k.split("|")[0]) === storedTf) (htfCache.delete(k), (hit = true));
       if (hit) {
         renderIndicators(0);
         paintLegend();
       }
-      if (storedTf === tf && !daily()) return void refill();
+      if (!daily() && baseOf(tf) === storedTf) return void refill();
     }
     if (daily() ? storedTf === "1D" || info.kind === "perp" : storedTf !== "1D") refresh();
   });

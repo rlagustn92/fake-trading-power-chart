@@ -50,7 +50,7 @@ export async function loadSeries(info, tf, { basis = "split", ext = false, befor
   }
 
   // 분봉: 저장 봉(1m·5m·1h)을 필요한 만큼만 읽어서 묶는다
-  const base = baseTf(info, tf);
+  const base = baseTf(info, tf, ext); // 한투 국내 주식 + 프리·애프터면 1시간봉도 5분봉에서 (0.57.0)
   if (!base) return { bars: [], events: [], splits: [], more: false };
   const ratio = TF_SEC[tf] / TF_SEC[base];
   const want = Math.ceil(limit * ratio);
@@ -73,7 +73,7 @@ export async function loadSeries(info, tf, { basis = "split", ext = false, befor
 
 /** 저장된 원본 봉 + 실시간 꼬리(저장 안 한 1분봉)를 합쳐 화면 봉으로 (마지막 몇 개만) */
 export async function liveTail(info, tf, tail1m, { basis = "split", ext = false, splits = [], fromT }) {
-  const base = baseTf(info, tf);
+  const base = baseTf(info, tf, ext);
   const recent = await db.getBars(info.id, base, { after: fromT, limit: 5000 });
   const lastBase = recent.length ? recent[recent.length - 1].t + TF_SEC[base] : fromT;
   const rows = [...recent, ...tail1m.filter((k) => k.t >= lastBase)];

@@ -195,9 +195,31 @@ def cmd(name, a, raw=None, headers=None):
             return {"saved": False, "hint": None}, False
         raise RuntimeError("no_key: 개발 서버에서는 알파카를 쓰지 않아요")
     # 한투 실시간 체결 (0.56.0): 키 · 웹소켓은 EXE(Rust kis.rs)에서만. 개발 서버는 "키 없음"으로 흉내
+    # 한투 1분봉 (0.57.0): tools/dev-data/kis/<종목코드>.json ([{t,o,h,l,c,v}...], 시간순)이 있으면 "키 있음"으로 그 봉을 준다 (시험용)
     if name.startswith("kis_"):
+        kis_dir = DATA / "kis"
         if name == "kis_key_status":
-            return {"saved": False, "hint": None, "demo": False}, False
+            fake = kis_dir.is_dir() and any(kis_dir.glob("*.json"))
+            return {"saved": fake, "hint": "개발용" if fake else None, "demo": False}, False
+        if name == "kis_minutes":
+            code, date, hour = a.get("code"), a.get("date"), a.get("hour")
+            for k, v in (("code", code), ("date", date), ("hour", hour)):
+                if not isinstance(v, str):
+                    raise RuntimeError(f"invalid args `{k}` for command `kis_minutes`: invalid type, expected a string")
+            ok = len(code) == 6 and all(c.isdigit() or ("A" <= c <= "Z") for c in code) and len(date) == 8 and date.isdigit() and len(hour) == 6 and hour.isdigit()
+            try:
+                cut = datetime.datetime(int(date[:4]), int(date[4:6]), int(date[6:]), int(hour[:2]), int(hour[2:4]), min(59, int(hour[4:])), tzinfo=datetime.timezone.utc).timestamp() - 9 * 3600 if ok else None
+            except ValueError:
+                cut = None
+            if cut is None:
+                raise RuntimeError("종목코드 · 날짜 · 시각 형식이 올바르지 않아요")
+            f = kis_dir / f"{code}.json"
+            if not f.exists():
+                if not (kis_dir.is_dir() and any(kis_dir.glob("*.json"))):
+                    raise RuntimeError("no_key")
+                return [], False  # 키는 있는데 이 종목 봉이 없음 (한투가 빈 목록을 줄 때처럼)
+            rows = [r for r in json.loads(f.read_text(encoding="utf-8")) if r["t"] <= cut]
+            return rows[-120:], False
         if name in ("kis_stream_set", "kis_delete_key"):
             codes = a.get("codes", [])
             if not isinstance(codes, list) or not all(isinstance(c, str) for c in codes):

@@ -143,6 +143,13 @@ export function setStockNames(map) {
 
 const KR_INDEX = new Set(["^KS11", "^KQ11", "^KS200"]);
 
+/**
+ * 국내 주식 정규장 (한국 시각 하루 중 초, 0.57.0): 09:00 ~ 15:40 미만.
+ * 한투 통합 1분봉은 09:00(시가 동시호가 포함) ~ 15:19, 15:30(종가 동시호가 한 봉)이고, 넥스트레이드 애프터는 15:40부터라
+ * 15:40 미만으로 잘라야 종가 동시호가 봉이 남고 애프터가 빠진다 (2026-12-04 하이닉스로 확인). 프리는 08:00 ~ 08:49
+ */
+export const KR_RTH = [9 * 3600, 15 * 3600 + 40 * 60];
+
 /** id → 종목 정보 (빈 칸 null도 받는다) */
 export function describe(id) {
   id ??= "";
@@ -260,10 +267,10 @@ export function describe(id) {
       sub: id.replace(/\.(KS|KQ)$/, ""),
       tz: "Asia/Seoul",
       dayTz: "Asia/Seoul",
-      intraday: "yahoo",
+      intraday: "yahoo", // 한투 키가 있으면 한투 통합 1분봉 (0.57.0, core/intraday.js ensureKis)
       anchor: 9 * H,
-      extAnchor: 9 * H,
-      rth: null, // Yahoo 국내 분봉은 정규장만
+      extAnchor: 8 * H, // 프리·애프터 포함: 넥스트레이드 프리 08:00부터 (4시간봉 08 · 12 · 16시)
+      rth: KR_RTH, // 정규장 (0.57.0 전에는 null: 야후 국내 분봉은 정규장뿐이라 거를 게 없었다)
       currency: "KRW",
     });
     return info;
@@ -324,8 +331,8 @@ export function describe(id) {
 
 const SRC = { yahoo: "Yahoo", alpaca: "Alpaca", hyperliquid: "Hyperliquid", binance: "Binance", okx: "OKX", cboe: "CBOE", cnn: "CNN" };
 
-/** 어디서 받는지: {quote: 머리줄에 보이는 짧은 이름, text: 현재가·일봉·분봉 출처 설명} */
-export function sourcesOf(info, alpaca, toss = false) {
+/** 어디서 받는지: {quote: 머리줄에 보이는 짧은 이름, text: 현재가·일봉·분봉 출처 설명}. kis = 이 국내 주식을 한투로 받나 (0.57.0) */
+export function sourcesOf(info, alpaca, toss = false, kis = false) {
   if (info.kind === "ratio") return { quote: "계산", text: `두 종목 값을 나눠서 계산해요\n${info.partInfos.map((p) => `${p.label}: ${sourcesOf(p, alpaca).quote}`).join("\n")}` };
   const us = info.intraday === "alpaca";
   const quote = us && alpaca ? "Alpaca" : SRC[info.daily];
@@ -333,7 +340,10 @@ export function sourcesOf(info, alpaca, toss = false) {
   if (toss && (info.kind === "kr" || info.id === "^KS11" || info.id === "^KQ11")) lines[0] = "현재가: 장중에는 Toss 실시간 (Market Board와 같은 키), 장 밖에는 Yahoo";
   if (toss && us) lines[0] = `현재가: 1순위 Toss (주간·프리·정규·애프터) → 2순위 ${alpaca ? "Alpaca 실시간" : "Yahoo"}`;
   if (us) lines.push(alpaca ? "분봉: Alpaca (전체 거래소 · 최근 15분은 IEX)" : "분봉: Alpaca 키가 있어야 받아요 (⚙ 설정 → 데이터)");
-  else if (toss && info.kind === "kr") lines.push("분봉: Yahoo (30일) + 장중 최근 1시간은 Toss 1분봉");
+  else if (kis && info.kind === "kr") {
+    lines[0] = `현재가: 한투 실시간 체결 (KRX + 넥스트레이드, 평일 08:00~20:00)${toss ? " · 한투가 쉬면 Toss" : ""}`;
+    lines.push(`분봉: 한투 통합 1분봉 (약 1년, 프리·애프터 포함) · 그보다 옛날은 Yahoo 정규장${toss ? " · 📥로 Toss 옛날 1분봉" : ""}`);
+  } else if (toss && info.kind === "kr") lines.push("분봉: Yahoo (30일) + 장중 최근 1시간은 Toss 1분봉");
   else if (info.intraday) lines.push(`분봉: ${SRC[info.intraday]}`);
   return { quote, text: lines.join("\n") };
 }

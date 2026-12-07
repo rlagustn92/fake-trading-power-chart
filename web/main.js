@@ -36,6 +36,7 @@ import { canBackfill, canToss, ensureMinutes, fetchOlder, probeToss, reachBack }
 import { baseTf } from "./core/intraday.js";
 import { setCandleStyle } from "./core/colors.js";
 import { startKis } from "./flow/kis.js";
+import * as KIS from "./sources/kis.js";
 
 const $ = (s) => document.querySelector(s);
 const t0 = performance.now();
@@ -84,19 +85,22 @@ const YAHOO_KEEP = { "1m": "최근 30일", "5m": "최근 60일", "1h": "최근 2
  * - Binance는 그 시각 앞 300봉까지 이어서 뒤로 받는다 (분할 화면의 다른 칸·다른 종목이 같이 갈 때도)
  */
 const prepping = new Map(); // 종목|봉 → 받는 중 (미리 받기와 봉 바꾸기가 겹쳐도 한 번만)
+// 프리·애프터 포함으로 보나: 한투 국내 주식은 이것에 따라 1시간 · 4시간봉의 저장 봉이 달라진다 (0.57.0)
+const extOn = () => !(cfg.chart.regular_hours_only ?? true);
+const baseOf = (info, tf) => baseTf(info, tf, extOn());
 async function needsPrep(info, tf, t) {
   if (!info || isDailyTf(tf)) return false;
-  const r = await db.range(info.id, baseTf(info, tf) ?? tf);
+  const r = await db.range(info.id, baseOf(info, tf) ?? tf);
   return !r || !!(canBackfill(info) && TF_SEC[tf] && r.first > t - 300 * TF_SEC[tf]);
 }
 function beforeReplayLoad(info, tf, t) {
-  const key = `${info?.id}|${baseTf(info, tf) ?? tf}`;
+  const key = `${info?.id}|${info ? (baseOf(info, tf) ?? tf) : tf}`;
   if (prepping.has(key)) return prepping.get(key);
   const p = (async () => {
     if (!(await needsPrep(info, tf, t))) return;
     const j = data.job(`받는 중 ${info.label} ${TF_NAME[tf]}봉 (리플레이 시각까지)`);
     try {
-      if (!(await db.range(info.id, baseTf(info, tf) ?? tf))) await data.ensure(info, tf, { front: true });
+      if (!(await db.range(info.id, baseOf(info, tf) ?? tf))) await data.ensure(info, tf, { front: true });
       if (canBackfill(info)) await reachBack(info, tf, t);
     } finally {
       j.done();
@@ -114,9 +118,9 @@ async function prefetchTfs(cell, t) {
   const info = cell?.info;
   if (!info?.tfs || isDailyTf(cell.tf)) return;
   const need = [];
-  const seen = new Set([baseTf(info, cell.tf) ?? cell.tf]);
+  const seen = new Set([baseOf(info, cell.tf) ?? cell.tf]);
   for (const tf of ["3m", "5m", "15m", "30m", "1h", "4h"]) {
-    const base = baseTf(info, tf) ?? tf;
+    const base = baseOf(info, tf) ?? tf;
     if (!info.tfs.includes(tf) || seen.has(base)) continue; // 15분·4시간이 5분·1시간으로 만들어지는 종목은 한 번만
     seen.add(base);
     if (await needsPrep(info, tf, t).catch(() => false)) need.push(tf);
@@ -216,6 +220,17 @@ const grid = createGrid($("#grid"), {
       // 월봉·년봉의 첫 봉은 그달 1일·그해 1월 1일로 적혀 있다 → 실제 첫 일봉 날짜로
       if (isLongTf(cell.tf)) firstT = (await db.range(info.id, "1D").catch(() => null))?.first ?? firstT;
       toast(`${name}: ${info.daily === "okx" ? "OKX" : "바이낸스"}에 ${ymd(firstT)}부터 있어요 (상장일)\n그보다 옛날 봉은 없어요`, 6000);
+    } else if (KIS.kisFor(info) && !isDailyTf(cell.tf)) {
+      // 한투 국내 주식 (0.57.0): 한투 1분봉은 약 1년 · 1초에 한 번이라 저절로 받지 않고 버튼으로 (1년이면 20분쯤)
+      const key = `${info.id}|${cell.tf}`;
+      if (oldestShown.has(key)) return;
+      oldestShown.add(key);
+      const cov = await db.metaGet(`${info.id}|kis`).catch(() => null);
+      const kisDone = !!cov?.end || (cov?.from != null && cov.from <= Date.now() / 1000 - 360 * 86400);
+      const head = `${name} ${TF_NAME[cell.tf]}봉: ${ymd(firstT)}부터 있어요`;
+      if (!kisDone) toast(`${head}\n한투에서 1분봉 1년치(프리·애프터 포함)를 받으면 더 뒤로 보여요\n1초에 한 번씩이라 20분쯤 · 뒤에서 받아요`, 12000, { label: "📥 한투로 1년 받기", onclick: () => trading?.downloadChart(info) });
+      else if (canToss(info)) toast(`${head}\n한투는 약 1년까지만 줘요 · 그보다 옛날은 토스에서 받을 수 있어요 (정규장만)`, 12000, { label: "📥 토스로 2년 받기", onclick: () => trading?.downloadChart(info) });
+      else toast(`${head}\n한투는 분봉을 약 1년까지만 줘요 · 더 옛날은 일봉·주봉으로 보세요`, 9000);
     } else if (info.intraday === "yahoo" && YAHOO_KEEP[baseTf(info, cell.tf)]) {
       const key = `${info.id}|${cell.tf}`;
       if (oldestShown.has(key)) return;
@@ -714,6 +729,11 @@ try {
 } catch (e) {
   console.warn("[kis] 시작 못 함", e);
 }
+// 한투 키를 넣거나 지우면 (0.57.0) 국내 주식 분봉 칸을 다시 읽는다 → 한투 통합 분봉 ↔ 야후 정규장 분봉. 켤 때 처음 읽는 것은 빼고
+KIS.onKey((on, was) => {
+  if (was == null) return;
+  for (const c of grid.cells) if (c.info?.kind === "kr" && !isDailyTf(c.tf) && !c.replaying) c.reload();
+});
 $("#boot").hidden = true;
 logInfo(`ui ready ${Math.round(performance.now() - t0)}ms`);
 showVersionInTitle();

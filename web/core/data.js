@@ -12,6 +12,8 @@ import * as HL from "../sources/hyperliquid.js";
 import * as BN from "../sources/binance.js";
 import * as OK from "../sources/okx.js";
 import * as TS from "../sources/toss.js";
+import * as KIS from "../sources/kis.js";
+import { recorder as kisRec, krTail } from "../flow/kis.js";
 import * as db from "./db.js";
 import { isDailyTf, isLongTf, TIMEFRAMES, TF_SEC, splitList } from "./bars.js";
 import * as H from "./holes.js";
@@ -20,9 +22,11 @@ import { stockOf } from "./scan.js";
 import { getStockList } from "./stocklist.js";
 import { DAY, tzOffset } from "./tz.js";
 import { logInfo, listen, invoke, inTauri } from "../platform.js";
-import { marketOpen, noteLastBar } from "./session.js";
+import { marketOpen, noteLastBar, krExtOpen } from "./session.js";
 
-const FRESH = { daily: 10 * 60e3, sentiment: 30 * 60e3, intraday: 55e3, yahooIntraday: 60e3, perp: 55e3, splits: 6 * 3600e3 };
+const FRESH = { daily: 10 * 60e3, sentiment: 30 * 60e3, intraday: 55e3, yahooIntraday: 60e3, perp: 55e3, splits: 6 * 3600e3, kis: 50e3 };
+const KIS_TFS = ["1m", "5m", "1h"]; // 한투 국내 주식이 저장하는 봉 (0.57.0, core/intraday.js ensureKis)
+const kstDate = (t) => new Date((t + 9 * 3600) * 1000).toISOString().slice(5, 16).replace("T", " ");
 const PERP_TFS = TIMEFRAMES.filter((t) => !isLongTf(t)); // 월봉·년봉은 거래소에서 받지 않고 일봉을 묶는다
 
 export function createData(cfg) {
@@ -329,6 +333,9 @@ export function createData(cfg) {
         }
       });
     }
+    // 한투 국내 주식 (0.57.0): 키 상태를 아직 안 읽었으면 읽고 나서 (켜자마자 야후로 받아 한투 봉을 덮지 않게)
+    if (info.kind === "kr" && KIS.keyInfo().saved == null) return KIS.keyStatus().then(() => ensure(info, tf, { force, front }));
+    if (info.kind === "kr" && KIS.kisFor(info) && I.baseTf(info, tf)) return ensureKr(info, tf, force);
     const base = I.baseTf(info, tf);
     if (!base) return Promise.resolve(0);
     const key = `${info.id}|${base}`;
@@ -377,6 +384,50 @@ export function createData(cfg) {
     return Promise.resolve(0);
   }
 
+  /**
+   * 한투 국내 주식 분봉 (0.57.0): 봉 종류와 상관없이 1분봉 한 줄로 받아 5분 · 1시간봉을 만든다 (core/intraday.js ensureKis).
+   * 처음 여는 종목은 최근 10일을 받는 동안 2초마다 다시 그리고, 그 앞은 야후 정규장 분봉으로 한 번 채운다.
+   * 한투가 안 되면(키 오류 등) 이번만 야후로 받는다 (차트가 멈추지 않게)
+   */
+  let kisFallbackLog = 0;
+  function ensureKr(info, tf, force) {
+    return run(`${info.id}|kis`, FRESH.kis, force, async () => {
+      const j = job(`받는 중 ${label(info)} 분봉 (한투)`);
+      let shown = 0;
+      const tell = (filled) => KIS_TFS.forEach((b) => emit("bars", { id: info.id, tf: b, ...(filled ? { filled: true } : {}) }));
+      try {
+        const r = await I.ensureKis(info, {
+          onPage: ({ oldest, first }) => {
+            if (!first) return;
+            j.set(`받는 중 ${label(info)} 분봉 (한투) · ${kstDate(oldest)}까지`);
+            if (Date.now() - shown > 2000) {
+              shown = Date.now();
+              tell(true);
+            }
+          },
+        });
+        if (r.n) tell(r.wide);
+        const seeded = await I.seedYahooBeforeKis(info);
+        if (seeded) tell(true);
+        noteLastBar(info, (await db.range(info.id, "1m"))?.last);
+        return r.n + seeded;
+      } catch (e) {
+        const msg = String(e?.message ?? e);
+        if (/EGW00201|EGW00133/.test(msg)) throw e; // 잠깐 한도 → 15초 뒤 다시
+        if (Date.now() - kisFallbackLog > 10 * 60e3) {
+          kisFallbackLog = Date.now();
+          console.warn(`[kis] ${info.id} 한투 분봉을 못 받아 야후로 대신 받아요: ${msg}`);
+        }
+        const base = I.BASE_TF.yahoo[tf];
+        const n = base ? await I.ensureYahooIntraday(info, base).catch(() => 0) : 0;
+        if (n) emit("bars", { id: info.id, tf: base });
+        throw e;
+      } finally {
+        j.done();
+      }
+    });
+  }
+
   // ── 켤 때 이어 받기 (SPEC §2.4: 이틀 뒤에 켜면 빠진 이틀치만) ──
   async function catchUpAll(ids) {
     const infos = [...new Set(ids)].map(describe);
@@ -400,7 +451,9 @@ export function createData(cfg) {
       // 예전에 받다가 끊긴 미국 분봉(끝부분·과거 채우기·빈 곳)은 뒤에서 조용히 이어 받기 (QA #12: SPY 5분봉이 2023-03에서 멈춰 있던 일)
       if (A.hasKey() && us.length) setTimeout(() => resumeUnfinished(us), 5000);
       for (const info of infos) {
-        if (info.intraday === "yahoo") {
+        if (info.kind === "kr" && KIS.kisFor(info)) {
+          if (await db.range(info.id, "1m")) await ensure(info, "1m"); // 한투: 한 줄로 1분 · 5분 · 1시간봉
+        } else if (info.intraday === "yahoo") {
           for (const tf of ["1h", "5m", "1m"]) if (await db.range(info.id, tf)) await ensure(info, tf);
         } else if (info.kind === "perp") {
           for (const tf of PERP_TFS) if (tf !== "1D" && (await db.range(info.id, tf))) await ensure(info, tf);
@@ -440,6 +493,8 @@ export function createData(cfg) {
       await ensure(info, "1D", { force: true });
       if (info.intraday === "alpaca") {
         await ensure(info, "5m", { force: true });
+        await ensure(info, "1m", { force: true });
+      } else if (info.kind === "kr" && KIS.kisFor(info)) {
         await ensure(info, "1m", { force: true });
       } else if (info.intraday === "yahoo") {
         for (const tf of ["1h", "5m", "1m"]) await ensure(info, tf, { force: true });
@@ -507,7 +562,9 @@ export function createData(cfg) {
   setInterval(() => {
     for (const s of live.values()) {
       if (s.info.kind === "perp") continue;
-      if (s.info.intraday === "yahoo" && !isDailyTf(s.tf) && !marketOpen(s.info)) continue;
+      // 한투 국내 주식 (0.57.0): 프리 08:00 ~ 애프터 20:00에 1분마다
+      const kis = s.info.kind === "kr" && KIS.kisFor(s.info);
+      if (s.info.intraday === "yahoo" && !isDailyTf(s.tf) && !(kis ? krExtOpen(s.info) : marketOpen(s.info))) continue;
       ensure(s.info, s.tf);
     }
   }, 15e3);
@@ -554,15 +611,17 @@ export function createData(cfg) {
   function setQuote(id, q) {
     if (!q || !(q.price > 0)) return;
     const old = quotes.get(id);
-    // 현재가 1순위는 토스: 토스 값이 15초 안에 왔으면 다른 곳(알파카·Yahoo) 값은 전일 종가만 받는다
-    if (old?.src === "Toss" && q.src !== "Toss" && Date.now() / 1000 - old.ts < 15) {
+    // 현재가 1순위는 토스: 토스 값이 15초 안에 왔으면 다른 곳(알파카·Yahoo) 값은 전일 종가만 받는다.
+    // 한투 실시간 체결(0.57.0)은 토스와 같은 1순위 (체결마다 와서 더 빠르다)
+    if (old?.src === "Toss" && q.src !== "Toss" && q.src !== "KIS" && Date.now() / 1000 - old.ts < 15) {
       if (q.prevClose && q.prevClose !== old.prevClose) {
         quotes.set(id, { ...old, prevClose: q.prevClose, dayOpen: q.dayOpen ?? old.dayOpen });
         emit("quote", { id, q: quotes.get(id) });
       }
       return;
     }
-    if (old?.live && q.live && q.ts < old.ts) {
+    // (한투 체결 시각은 체결된 때, 토스는 받은 때라 한투가 조금 이르게 찍힌다 → 한투가 토스를 이어받을 때는 시각을 안 따진다)
+    if (old?.live && q.live && q.ts < old.ts && !(q.src === "KIS" && old.src !== "KIS")) {
       // 1초 조회 값이 스트림의 마지막 체결보다 오래됐으면 가격은 그대로 두고 전일 종가만 받는다
       if (q.prevClose && q.prevClose !== old.prevClose) {
         quotes.set(id, { ...old, prevClose: q.prevClose, dayOpen: q.dayOpen ?? old.dayOpen });
@@ -652,6 +711,44 @@ export function createData(cfg) {
   }
   setTimeout(pollAlpacaQuotes, 1000);
 
+  // ── 한투 실시간 체결 (0.57.0, flow/kis.js가 연결): 국내 주식 현재가 + 보이는 국내 분봉 칸의 지금 봉 ──
+  // 통합(KRX + 넥스트레이드)이라 프리 08:00 ~ 애프터 20:00에도 움직인다. 토스는 정규장만 본다
+  const kisLast = new Map(); // 종목 id → 마지막으로 한투 체결을 받은 때 (ms)
+  function krIdOf(code) {
+    for (const id of watch) if (id.startsWith(`${code}.`)) return id;
+    for (const s of live.values()) if (s.info.id.startsWith(`${code}.`)) return s.info.id;
+    return null;
+  }
+  listen("kis-trades", (list) => {
+    const by = new Map(); // 코드 → {p: 마지막 가격, t, hi, lo}
+    for (const r of list ?? []) {
+      if (!(r?.p > 0) || !r.c) continue;
+      const x = by.get(r.c);
+      if (!x) by.set(r.c, { p: r.p, t: r.t, hi: r.p, lo: r.p });
+      else {
+        if (r.t >= x.t) (x.p = r.p), (x.t = r.t);
+        x.hi = Math.max(x.hi, r.p);
+        x.lo = Math.min(x.lo, r.p);
+      }
+    }
+    for (const [code, x] of by) {
+      const id = krIdOf(code);
+      if (!id) continue;
+      kisLast.set(id, Date.now());
+      const old = quotes.get(id);
+      setQuote(id, { price: x.p, prevClose: old?.prevClose ?? null, ts: x.t, live: true, src: "KIS", hi: x.hi, lo: x.lo, dayOpen: old?.dayOpen });
+    }
+  });
+  const kisStreaming = (id) => Date.now() - (kisLast.get(id) ?? 0) < 10e3;
+  // 보이는 국내 분봉 칸: 한투 체결로 모은 1분봉 (빠짐없이 본 1분만) → 저장된 마지막 봉 뒤를 잇는다
+  setInterval(() => {
+    for (const s of live.values()) {
+      if (s.info.kind !== "kr" || isDailyTf(s.tf) || !KIS.kisFor(s.info)) continue;
+      const rows = krTail(kisRec, KIS.codeOf(s.info), Date.now());
+      if (rows.length) s.cbs.forEach((f) => f({ type: "tail", rows }));
+    }
+  }, 3000);
+
   // ── 토스 (국내 실시간, Market Board와 같은 키·토큰): 장중에만 2초마다 현재가, 보이는 국내 분봉 칸은 5초마다 최근 1분봉 ──
   let tossTailAt = 0;
   // 토스는 미국 주식을 한국 낮(주간거래)·프리·정규·애프터까지 거의 하루 종일 준다 → 미국 평일(뉴욕 일 20시 ~ 금 20시)에 받는다
@@ -684,6 +781,7 @@ export function createData(cfg) {
         if (ids.length) {
           const m = await TS.prices(ids);
           for (const [id, q] of m) {
+            if (kisStreaming(id)) continue; // 한투 체결이 들어오는 중이면 그쪽이 더 빠르다 (0.57.0)
             const old = quotes.get(id);
             setQuote(id, { price: q.price, prevClose: old?.prevClose ?? null, ts: q.ts, live: true, src: "Toss" });
           }
@@ -692,6 +790,7 @@ export function createData(cfg) {
           tossTailAt = Date.now();
           for (const s of live.values()) {
             if (s.info.kind !== "kr" || isDailyTf(s.tf) || !marketOpen(s.info)) continue;
+            if (KIS.kisFor(s.info) && kisRec.covering(KIS.codeOf(s.info), Math.floor(Date.now() / 60000) * 60)) continue; // 한투 체결로 잇는 중
             // 정규장 09:00~15:30만 (넥스트레이드 프리·애프터 체결은 빼고 — 저장된 Yahoo 분봉과 같은 시간대)
             const rows = (await TS.candles1m(s.info.id, 60)).filter((k) => {
               const l = (k.t + 9 * 3600) % 86400;
