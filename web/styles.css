@@ -764,4 +764,13 @@ button.tr-tog.on { background: #123526; border-color: #2b7a4b; color: #4fd69c; }
 .scan-mine { flex-wrap: wrap; gap: 6px; }
 .scan-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border: 1px solid #2a3140; border-radius: 6px; font-size: 15px; }
 .scan-chip button { padding: 0 6px; min-width: 0; height: 24px; }
+/* 0.58.0: 📦 박스 결과 — 거르기 칩, 지금 가격 위치 막대 (가운데 절반 = 박스), 한 줄 정보 */
+.scan-filter { margin: 8px 0 4px; }
+.scan-row.box { flex-wrap: wrap; row-gap: 4px; }
+.scan-row.box .scan-name { flex: 1 1 200px; }
+.scan-gauge { position: relative; flex: 0 0 90px; height: 14px; border-radius: 7px; background: #1a1f27; }
+.scan-gauge b { position: absolute; left: 25%; width: 50%; top: 2px; bottom: 2px; border: 1px solid #5ec8d8; border-radius: 3px; background: rgba(94, 200, 216, 0.12); }
+.scan-gauge i { position: absolute; top: 0; width: 4px; height: 14px; margin-left: -2px; border-radius: 2px; }
+.scan-boxinfo { flex: 1 1 260px; color: #c9ced6; font-size: 14px; }
+.scan-flag { color: #ffb020; }
 #picker { z-index: 21; }

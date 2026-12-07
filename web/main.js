@@ -598,11 +598,27 @@ const alertPanel = createAlertPanel($("#alerts"), {
 });
 
 // 🔎 조건 검색 (0.39.0 → 0.40.0): 걸린 종목을 누르면 선택된 칸이 그 종목·검색한 봉으로
-const SCAN_RANGE = { "4h": "3M", "1D": "6M", "1W": "3Y", "1M": "10Y" }; // 이평선과 넘은 자리가 보이는 기간
+const SCAN_RANGE = { "15m": "5D", "4h": "3M", "1D": "6M", "1W": "3Y", "1M": "10Y" }; // 이평선과 넘은 자리가 보이는 기간
+/**
+ * 📦 박스 검색 결과를 열었을 때 (0.58.0): 이 칸에 Auto Box가 없으면 켜기 버튼, 최소 폭이 다르면 안내만.
+ * 사용자가 켜 둔 지표 설정은 바꾸지 않는다 (버튼을 누를 때만 Auto Box를 더한다)
+ */
+function scanBoxNote(c, minBars) {
+  const has = c.insts?.find((x) => x.id === "box_auto");
+  if (!has) {
+    toast("이 칸에는 Auto Box가 꺼져 있어요", 7000, {
+      label: "Auto Box 켜기",
+      onclick: () => {
+        const list = c.insts.map(({ uid, ...x }) => x);
+        grid.setIndicators([...list, { id: "box_auto", ...(minBars !== 20 ? { params: { minBars } } : {}) }]);
+      },
+    });
+  } else if (has.params?.minBars !== minBars) toast(`검색은 최소 폭 ${minBars}봉, 이 칸 Auto Box는 ${has.params?.minBars}봉이라 다른 박스가 보일 수 있어요`, 7000);
+}
 const scanPanel = createScanPanel($("#scan"), {
   cfg,
   data,
-  onPick: (id, tf = "1D") => {
+  onPick: (id, tf = "1D", extra = null) => {
     if (mode !== "chart") setMode("chart");
     grid.setSymbol(id);
     const c = grid.current;
@@ -615,7 +631,8 @@ const scanPanel = createScanPanel($("#scan"), {
         requestAnimationFrame(() => {
           if (c.info?.id !== id) return;
           c.setRange(range);
-          if (c === grid.current) status.setMode(tf !== "4h", range); // 아래 기간 버튼 표시도
+          if (c === grid.current) status.setMode(tf !== "4h" && tf !== "15m", range); // 아래 기간 버튼 표시도
+          if (extra?.box) scanBoxNote(c, extra.box.minBars ?? 20);
         })
       )
     );

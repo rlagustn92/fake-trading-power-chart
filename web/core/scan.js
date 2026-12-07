@@ -4,9 +4,12 @@
 // - 본장 주식: 관심·내 목록·코스피/코스닥 시총 30·미국 시총 30~100 (core/ranks.js). 일·주·월봉 = 저장된 정규장 일봉(Yahoo)을 묶는다.
 //   장중이면 오늘 봉의 종가를 지금 가격(토스 실시간 → 네이버 순위 가격 → Yahoo spark)으로 고쳐서 본다. 정규장 밖 가격은 안 섞는다.
 // - 24시간 선물·코인: 관심·내 목록·바이낸스 주식·원자재 선물/코인 선물 거래대금 30. 4시간·일·주·월봉, 안 끝난 봉도 지금 가격으로 넣는다.
-//   바이낸스는 종목마다 최근 300봉만 한 번 받는다 (저장 안 함). 다른 거래소 선물은 차트처럼 저장소에서.
+//   바이낸스는 종목마다 최근 499봉(0.58.0 전 300봉)만 한 번 받는다 (저장 안 함). 다른 거래소 선물은 차트처럼 저장소에서.
 // - 조건: 종가가 이평선 돌파·이탈, 골든·데드크로스 (짧은 이평이 긴 이평을 넘음). 계산은 순수 함수라 시험한다.
+// 0.58.0 (사용자 2026-12-07 "오토박스 검색기 만들자"): 조건 📦 박스 = 차트 Auto Box와 같은 계산(scanBoxes, 지표 기본값)으로
+//   이탈 확정 · 나감? · 가짜 이탈 뒤 복귀 · 박스 안(끝 근처)을 찾는다 (boxState). 24시간 쪽에 15분봉, 바이낸스는 499봉 (무게 2 = 300봉과 같음)
 import * as C from "../indicators/calc.js";
+import { scanBoxes, PRIOR_NAME } from "../indicators/box.js";
 import { describe } from "./symbols.js";
 import { loadSeries } from "./series.js";
 import { groupDaily } from "./bars.js";
@@ -62,13 +65,14 @@ export const SCAN_CONDS = [
   ["ma_down", "종가가 이평선 아래로 이탈"],
   ["gc", "골든크로스 (짧은 선이 긴 선 위로)"],
   ["dc", "데드크로스 (짧은 선이 긴 선 아래로)"],
+  ["box", "박스 (차트 Auto Box와 같은 계산)"],
 ];
 export const SCAN_LENS = [5, 10, 20, 60, 120, 200];
 export const SCAN_FAST = [5, 10, 20, 60]; // 골크·데크 짧은 선
 export const SCAN_SLOW = [20, 60, 120, 200]; // 골크·데크 긴 선
 /** 시장마다 고를 수 있는 봉 */
-export const SCAN_TFS = { stock: ["1D", "1W", "1M"], perp: ["4h", "1D", "1W", "1M"] };
-export const TF_NAME = { "4h": "4시간봉", "1D": "일봉", "1W": "주봉", "1M": "월봉" };
+export const SCAN_TFS = { stock: ["1D", "1W", "1M"], perp: ["15m", "4h", "1D", "1W", "1M"] };
+export const TF_NAME = { "15m": "15분봉", "4h": "4시간봉", "1D": "일봉", "1W": "주봉", "1M": "월봉" };
 export const SCAN_WITHIN = [
   [1, "오늘 (마지막 봉)"],
   [3, "최근 3일 안"],
@@ -130,15 +134,93 @@ export function maPair(bars, { fast = 5, slow = 20, dir = "up", within = 1 } = {
   return { hit: at >= 0 && still, ago: at >= 0 ? last - at : null, t: at >= 0 ? bars[at].t : null, back: at >= 0 && !still, fast: a[last], slow: b[last], close: c[last], dist: (a[last] / b[last] - 1) * 100 };
 }
 
-/** 조건 하나 계산: gc·dc → maPair, ma_up·ma_down → maCross */
+// ── 📦 박스 (0.58.0) ──
+/** 고를 수 있는 최소 폭(봉). 20 = 차트 Auto Box 기본값 */
+export const BOX_MINS = [8, 12, 20];
+/** 나감 · 이탈 확정 · 가짜 복귀를 몇 봉 안까지 볼지 */
+export const BOX_WITHIN = [1, 3];
+/** 차트 Auto Box 기본값과 같게 (indicators/index.js box_auto: 터치 3, 최대 높이 ATR 10배, 가짜 이탈 3봉, 꼭짓점 2, 찾는 구간 200봉) */
+export const BOX_OPT = { n: 2, touch: 3, maxAtr: 10, back: 3, lookback: 200 };
+/** 박스 높이가 이 % 미만이면 '수수료 큼' (실험기록 §1: 높이 1% 미만 박스는 돌파 매매 한 번에 수수료로 약 0.27R) */
+export const BOX_NARROW = 1;
+
+/**
+ * 박스 상태 (0.58.0, 순수). 차트 Auto Box와 같은 scanBoxes → 마지막 봉(만드는 중)은 빼고 끝난 봉으로만 정한다.
+ * 'n봉 전'은 마지막 끝난 봉에서 센다 (0 = 방금 끝난 봉).
+ *  brk  = 진짜 이탈 확정 (끝난 봉 back+1개가 연달아 밖). 확정된 봉(breakout.i + back)부터 센다 — breakout.i(처음 나간 봉)로 세면 확정되는 순간 이미 back봉 전이라 안 걸린다
+ *  out  = 나감? (종가가 밖에서 끝났고 아직 확정 전). 처음 나간 봉부터
+ *  fake = 가짜 이탈 뒤 박스 안으로 돌아옴. 돌아온 봉부터
+ *  in   = 박스 안. edge = 마지막 끝난 봉 종가가 위·아래 띠(차트 터치 띠와 같음) 안이면 "top"/"bottom"
+ *  null = 박스 없음 (lastBrk = 마지막 확정 이탈)
+ * hit = brk·out·fake가 within봉 안, 또는 in + 끝 근처. mid = 박스 안 가운데 (따로 접어 보여 준다)
+ * now = 지금 가격(만드는 중인 봉 종가): nowPos(박스 안 위치, 0 = 아래 끝 · 1 = 위 끝), nowOut(1 위로 밖 · −1 아래로 밖 · 0 안)
+ * t = 그 상태가 된 봉(확정 · 나감 · 돌아옴)의 시작 시각, outT = 처음 나간 봉의 시작 시각
+ * @returns null(봉이 모자람) | {hit, mid, kind, up, ago, outAgo, t, outT, box, pos, edge, now, nowPos, nowOut, dist, narrow, lastBrk, close}
+ */
+export function boxState(bars, { minBars = 20, within = 3, ...rest } = {}) {
+  if (bars.length < 40) return null;
+  const opt = { ...BOX_OPT, ...rest, minBars };
+  const { cur, past } = scanBoxes(bars, opt);
+  const L = bars.length - 2;
+  const now = bars[bars.length - 1].c;
+  const back = opt.back;
+  const boxOf = (b, endIdx) => {
+    const ups = b.fakes.filter((f) => f.up).length;
+    return { hi: b.hi, lo: b.lo, band: b.band, start: bars[b.start].t, width: endIdx - b.start + 1, height: ((b.hi - b.lo) / b.lo) * 100, prior: b.prior, priorName: PRIOR_NAME[b.prior], fakesUp: ups, fakesDn: b.fakes.length - ups };
+  };
+  const posOf = (b, p) => (p - b.lo) / (b.hi - b.lo);
+  const outOf = (b, p) => (p > b.hi ? 1 : p < b.lo ? -1 : 0);
+  const edgeDist = (b, up) => (now / (up ? b.hi : b.lo) - 1) * 100; // 끝에서 지금 가격까지 % (+ = 위)
+  const res = { hit: false, mid: false, kind: null, up: null, ago: null, outAgo: null, t: null, outT: null, box: null, pos: null, edge: null, now, nowPos: null, nowOut: 0, dist: null, narrow: false, lastBrk: null, close: now };
+  const fill = (b, endIdx) => {
+    res.box = boxOf(b, endIdx);
+    res.pos = posOf(b, bars[L].c);
+    res.nowPos = posOf(b, now);
+    res.nowOut = outOf(b, now);
+    res.narrow = res.box.height < BOX_NARROW;
+  };
+  if (!cur) {
+    const b = past[past.length - 1];
+    if (!b) return res;
+    const c = b.breakout.i + back; // 확정된 봉
+    const ago = L - c;
+    res.lastBrk = { up: b.breakout.up, ago, t: bars[c]?.t ?? null };
+    if (ago >= within) return res;
+    fill(b, b.breakout.i - 1);
+    Object.assign(res, { hit: true, kind: "brk", up: b.breakout.up, ago, outAgo: L - b.breakout.i, t: bars[c].t, outT: bars[b.breakout.i].t, dist: edgeDist(b, b.breakout.up) });
+    return res;
+  }
+  fill(cur, L);
+  if (cur.out) {
+    const up = cur.out.up;
+    Object.assign(res, { hit: true, kind: "out", up, ago: L - cur.out.i, outAgo: L - cur.out.i, t: bars[cur.out.i].t, outT: bars[cur.out.i].t, dist: edgeDist(cur, up) });
+    return res;
+  }
+  const f = cur.fakes[cur.fakes.length - 1];
+  if (f && L - f.back < within) {
+    Object.assign(res, { hit: true, kind: "fake", up: f.up, ago: L - f.back, outAgo: L - f.i, t: bars[f.back].t, outT: bars[f.i].t });
+    return res;
+  }
+  const c = bars[L].c;
+  res.kind = "in";
+  res.edge = c >= cur.hi - cur.band ? "top" : c <= cur.lo + cur.band ? "bottom" : null;
+  res.up = res.edge ? res.edge === "top" : null;
+  res.hit = !!res.edge;
+  res.mid = !res.edge;
+  return res;
+}
+
+/** 조건 하나 계산: gc·dc → maPair, ma_up·ma_down → maCross, box → boxState */
 export function scanCalc(bars, o) {
+  if (o.cond === "box") return boxState(bars, { minBars: o.boxMin ?? 20, within: o.boxWithin ?? 3 });
   if (o.cond === "gc" || o.cond === "dc") return maPair(bars, { fast: o.fast, slow: o.slow, dir: o.cond === "dc" ? "down" : "up", within: o.within });
   return maCross(bars, { len: o.len, dir: o.cond === "ma_down" ? "down" : "up", within: o.within });
 }
 
 const UNIT = { "1D": "일", "1W": "주", "1M": "개월" };
-/** "20일선" · "20주선" · "20개월선" · "20선(4시간)" */
-export const lenName = (n, tf) => (UNIT[tf] ? `${n}${UNIT[tf]}선` : `${n}선(4시간)`);
+const INTRA_NAME = { "15m": "15분", "4h": "4시간" };
+/** "20일선" · "20주선" · "20개월선" · "20선(4시간)" · "20선(15분)" */
+export const lenName = (n, tf) => (UNIT[tf] ? `${n}${UNIT[tf]}선` : `${n}선(${INTRA_NAME[tf] ?? tf})`);
 
 const RANK_TAG = { kospi: "코스피", kosdaq: "코스닥", us: "미국", tradfi: "주식선물", coin: "코인" };
 const LIST_ORDER = { stock: ["kospi", "kosdaq", "us"], perp: ["tradfi", "coin"] };
@@ -196,9 +278,13 @@ export function withinText(w, tf = "1D", market = "stock") {
   return `최근 ${w}${market === "perp" && tf === "1D" ? "봉" : unit} 안`;
 }
 
-/** 조건 한 줄 설명: "일봉 · 종가가 20일선 위로 돌파 · 최근 3일 안", "4시간봉 · 골든크로스 5·20선(4시간) · 지금 봉" */
+/** 박스 '언제': "방금 끝난 봉" · "최근 3봉 안" (박스는 끝난 봉으로만 정한다) */
+export const boxWithinText = (w) => (w <= 1 ? "방금 끝난 봉" : `최근 ${w}봉 안`);
+
+/** 조건 한 줄 설명: "일봉 · 종가가 20일선 위로 돌파 · 최근 3일 안", "4시간봉 · 골든크로스 5·20선(4시간) · 지금 봉", "15분봉 · 📦 박스 (최소 폭 20봉) · 최근 3봉 안" */
 export function condText(o) {
   const tf = o.tf ?? "1D";
+  if (o.cond === "box") return `${TF_NAME[tf]} · 📦 박스 (최소 폭 ${o.boxMin ?? 20}봉) · ${boxWithinText(o.boxWithin ?? 3)}`;
   const pair = `${o.fast}·${lenName(o.slow, tf)}`;
   const what = {
     ma_up: `종가가 ${lenName(o.len, tf)} 위로 돌파`,
@@ -280,7 +366,8 @@ export async function runScan(o, { data, watch = [], mine = [], onProgress } = {
       } else {
         let bars;
         // 바이낸스는 거래소 봉을 바로 받는다 → 차트처럼 주식 분할을 맞춘다 (0.43.0: 안 맞추면 SNDK 8:1 절벽이 가짜 이탈·돌파로 잡혔다)
-        if (info.id.startsWith("bn:")) bars = await data.adjustPerpBars(info, tf, await BN.klines(info.id.slice(3), tf, { limit: 300 }));
+        // 499봉 (0.58.0, 300 → 499): 무게가 같고(100~499개 = 2) 박스 찾기가 차트(4,000봉)와 더 잘 맞는다 (0.52.0: 시작점 영향은 99%가 509봉 안)
+        if (info.id.startsWith("bn:")) bars = await data.adjustPerpBars(info, tf, await BN.klines(info.id.slice(3), tf, { limit: 499 }));
         else {
           await data.ensure(info, tf).catch(() => {});
           bars = (await loadSeries(info, tf)).bars;

@@ -1605,6 +1605,55 @@ section("조건 검색 (골크·데크 · 순위 · 대상)");
   check(`24시간: 선물·코인 그대로, 주식 뺌 (${s2.targets.map(tag).join(" ")} | ${s2.skipped.join(" ")})`, `${s2.targets.map(tag).join(" ")} | ${s2.skipped.join(" ")}` === "bn:NVDAUSDT[관심] bn:BTCUSDT[관심,코인 1위] bn:ETHUSDT[코인 2위] | QQQ" ? 1 : 0, 1);
 }
 
+// ── 🔎 📦 박스 검색 (0.58.0): 차트 Auto Box와 같은 계산, 끝난 봉으로만. 이탈 확정은 확정된 봉부터 센다 ──
+section("조건 검색 📦 박스 (0.58.0)");
+{
+  const { boxState, scanCalc, lenName, condText, SCAN_TFS, BOX_OPT, BOX_MINS } = await import("../core/scan.js");
+  const { INDICATORS } = await import("../indicators/index.js");
+  // 100 ~ 104를 8봉마다 오가는 종가 (박스 위 104.2 · 아래 99.8 · 띠 0.88) 뒤에 사건 봉. 마지막 봉 = 만드는 중 (앞 봉과 같은 값)
+  const W = [0, 1, 2, 3, 4, 3, 2, 1];
+  const base = Array.from({ length: 64 }, (_, k) => 100 + W[k % 8]);
+  const mk = (cs) => {
+    const all = [...cs, cs[cs.length - 1]];
+    return all.map((c, k) => {
+      const o = k ? all[k - 1] : c;
+      return { t: 2e9 + k * 900, o, h: Math.max(o, c) + 0.2, l: Math.min(o, c) - 0.2, c, v: 1 };
+    });
+  };
+  const KIND = ["brk", "out", "fake", "in"];
+  const enc = (r) => (r ? [KIND.indexOf(r.kind), r.hit ? 1 : 0, r.ago ?? -1, r.up == null ? -1 : r.up ? 1 : 0] : [-9]);
+  const st = (cs, o) => boxState(mk(cs), o);
+  const mid = st(base);
+  check("박스 안 · 가운데 → 안 걸림 (가운데 묶음)", [...enc(mid), mid.mid ? 1 : 0, mid.box.hi, mid.box.lo], [3, 0, -1, -1, 1, 104.2, 99.8], 1e-9);
+  const top = st([...base, 102, 103, 104]);
+  check("박스 안 · 위 끝 근처 (종가가 위 띠 안) → 걸림", [...enc(top), top.edge === "top" ? 1 : 0], [3, 1, -1, 1, 1]);
+  check("종가가 처음 밖 → 나감? · 방금 끝난 봉", enc(st([...base, 106])), [1, 1, 0, 1]);
+  check("나간 지 2봉 · 아직 확정 전 → 나감? 2봉 전", enc(st([...base, 106, 107, 108])), [1, 1, 2, 1]);
+  const b0 = st([...base, 106, 107, 108, 109]);
+  check("4봉 연달아 밖 → 이탈 확정 · 방금 (처음 나간 봉은 3봉 전)", [...enc(b0), b0.outAgo], [0, 1, 0, 1, 3]);
+  check("확정 1봉 뒤 · 최근 3봉 안 → 걸림", enc(st([...base, 106, 107, 108, 109, 110], { within: 3 })), [0, 1, 1, 1]);
+  const b1 = st([...base, 106, 107, 108, 109, 110], { within: 1 });
+  check("확정 1봉 뒤 · 방금만 → 안 걸림, 마지막 이탈로 남음", [...enc(b1), b1.lastBrk?.ago ?? -1, b1.lastBrk?.up ? 1 : 0], [-1, 0, -1, -1, 1, 1]);
+  check("나갔다 바로 들어옴 → 가짜 ▲ 뒤 복귀 · 방금", enc(st([...base, 106, 102])), [2, 1, 0, 1]);
+  check("가짜 복귀 1봉 뒤 · 방금만 → 박스 안으로", enc(st([...base, 106, 102, 102.5], { within: 1 })).slice(0, 2), [3, 0]);
+  check("가짜 복귀 1봉 뒤 · 최근 3봉 안 → 가짜 복귀 1봉 전", enc(st([...base, 106, 102, 102.5], { within: 3 })), [2, 1, 1, 1]);
+  const live = mk(base);
+  live[live.length - 1] = { ...live[live.length - 1], c: 106, h: 106.2 };
+  const lv = boxState(live);
+  check("만드는 중인 봉이 밖이어도 상태는 끝난 봉으로 (박스 안), 지금 가격 꼬리표만", [KIND.indexOf(lv.kind), lv.nowOut], [3, 1]);
+  check("봉이 40개보다 적으면 null", enc(st(base.slice(0, 30))), [-9]);
+  check("scanCalc: box → boxState (최소 폭 · 언제 전달)", [scanCalc(mk([...base, 106]), { cond: "box", boxMin: 20, boxWithin: 3 })?.kind === "out" ? 1 : 0], [1]);
+  // 차트 Auto Box 기본값과 같아야 클릭해서 연 차트에 같은 박스가 보인다
+  const P = Object.fromEntries(INDICATORS.box_auto.params.map((p) => [p.key, p.def]));
+  check(
+    "박스 검색 설정 = 차트 Auto Box 기본값 (터치 · 최대 높이 · 가짜 이탈 · 꼭짓점 · 찾는 구간, 최소 폭 20이 버튼에)",
+    [BOX_OPT.touch, BOX_OPT.maxAtr, BOX_OPT.back, BOX_OPT.n, BOX_OPT.lookback, BOX_MINS.includes(P.minBars) ? 1 : 0],
+    [P.touch, P.maxAtr, P.back, P.n, P.lookback, 1]
+  );
+  check("24시간 봉에 15분봉 · 선 이름 20선(15분)", [SCAN_TFS.perp.join(",") === "15m,4h,1D,1W,1M" ? 1 : 0, lenName(20, "15m") === "20선(15분)" ? 1 : 0], [1, 1]);
+  check("박스 조건 설명", condText({ cond: "box", tf: "15m", boxMin: 12, boxWithin: 1 }) === "15분봉 · 📦 박스 (최소 폭 12봉) · 방금 끝난 봉" ? 1 : 0, 1);
+}
+
 // ── 주식 분할 (0.43.0): 24h 선물은 거래소에서 실제로 끊긴 시각에 맞춰 나누고, 그 시각이 든 봉은 쪼갠 봉으로 다시 만든다 ──
 section("주식 분할 — 24h 선물 · 분할 기록 (0.43.0)");
 {
