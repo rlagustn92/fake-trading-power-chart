@@ -2384,7 +2384,7 @@ section("한투 실시간 체결 → 국내 주식 풋프린트 (0.56.0)");
   const t0 = 1795996800; // 2026-11-30 (월) 09:00 한국 시간
   const at = (hh, mm) => t0 + ((hh - 9) * 60 + mm) * 60; // 그날 한국 시각
   check("장중 1분: 09:00 · 15:30 예 / 08:59 · 15:31 · 토요일 09:00 아니오", [K.sessionMinute(t0), K.sessionMinute(t0 + 390 * 60), K.sessionMinute(t0 - 60), K.sessionMinute(t0 + 391 * 60), K.sessionMinute(t0 - 2 * 86400)].map(yes), [1, 1, 0, 0, 0]);
-  check("통합 거래 시간 (0.57.0): 08:00 · 08:49 · 15:40 · 19:59 예 / 07:59 · 08:50 · 15:20 · 15:39 · 20:00 아니오", [at(8, 0), at(8, 49), at(15, 40), at(19, 59), at(7, 59), at(8, 50), at(15, 20), at(15, 39), at(20, 0)].map(K.sessionMinute).map(yes), [1, 1, 1, 1, 0, 0, 0, 0, 0]);
+  check("거래 시간 (0.57.0): 08:00 · 08:49 · 15:40 · 19:59 예 / 07:59 · 08:50 · 15:20 · 15:39 · 20:00 아니오", [at(8, 0), at(8, 49), at(15, 40), at(19, 59), at(7, 59), at(8, 50), at(15, 20), at(15, 39), at(20, 0)].map(K.sessionMinute).map(yes), [1, 1, 1, 1, 0, 0, 0, 0, 0]);
   check("연결 시간 (0.57.0): 07:58 ~ 20:01:59 (평일)", [K.connectWindow(at(7, 58) * 1000), K.connectWindow((at(7, 58) - 1) * 1000), K.connectWindow((at(20, 1) + 59) * 1000), K.connectWindow(at(20, 2) * 1000), K.connectWindow((t0 + 86400 * 5) * 1000)].map(yes), [1, 0, 1, 0, 0]);
   check("모을 체결 (0.57.0): 08:00 ~ 19:59:59 평일 (장 구분과 상관없이)", [at(8, 0) - 1, at(8, 0), at(20, 0) - 1, at(20, 0), t0 - 2 * 86400].map((t) => K.keepTrade({ t })).map(yes), [0, 1, 1, 0, 0]);
 
@@ -2456,8 +2456,8 @@ section("한투 실시간 체결 → 국내 주식 풋프린트 (0.56.0)");
   check("화면 코드에 한투 주소 · 키 이름이 없음 (Rust kis.rs만 부름)", [/koreainvestment|oauth2|appsecret\s*:/i.test(src.replace(/invoke\("kis_save_key", \{ appkey, appsecret, demo: !!demo \}\)/, "")) ? 1 : 0, (src.match(/invoke\("kis_[a-z_]+"/g) ?? []).length], [0, 4]);
 }
 
-// ── 0.57.0: 한투 통합 1분봉 → 국내 주식 분봉 (sources/kis.js, core/intraday.js) ──
-section("한투 통합 1분봉 → 국내 분봉 (0.57.0)");
+// ── 0.57.0: 한투 1분봉 → 국내 주식 분봉 (sources/kis.js, core/intraday.js) ──
+section("한투 1분봉 → 국내 분봉 (0.57.0)");
 {
   const KS = await import("../sources/kis.js");
   const I = await import("../core/intraday.js");
@@ -2502,7 +2502,7 @@ section("한투 통합 1분봉 → 국내 분봉 (0.57.0)");
       return /invalid args|형식/.test(String(e?.message ?? e)) ? "거절" : String(e?.message ?? e).slice(0, 20);
     }
   };
-  same("kis_minutes: 숫자 시각 · 13월 · 5자리 코드는 거절", [await err({ code: "005930", date: "20261130", hour: 90000 }), await err({ code: "005930", date: "20261330", hour: "090000" }), await err({ code: "05930", date: "20261130", hour: "090000" })], ["거절", "거절", "거절"]);
+  same("kis_minutes: 숫자 시각 · 13월 · 5자리 코드 · 시장 빠짐은 거절", [await err({ code: "005930", date: "20261130", hour: 90000, market: "J" }), await err({ code: "005930", date: "20261330", hour: "090000", market: "J" }), await err({ code: "05930", date: "20261130", hour: "090000", market: "J" }), await err({ code: "005930", date: "20261130", hour: "090000" })], ["거절", "거절", "거절", "거절"]);
   // 하루 한 번 장 구분 기록 (app.log): 20:03에 한 줄
   const KF = await import("../flow/kis.js");
   const lines = [];
@@ -2518,6 +2518,102 @@ section("한투 통합 1분봉 → 국내 분봉 (0.57.0)");
   same("장 구분 기록: 20:03에 한 번만 · 시간대:코드 건/주", [n0, lines.length, lines[0]?.split(": ")[1]], [0, 1, "005930 애프터:31 3/10 · 005930 프리:11 1/5"]);
   const ssrc = await (await fetch("../sources/kis.js")).text();
   same("sources/kis.js: 한투 주소 없음 · Rust 명령은 kis_minutes · kis_key_status만", [yes(/koreainvestment|oauth2|appsecret/i.test(ssrc)), [...new Set(ssrc.match(/invoke\("kis_[a-z_]+"/g) ?? [])].sort().join(",")], [0, 'invoke("kis_key_status",invoke("kis_minutes"']);
+}
+
+// ── 0.57.1: 정규장은 KRX, 프리 · 애프터는 넥스트레이드 (사용자: "정규장은 KRX") ──
+section("한투 KRX · 넥스트레이드 나눠 받기 (0.57.1)");
+{
+  const KS = await import("../sources/kis.js");
+  const KF = await import("../flow/kis.js");
+  const I = await import("../core/intraday.js");
+  const SR = await import("../core/series.js");
+  const SY = await import("../core/symbols.js");
+  const { invoke } = await import("../platform.js");
+  const yes = (v) => (v ? 1 : 0);
+  const same = (name, got, want) => {
+    const ok = JSON.stringify(got) === JSON.stringify(want);
+    check(ok ? name : `${name} → 얻음 ${JSON.stringify(got)}`, [ok ? 1 : 0], [1]);
+  };
+  const t0 = 1795996800; // 2026-11-30 (월) 09:00 한국 시간
+  const at = (hh, mm) => t0 + ((hh - 9) * 60 + mm) * 60;
+  same(
+    "1분봉 시장: 09:00 ~ 15:39 KRX(J) · 그 밖 넥스트레이드(NX)",
+    [at(7, 59), at(8, 0), at(8, 59), at(9, 0), at(15, 30), at(15, 39), at(15, 40), at(19, 59)].map(I.kisMarketAt),
+    ["NX", "NX", "NX", "J", "J", "J", "NX", "NX"]
+  );
+  same(
+    "다음에 물을 시각: KRX 09:00 끝 → 전날 15:39 (종가 봉이 15:32로 늦은 날도 있음) · 10:00 → 09:59 · 16:30 → 15:39 / 넥스트레이드 15:40 끝 → 08:59 · 08:00 → 07:59 · 16:00 → 15:59",
+    [I.kisNextAt("J", at(9, 0)), I.kisNextAt("J", at(10, 0)), I.kisNextAt("J", at(16, 30)), I.kisNextAt("J", at(15, 33)), I.kisNextAt("NX", at(15, 40)), I.kisNextAt("NX", at(8, 0)), I.kisNextAt("NX", at(16, 0))].map((t) => t - t0),
+    [-62460, 3540, 23940, 23520, -60, -3660, 25140]
+  );
+  same(
+    "그 시장 1분이 사이에 있나 (없으면 그 줄은 안 묻는다)",
+    [
+      I.kisMarketBetween("J", at(15, 40), at(19, 0)),
+      I.kisMarketBetween("J", at(8, 0), at(9, 0)),
+      I.kisMarketBetween("J", at(8, 0), at(8, 59)),
+      I.kisMarketBetween("NX", at(10, 0), at(15, 0)),
+      I.kisMarketBetween("NX", at(10, 0), at(15, 40)),
+      I.kisMarketBetween("NX", at(16, 0), at(17, 0)),
+      I.kisMarketBetween("J", at(19, 0), at(19, 0) + 86400),
+      I.kisMarketBetween("J", at(10, 0), at(9, 0)),
+    ].map(yes),
+    [0, 1, 0, 0, 1, 1, 1, 0]
+  );
+  same(
+    "1시간봉 이음매: 5분봉이 09:00(또는 더 일찍)부터 있는 날은 그날 0시부터, 중간부터면 다음 날 0시부터",
+    [SR.extSeam(at(9, 0)), SR.extSeam(at(8, 0)), SR.extSeam(at(9, 5))].map((t) => t - t0).concat([SR.extSeam(null)]),
+    [-32400, -32400, 54000, null]
+  );
+  const kr = SY.describe("005930.KS");
+  const us = SY.describe("AAPL");
+  const was = KS.keyInfo();
+  KS.setKey({ saved: true });
+  const withKey = [KS.extFor(kr, {}), KS.extFor(kr, { kr_regular_only: true }), KS.extFor(kr, { regular_hours_only: true }), KS.extFor(us, {}), KS.extFor(us, { regular_hours_only: false }), KS.extFor(us, { kr_regular_only: false })];
+  KS.setKey({ saved: false });
+  const noKey = [KS.extFor(kr, {}), KS.extFor(kr, { regular_hours_only: false })];
+  KS.setKey(was);
+  same("프리·애프터 기본: 한투 국내 주식은 켜짐(kr_regular_only로 끔) · 미국 · 한투 없는 국내는 예전 설정(기본 꺼짐)", [...withKey, ...noKey].map(yes), [1, 0, 1, 0, 1, 0, 0, 1]);
+  const rej = async (p) => p.then(() => "통과", (e) => (/시장/.test(String(e?.message ?? e)) ? "시장 거절" : String(e?.message ?? e).slice(0, 20)));
+  same("시장은 J · NX만 (통합 UN은 화면 · 개발 서버 모두 거절)", [await rej(KS.minutesAt("005930", t0, { market: "UN" })), await rej(invoke("kis_minutes", { code: "005930", date: "20261130", hour: "090000", market: "UN" }))], ["시장 거절", "시장 거절"]);
+  same(
+    "모을 체결: 정규장(09:00 ~ 15:39)은 KRX만 · 그 밖은 넥스트레이드만 · 거래소 표시가 없으면 시각만",
+    [
+      { t: at(10, 0), x: 0 },
+      { t: at(10, 0), x: 1 },
+      { t: at(8, 10), x: 0 },
+      { t: at(8, 10), x: 1 },
+      { t: at(15, 30), x: 0 },
+      { t: at(15, 39), x: 1 },
+      { t: at(15, 40), x: 1 },
+      { t: at(15, 40), x: 0 },
+      { t: at(10, 0) },
+    ].map((r) => yes(KF.keepTrade(r))),
+    [1, 0, 0, 1, 1, 0, 1, 0, 1]
+  );
+  const lines = [];
+  let nowMs = at(8, 0) * 1000;
+  const rec = new KF.KisRecorder({ now: () => nowMs, log: (s) => lines.push(s) });
+  rec.trades([
+    { c: "005930", t: at(8, 10), p: 70000, q: 5, d: 1, n: 1, k: "11", x: 1 },
+    { c: "005930", t: at(10, 0), p: 70100, q: 4, d: 5, n: 1, k: "20", x: 0 },
+    { c: "005930", t: at(10, 0), p: 70100, q: 9, d: 5, n: 1, k: "20", x: 1 }, // 정규장 넥스트레이드 → 버림
+  ]);
+  nowMs = at(20, 3) * 1000;
+  rec.tick();
+  same("장 구분 기록에 거래소 (K KRX · N 넥스트레이드) · 정규장 넥스트레이드 체결은 안 셈", lines[0]?.split(": ")[1], "005930 정규:K20 1/4 · 005930 프리:N11 1/5");
+  // 구독을 풀면 (한도 밖으로 밀림 · 15:35 거래소 바꾸기) 다시 구독될 때까지 저장 멈춤 → 안 받는 동안을 "체결 없음"으로 안 쓴다
+  nowMs = at(15, 34) * 1000;
+  const r2 = new KF.KisRecorder({ now: () => nowMs });
+  r2.status({ ok: true, msg: "sub", code: "005930" });
+  const c1 = r2.covering("005930", at(15, 36));
+  r2.status({ ok: false, msg: "unsub", code: "005930" });
+  const c2 = r2.covering("005930", at(15, 36));
+  nowMs = at(15, 35) * 1000;
+  r2.status({ ok: true, msg: "sub", code: "005930" });
+  same("unsub이면 저장 멈춤 · 다시 sub면 그다음 1분부터", [r2.covering("005930", at(15, 36)), r2.covering("005930", at(15, 35))].map(yes).concat([c1, c2].map(yes)), [1, 0, 1, 0]);
+  r2.status({ ok: true, msg: "limit", code: "051910", cap: 3 });
+  same("한도 알림(limit)은 오류가 아님: 다른 종목 저장은 그대로", yes(r2.covering("005930", at(15, 36))), 1);
 }
 
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──

@@ -7,6 +7,7 @@
 //         pct(전일 종가 대비 ±%) | vwapdist(VWAP에서 ±% 벌어짐) | dayhigh(당일 신고가) | daylow(당일 신저가)
 //   op:   up(위로) | down(아래로) | cross(어느 쪽이든)
 import { describe } from "../core/symbols.js";
+import { extFor } from "../sources/kis.js";
 import { loadSeries, liveTail } from "../core/series.js";
 import { TF_SEC, isDailyTf, isLongTf, mergeRows, periodOf, periodEnd } from "../core/bars.js";
 import { DAY, today, localSec, localDay, tzOffset } from "../core/tz.js";
@@ -114,7 +115,7 @@ export function createAlerts({ cfg, data, onFire, onChange }) {
   /** 봉 목록 (저장소 + 알파카 실시간 꼬리 + 일봉은 현재가) */
   async function barsFor(info, tf) {
     const basis = cfg.chart.price_basis ?? "split";
-    const ext = !(cfg.chart.regular_hours_only ?? true);
+    const ext = extFor(info, cfg.chart);
     const s = await loadSeries(info, tf, { basis, ext, limit: isDailyTf(tf) ? undefined : 1500 });
     let bars = s.bars;
     if (!bars.length) return bars;
@@ -186,7 +187,7 @@ export function createAlerts({ cfg, data, onFire, onChange }) {
       case "line": {
         const dw = findDrawing(a.sym, a.drawingId);
         if (!dw) return null;
-        const m = createMapper({ bars, tf: a.tf, info, ext: !(cfg.chart.regular_hours_only ?? true), log: !!a.log });
+        const m = createMapper({ bars, tf: a.tf, info, ext: extFor(info, cfg.chart), log: !!a.log });
         return { x: close, lv: (i) => drawingValueAt(dw, m, bars, i, info) };
       }
       case "stage":
@@ -287,7 +288,7 @@ export function createAlerts({ cfg, data, onFire, onChange }) {
           const t2 = htfOf(a);
           if (t2 && !htfBars.has(t2)) {
             const basis = cfg.chart.price_basis ?? "split";
-            htfBars.set(t2, (await loadSeries(info, t2, { basis, ext: !(cfg.chart.regular_hours_only ?? true), limit: isDailyTf(t2) ? undefined : 1500 }).catch(() => ({ bars: [] }))).bars);
+            htfBars.set(t2, (await loadSeries(info, t2, { basis, ext: extFor(info, cfg.chart), limit: isDailyTf(t2) ? undefined : 1500 }).catch(() => ({ bars: [] }))).bars);
           }
         }
         for (const a of alerts) {

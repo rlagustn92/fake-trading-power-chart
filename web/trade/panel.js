@@ -12,7 +12,7 @@ import { num, signed, duration } from "../ui/format.js";
 import * as E from "./engine.js";
 import * as BK from "./books.js";
 import * as HIS from "./history.js";
-import { onKey as onKisKey } from "../sources/kis.js";
+import { onKey as onKisKey, extFor } from "../sources/kis.js";
 import { createOrderLines } from "./orderlines.js";
 import { createJournal, statTiles, tradeRow, whenText } from "./journal.js";
 import { loadSeries, liveTail } from "../core/series.js";
@@ -418,7 +418,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     if (bookOf("live").ses === s && !liveTimer) liveTimer = setTimeout(liveLoop, 1000);
   }
 
-  const liveOpts = () => ({ basis: cfg.chart.price_basis ?? "split", ext: !(cfg.chart.regular_hours_only ?? true) });
+  const liveOpts = (info) => ({ basis: cfg.chart.price_basis ?? "split", ext: extFor(info, cfg.chart) });
 
   /**
    * 그 종목 1분봉 from(초)부터 지금까지: 저장소 + 선물 웹소켓 봉 + 알파카 실시간 꼬리 + 현재가(지금 만들어지는 봉).
@@ -426,7 +426,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
    */
   async function liveBars(s, from) {
     const info = s.info;
-    const { basis, ext } = liveOpts();
+    const { basis, ext } = liveOpts(info);
     const res = await loadSeries(info, "1m", { basis, ext, after: from, limit: M1_LIMIT });
     let bars = res.bars.filter((b) => b.t >= from);
     const feed = [...liveFeed.values()].filter((r) => r.t >= from).sort((a, b) => a.t - b.t);
@@ -508,7 +508,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     const next = bars.find((b) => b.t > from);
     const upto = next?.t ?? now;
     if (upto - (from + 60) > HOLE) {
-      const { basis, ext } = liveOpts();
+      const { basis, ext } = liveOpts(info);
       for (const tf of ["5m", "15m", "1h", "4h", "1D"]) {
         if (!info.tfs.includes(tf)) continue;
         const sec = TF_SEC[tf];
@@ -603,7 +603,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
       // → 칸의 봉으로 체결 (1분봉이 한참 뒤부터 있으면 그때까지 익절·손절을 못 보던 것을 막는다)
       const bars = s.cell.bars;
       const from = Math.min(s.endT - 6 * 3600, bars.length ? bars[bars.length - 1].t : s.endT);
-      const res = await loadSeries(s.info, "1m", { basis: s.cell.cc.basis ?? cfg.chart.price_basis ?? "split", ext: !(cfg.chart.regular_hours_only ?? true), after: from, limit: M1_LIMIT });
+      const res = await loadSeries(s.info, "1m", { basis: s.cell.cc.basis ?? cfg.chart.price_basis ?? "split", ext: extFor(s.info, cfg.chart), after: from, limit: M1_LIMIT });
       if (ses !== s || !res.bars.length) return;
       const tfSec = TF_SEC[s.cell.tf] ?? DAY;
       if (bars.length && res.bars[0].t > bars[bars.length - 1].t + tfSec) return;
@@ -626,7 +626,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
       const last = s.m1[s.m1.length - 1].t;
       if (pull) await HIS.ensureMinutes(s.info, last + 60, last + 3 * DAY).catch((e) => console.warn("[trade] 1분봉 더 받기 실패", e));
       if (ses !== s) return;
-      const res = await loadSeries(s.info, "1m", { basis: s.cell.cc.basis ?? cfg.chart.price_basis ?? "split", ext: !(cfg.chart.regular_hours_only ?? true), after: last + 1, limit: M1_LIMIT });
+      const res = await loadSeries(s.info, "1m", { basis: s.cell.cc.basis ?? cfg.chart.price_basis ?? "split", ext: extFor(s.info, cfg.chart), after: last + 1, limit: M1_LIMIT });
       if (ses !== s) return;
       const more = res.bars.filter((b) => b.t > last);
       s.m1 = s.m1.concat(more);
@@ -651,7 +651,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     try {
       if (HIS.canBackfill(s.info)) await HIS.ensureMinutes(s.info, lastT + 60, Math.max(s.endT + DAY, lastT + 3 * DAY)).catch((e) => console.warn("[trade] 1분봉 빈 곳 받기 실패", e));
       if (ses !== s) return;
-      const res = await loadSeries(s.info, "1m", { basis: s.cell.cc.basis ?? cfg.chart.price_basis ?? "split", ext: !(cfg.chart.regular_hours_only ?? true), after: lastT + 1, limit: M1_LIMIT });
+      const res = await loadSeries(s.info, "1m", { basis: s.cell.cc.basis ?? cfg.chart.price_basis ?? "split", ext: extFor(s.info, cfg.chart), after: lastT + 1, limit: M1_LIMIT });
       if (ses !== s) return;
       const more = res.bars.filter((b) => b.t > lastT);
       s.m1 = s.m1.slice(0, s.i).concat(more); // 이미 본 봉은 그대로, 그 뒤만 새로
@@ -1481,9 +1481,9 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
   function kisHint(info, ch) {
     const now = Math.floor(Date.now() / 1000);
     const left = Math.max(1, 365 - (now - (ch.kisFrom ?? now)) / DAY); // 한투로 더 받을 날 수
-    const min = Math.max(1, Math.round((left * (5 / 7) * 6) / 60)); // 거래일 하루 약 6번 (프리·정규·애프터 1분봉 약 690개 ÷ 120)
+    const min = Math.max(1, Math.round((left * (5 / 7) * 7) / 60)); // 거래일 하루 약 7번 (0.57.1: KRX 정규장 약 4번 + 넥스트레이드 프리·애프터 약 3번, 쪽 끝이 날을 넘어 조금 버림)
     const toss = HIS.canToss(info) ? ` · 그보다 옛날은 다음에 토스로` : "";
-    return `누르면 한투 1분봉을 1년 전까지 (프리·애프터 포함) · 1초에 한 번이라 약 ${min}분 · 멈췄다 이어 받기 돼요${toss}`;
+    return `누르면 한투 1분봉을 1년 전까지 (정규장 KRX · 프리·애프터 넥스트레이드) · 1초에 한 번이라 약 ${min}분 · 멈췄다 이어 받기 돼요${toss}`;
   }
 
   /** 받기: src "binance" = 1분봉(과 다른 봉) days일 전까지 · "chart" = 차트 봉 years년 전까지 (국내는 토스로) */

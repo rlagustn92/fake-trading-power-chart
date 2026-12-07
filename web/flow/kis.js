@@ -1,14 +1,17 @@
 // 한투(한국투자증권) 실시간 체결로 국내 주식 풋프린트 (0.56.0, 사용자 요청 2026-12-06: "한투 API 붙이는 거까지")
 // - Rust(src-tauri/src/kis.rs)가 한투 웹소켓에서 국내주식 실시간체결가를 받아 0.25초마다 보낸다 (키는 Rust 안에만, 주문 · 계좌 주소 없음).
-//   0.57.0부터 통합(KRX + 넥스트레이드, H0UNCNT0) → 프리 · 애프터 체결도 온다 (사용자: "프리 애프터도 풋프린트를 받고 싶은 건데").
+//   0.57.0부터 프리 · 애프터 체결도 온다 (사용자: "프리 애프터도 풋프린트를 받고 싶은 건데").
+//   0.57.1: 통합(H0UNCNT0)은 정규장에 넥스트레이드가 섞여 KRX 봉과 달랐다 → Rust가 08:55~15:35 KRX(H0STCNT0), 그 밖은 넥스트레이드(H0NXCNT0)로
+//   구독을 바꾸고, 체결마다 거래소 x(0 KRX · 1 넥스트레이드)를 붙인다. 정규장 09:00~15:40은 KRX 체결만, 그 밖은 넥스트레이드 체결만 모은다 (= 분봉과 같은 기준).
+//   한투 실시간 구독은 연결 하나에 3종목까지였다 (2026-12-07) → 화면 칸 종목을 먼저 보내고, 넘치면 Rust가 배운 수(cap)를 보여 준다.
 // - 한투에는 지난 체결을 주는 곳이 없다 → 앱을 켜 둔 동안 체결을 1분 조각으로 모아 PC(market.db footprint 표, 이름 "KRX:005930")에 쌓는다.
 //   끊김 없이 받은 1분만 저장한다. 체결이 없던 거래 시간 1분은 "0|"로 (그날 그 종목 체결을 하나라도 봤을 때만 → 휴일 · 거래정지는 안 씀).
-// - 거래 시간 (한국 시각, 2026-12-04 한투 통합 1분봉으로 확인): 넥스트레이드 프리 08:00~08:49 · 정규장 09:00~15:19 ·
+// - 거래 시간 (한국 시각, 2026-12-04 한투 1분봉으로 확인): 넥스트레이드 프리 08:00~08:49 · 정규장 09:00~15:19 ·
 //   종가 동시호가 15:30 (한 번) · 넥스트레이드 애프터 15:40~19:59. 넥스트레이드에 없는 종목은 프리 · 애프터가 "0|"로 남는다.
 // - 체결 구분 1 = 시장가로 산 체결(매수), 5 = 판 체결(매도). 그 밖(장 시작 · 마감 동시호가 같은 단일가 체결)은 반반으로 나눈다 → 델타 0.
 // - 늦게 온 체결 (0.57.0): 이미 닫아 저장한 1분에 오면 더해서 다시 저장한다 (0.56.0은 버려서 09:00~09:02 거래량이 공식 1분봉보다 최대 2.4% 적었다).
 // - 모은 1분은 지금 봉을 잇는 데도 쓴다 (krTail → core/data.js): 저장된 한투 1분봉 뒤를 실시간으로.
-// - 볼 종목 = 관심종목 + 화면 칸의 국내 주식 (최대 40개 = 한투 세션 한도 안). 평일 07:58~20:02에만 연결한다.
+// - 볼 종목 = 화면 칸 + 관심종목의 국내 주식 (이 순서, 최대 40개 · 한투 한도만큼만 실제로 받음). 평일 07:58~20:02에만 연결한다.
 import { invoke, listen, logInfo } from "../platform.js";
 import { describe } from "../core/symbols.js";
 import { setSourceStatus } from "../sources/status.js";
@@ -56,10 +59,18 @@ export const connectWindow = (ms) => {
   const m = kstMin(t);
   return !weekend(t) && m >= DAY_FROM - 2 && m < DAY_TO + 2;
 };
-/** 모을 체결인가: 평일 08:00 ~ 20:00 시각의 체결 */
+/** 정규장 [09:00, 15:40) (한국 시각 하루 중 분) = KRX 체결만 쓰는 시간 (core/intraday.js KR_RTH와 같음) */
+const RTH_MIN = [9 * 60, 15 * 60 + 40];
+/**
+ * 모을 체결인가: 평일 08:00 ~ 20:00 시각의 체결.
+ * 0.57.1: 정규장 안은 KRX(x 0) 체결만, 그 밖은 넥스트레이드(x 1) 체결만 (분봉도 정규장 KRX · 앞뒤 넥스트레이드). x가 없으면 (예전 형식) 시각만 본다
+ */
 export const keepTrade = (r) => {
   const m = kstMin(r.t);
-  return !weekend(r.t) && m >= DAY_FROM && m < DAY_TO;
+  if (weekend(r.t) || m < DAY_FROM || m >= DAY_TO) return false;
+  if (r.x == null) return true;
+  const rth = m >= RTH_MIN[0] && m < RTH_MIN[1];
+  return rth ? r.x === 0 : r.x === 1;
 };
 const newMin = () => ({ n: 0, p: new Map(), v: 0, saved: false, o: null, h: 0, l: 0, c: 0, vol: 0, ot: 0, ct: 0 });
 
@@ -151,15 +162,15 @@ export class KisRecorder {
     if (any) this.ping();
   }
   /**
-   * 장 구분 기록 (0.57.0): 시간대(프리 · 정규 · 종가 · 애프터) × 장 구분 코드별 체결 건수 · 양을 하루 한 번 app.log에.
-   * 통합 실시간이 통합 1분봉(KRX + 넥스트레이드)과 같은 체결만 주는지 (KRX 시간외 단일가가 섞이는지) 실제 기록으로 맞춰 보려고
+   * 장 구분 기록 (0.57.0): 시간대(프리 · 정규 · 종가 · 애프터) × 거래소(K KRX · N 넥스트레이드) · 장 구분 코드별 체결 건수 · 양을 하루 한 번 app.log에.
+   * 모은 체결이 분봉(정규장 KRX · 앞뒤 넥스트레이드)과 같은 기준인지 실제 기록으로 맞춰 보려고
    */
   note(r) {
     const day = kstDay(r.t);
     if (this.diag && this.diag.day !== day) this.report();
     if (!this.diag) this.diag = { day, b: {} };
     const m = kstMin(r.t);
-    const key = `${r.c} ${m < 540 ? "프리" : m < 920 ? "정규" : m < 940 ? "종가" : "애프터"}:${r.k || "-"}`;
+    const key = `${r.c} ${m < 540 ? "프리" : m < 920 ? "정규" : m < 940 ? "종가" : "애프터"}:${r.x === 1 ? "N" : r.x === 0 ? "K" : ""}${r.k || "-"}`;
     const x = this.diag.b[key] ?? (Object.keys(this.diag.b).length < 80 ? (this.diag.b[key] = [0, 0]) : null);
     if (x) (x[0] += r.n || 1), (x[1] += r.q);
   }
@@ -272,7 +283,8 @@ export function krTail(rec, code, nowMs = Date.now()) {
 
 // ── 앱 전체에 하나: Rust 연결 · 거래 시간에만 구독 ──
 export const recorder = new KisRecorder({ put: (sym, rows) => invoke("fp_put", { sym, rows }), log: (s) => logInfo(s) });
-const conn = { key: null, ok: null, msg: "", codes: [], sent: "", demo: false };
+// cap = 한투가 받아 주는 실시간 종목 수 (넘쳐 본 뒤에만 안다, 0.57.1)
+const conn = { key: null, ok: null, msg: "", codes: [], sent: "", demo: false, cap: null };
 let started = false;
 
 // 키 상태는 sources/kis.js와 같이 바꾼다 (0.57.0: 국내 분봉을 한투에서 받을지가 이것으로 정해진다)
@@ -306,8 +318,18 @@ export async function deleteKey() {
   setSourceStatus("한투", "wait");
 }
 export const hasKey = () => conn.key === true;
-/** 화면에 보일 연결 상태 {key, ok, msg, codes, open} */
-export const kisState = () => ({ key: conn.key, ok: conn.ok, msg: conn.msg, codes: conn.codes.length, open: connectWindow(Date.now()) });
+/** 화면에 보일 연결 상태 {key, ok, msg, codes, live, cap, open}: codes = 보내는 종목 수, live = 실제로 받는 수 (한도 안) */
+export const kisState = () => ({
+  key: conn.key,
+  ok: conn.ok,
+  msg: conn.msg,
+  codes: conn.codes.length,
+  live: conn.cap != null ? Math.min(conn.cap, conn.codes.length) : conn.codes.length,
+  cap: conn.cap,
+  open: connectWindow(Date.now()),
+});
+/** 이 종목 체결을 실시간으로 받나 (한도 밖이면 false) */
+export const kisLive = (code) => conn.codes.includes(code) && (conn.cap == null || conn.codes.indexOf(code) < conn.cap);
 
 /** 앱 시작 때 한 번: getIds() = 볼 종목 id 목록 (관심종목 + 화면 칸) */
 export function startKis(getIds) {
@@ -316,8 +338,15 @@ export function startKis(getIds) {
   listen("kis-trades", (list) => recorder.trades(list));
   listen("kis-stream", (st) => {
     recorder.status(st ?? {});
+    if (st?.msg === "limit") {
+      // 한투 구독 한도 (0.57.1): 오류가 아니다. 앞(화면 칸)부터 그 수만큼만 받는다
+      if (conn.cap !== st.cap) logInfo(`[kis] 실시간 구독 한도 ${st.cap}종목 (보내는 ${conn.codes.length}종목 중 앞에서부터)`);
+      conn.cap = st.cap ?? conn.cap;
+      return;
+    }
     if (st?.code) {
-      if (!st.ok) console.warn(`[kis] ${st.code} 구독 못 함: ${st.msg}`);
+      // unsub = Rust가 푼 구독 (한도 밖으로 밀림 · 08:55 / 15:35 거래소 바꾸기): 위 recorder.status가 그 종목 저장을 멈췄다
+      if (!st.ok && st.msg !== "unsub") console.warn(`[kis] ${st.code} 구독 못 함: ${st.msg}`);
       return;
     }
     conn.ok = !!st?.ok;

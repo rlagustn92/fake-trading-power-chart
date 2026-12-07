@@ -7,6 +7,7 @@ import { SPLIT_ORDER, SPLIT_NAME } from "./grid.js";
 import { ask, confirmBox } from "./dialog.js";
 import { openGoto } from "./goto.js";
 import { describe } from "../core/symbols.js";
+import { kisFor, extFor } from "../sources/kis.js";
 
 /** 버튼 글자: 넓으면 full, 좁으면 short (툴바가 화면 밖으로 넘치지 않게, QA #22) */
 const lbl = (full, short) => [h("span.lbl-full", full), h("span.lbl-short", short)];
@@ -168,6 +169,8 @@ export function createToolbar(root, app) {
     const cc = c.cc;
     const basis = () => cc.basis ?? cfg.chart.price_basis;
     const daily = isDailyTf(c.tf);
+    // 한투로 받는 국내 주식은 프리·애프터 설정이 따로 (기본 켜짐 = 넥스트레이드 08:00~20:00, 0.57.1)
+    const krExt = kisFor(c.info);
     const scale = () => cc.scale ?? (daily ? cfg.chart.scale_daily : cfg.chart.scale_intraday);
     const type = () => cc.chart_type ?? cfg.chart.chart_type ?? "candle";
     // 레이아웃에 동기화 설정이 따로 있으면 그것이 실제로 쓰이니 그것을 보여 주고 바꾼다 (QA #8)
@@ -195,11 +198,12 @@ export function createToolbar(root, app) {
       { sep: true },
       {
         label: "프리·애프터 포함",
-        sub: "ETH",
+        sub: krExt ? "넥스트레이드" : "ETH",
         tip: "ext_hours",
-        on: () => !cfg.chart.regular_hours_only,
+        on: () => extFor(c.info, cfg.chart),
         onclick: () => {
-          cfg.chart.regular_hours_only = !cfg.chart.regular_hours_only;
+          if (krExt) cfg.chart.kr_regular_only = !(cfg.chart.kr_regular_only ?? false);
+          else cfg.chart.regular_hours_only = !cfg.chart.regular_hours_only;
           cfg.save();
           app.reloadAll();
         },

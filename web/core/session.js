@@ -48,7 +48,7 @@ export function tradingSpan(info, t = Date.now() / 1000, ext = false) {
   if (info.kind !== "us" && info.kind !== "kr" && info.kind !== "index" && info.kind !== "yield") return null;
   const { day, wd, sec } = localParts(info.tz, t);
   if (wd === 0 || wd === 6 || closed.has(`${info.id}|${day}`)) return null;
-  // 국내 주식 프리·애프터 (0.57.0, 한투 통합 분봉): 넥스트레이드 08:00 ~ 20:00. 부르는 쪽이 한투로 받는 종목일 때만 ext를 넘긴다
+  // 국내 주식 프리·애프터 (0.57.0, 한투 분봉): 넥스트레이드 08:00 ~ 20:00. 부르는 쪽이 한투로 받는 종목일 때만 ext를 넘긴다
   const full = ext && (info.kind === "us" || info.kind === "kr");
   const [a, b] = info.tz === "Asia/Seoul" ? (full && info.kind === "kr" ? [8 * H, 20 * H] : [9 * H, 15.5 * H]) : info.kind === "yield" ? [8 * H, 15 * H] : full ? [4 * H, 20 * H] : [9.5 * H, 16 * H];
   if (sec < a || sec >= b) return null;
@@ -57,7 +57,7 @@ export function tradingSpan(info, t = Date.now() / 1000, ext = false) {
 }
 
 /**
- * 국내 주식 프리·애프터까지 열려 있나 (0.57.0, 한투 통합): 평일 08:00 ~ 20:00 (앞뒤 1분 넉넉히), 쉬는 날로 본 날은 아니오.
+ * 국내 주식 프리·애프터까지 열려 있나 (0.57.0, 한투 넥스트레이드): 평일 08:00 ~ 20:00 (앞뒤 1분 넉넉히), 쉬는 날로 본 날은 아니오.
  * 한투로 받는 국내 주식 분봉 칸은 이 시간에 이어 받는다 (marketOpen은 정규장 09:00 ~ 15:45)
  */
 export function krExtOpen(info, t = Date.now() / 1000) {

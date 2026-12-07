@@ -13,7 +13,7 @@ import * as BN from "../sources/binance.js";
 import * as OK from "../sources/okx.js";
 import * as TS from "../sources/toss.js";
 import * as KIS from "../sources/kis.js";
-import { recorder as kisRec, krTail } from "../flow/kis.js";
+import { recorder as kisRec, krTail, keepTrade as kisKeep } from "../flow/kis.js";
 import * as db from "./db.js";
 import { isDailyTf, isLongTf, TIMEFRAMES, TF_SEC, splitList } from "./bars.js";
 import * as H from "./holes.js";
@@ -712,7 +712,7 @@ export function createData(cfg) {
   setTimeout(pollAlpacaQuotes, 1000);
 
   // ── 한투 실시간 체결 (0.57.0, flow/kis.js가 연결): 국내 주식 현재가 + 보이는 국내 분봉 칸의 지금 봉 ──
-  // 통합(KRX + 넥스트레이드)이라 프리 08:00 ~ 애프터 20:00에도 움직인다. 토스는 정규장만 본다
+  // 정규장은 KRX, 앞뒤는 넥스트레이드 체결이라 (0.57.1) 프리 08:00 ~ 애프터 20:00에도 움직인다. 토스는 정규장만 본다
   const kisLast = new Map(); // 종목 id → 마지막으로 한투 체결을 받은 때 (ms)
   function krIdOf(code) {
     for (const id of watch) if (id.startsWith(`${code}.`)) return id;
@@ -722,7 +722,7 @@ export function createData(cfg) {
   listen("kis-trades", (list) => {
     const by = new Map(); // 코드 → {p: 마지막 가격, t, hi, lo}
     for (const r of list ?? []) {
-      if (!(r?.p > 0) || !r.c) continue;
+      if (!(r?.p > 0) || !r.c || !kisKeep(r)) continue; // 정규장은 KRX 체결만, 앞뒤는 넥스트레이드만 (0.57.1, 봉과 같은 기준)
       const x = by.get(r.c);
       if (!x) by.set(r.c, { p: r.p, t: r.t, hi: r.p, lo: r.p });
       else {

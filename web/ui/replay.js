@@ -11,6 +11,7 @@ import { h, segment } from "./dom.js";
 import { ymd, DAY } from "../core/tz.js";
 import * as db from "../core/db.js";
 import { baseTf } from "../core/intraday.js";
+import { extFor } from "../sources/kis.js";
 import { isDailyTf } from "../core/bars.js";
 
 const SPEEDS = [1, 2, 5, 10, 30];
@@ -148,7 +149,7 @@ export function createReplay(root, { cfg, grid, gridBox, toast, onChange, onPrep
   async function randomTime(cell) {
     const info = cell.info;
     const daily = isDailyTf(cell.tf);
-    const base = daily ? "1D" : baseTf(info, cell.tf, !(cfg.chart.regular_hours_only ?? true));
+    const base = daily ? "1D" : baseTf(info, cell.tf, extFor(info, cfg.chart));
     if (!base) return null;
     const [a, m] = await Promise.all([db.range(info.id, base), daily ? null : db.range(info.id, "1m")]);
     if (!a) return null;

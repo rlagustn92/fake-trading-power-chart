@@ -207,16 +207,59 @@ export async function ensureYahooIntraday(info, tf, { before = null } = {}) {
   return total;
 }
 
-// ── 한투 국내 분봉 (0.57.0) ──
-// 사용자 결정 (2026-12-07): 국내 주식 분봉은 한투 통합(KRX + 넥스트레이드) 1분봉으로 → 프리(08:00) · 애프터(~20:00)까지.
-// 저장: 1m = 한투 1분봉 그대로, 5m = 그 1분봉을 묶은 것 (프리·애프터 포함),
+// ── 한투 국내 분봉 (0.57.0 · 0.57.1) ──
+// 사용자 결정 (2026-12-07): 국내 주식 분봉은 한투 1분봉으로 → 프리(08:00) · 애프터(~20:00)까지.
+// 0.57.1 (사용자: "정규장은 KRX"): 두 줄로 받아 시각으로 나눠 합친다 (kisMarketAt).
+//   정규장 09:00~15:30 (KR_RTH) = KRX(J) 1분봉 → 야후 · 토스 차트와 같은 봉
+//     (12/1~12/4 삼성전자 · 하이닉스 대조: 5분 · 1시간봉 거래량 1.000배, 가격은 야후 자료가 빈 15시 봉 말고 같음)
+//   프리 08:00~08:49 · 애프터 15:40~19:59 = 넥스트레이드(NX) 1분봉. 넥스트레이드에 없는 종목은 NX가 빈 목록으로 답한다 (오류 아님).
+//   0.57.0은 통합(UN) 한 줄이었다 → 정규장 봉에 넥스트레이드 체결이 섞여 거래량 1.4~1.5배, 5분봉 종가 약 30%가 조금씩 달랐다.
+//   J는 16:00~19:59에도 1분마다 행을 주고, NX는 정규장에도 행을 준다 → 시각에 맞는 쪽 행만 쓴다.
+// 저장: 1m = 위 두 줄 합친 것, 5m = 그 1분봉을 묶은 것 (프리·애프터 포함),
 //       1h = 정규장(KR_RTH)만 묶은 것 = 예전 야후 1시간봉과 같은 뜻 → 그 앞 2년치 야후 1시간봉과 그대로 이어진다.
-// 메타 `종목|kis` = {from, to, end?}: from ~ to는 한투 1분봉이 빈틈없이 있음 (to = 마지막으로 받은 1분, 아직 자라는 중일 수 있어 다음에 다시 받는다),
-// end = 한투에 그보다 옛날이 없다 (약 1년).
-export const KIS_FIRST_DAYS = 10; // 처음 여는 종목: 최근 10일 (거래일 약 7일 = 요청 약 40번, 1초에 한 번. 첫 쪽은 바로 보인다)
+// 메타 `종목|kis` = {from, to, end?, v}: from ~ to는 두 줄 다 빈틈없이 받음 (to = 마지막으로 받은 1분, 아직 자라는 중일 수 있어 다음에 다시 받는다),
+// end = 한투에 그보다 옛날이 없다 (약 1년), v = KIS_V (v가 없으면 0.57.0 통합 범위 → 다시 받는다).
+export const KIS_FIRST_DAYS = 10; // 처음 여는 종목: 최근 10일 (거래일 약 7일 = 요청 약 50번, 1초에 한 번. 첫 쪽은 바로 보인다)
 const KIS_MAX_GAP = 30 * DAY; // 이보다 오래 꺼 뒀으면 최근 10일만 받고 그 사이는 비워 둔다 (📥로 채운다)
 export const KIS_DEPTH_DAYS = 365; // 한투가 주는 가장 옛날 (약 1년: 2026-12-07에 2025-12-01까지 나옴)
 const KIS_PAGE = 120; // 한 번에 오는 1분봉 수
+export const KIS_V = 2; // 0.57.1: 정규장 KRX + 프리·애프터 넥스트레이드
+// 줄마다 건너뛸 때 닿는 끝 1분: KRX는 15:39 (종가 동시호가 봉은 보통 15:30이지만 늦어지기도 한다: 2026-11-30 삼성전자 15:32),
+// 넥스트레이드는 08:59 (프리는 08:49 봉까지지만 넉넉히). 그 사이 1분은 원래 비어 있어 요청이 늘지 않는다
+const J_LAST = 15 * 3600 + 39 * 60;
+const NX_PRE_LAST = 8 * 3600 + 59 * 60;
+
+/** 이 1분(시작 t)은 어느 시장 1분봉을 쓰나: 정규장(KR_RTH, 09:00 ~ 15:40 전)은 KRX "J", 그 밖은 넥스트레이드 "NX" */
+export function kisMarketAt(t) {
+  const s = (((t + 9 * 3600) % DAY) + DAY) % DAY;
+  return s >= KR_RTH[0] && s < KR_RTH[1] ? "J" : "NX";
+}
+
+/**
+ * 한 쪽(가장 옛날 1분 oldest)을 받은 뒤 그 줄이 다음에 물을 시각. 안 쓰는 시간대는 건너뛰어 요청을 아낀다:
+ * KRX(J)는 15:39 뒤 → 그날 15:39, 09:00 전 → 전날 15:39 · 넥스트레이드(NX)는 09:00 ~ 15:40 전 → 그날 08:59
+ */
+export function kisNextAt(market, oldest) {
+  const x = oldest - 60;
+  const day = Math.floor((x + 9 * 3600) / DAY) * DAY - 9 * 3600; // 그날 0시 (한국)
+  const s = x - day;
+  if (market === "J") {
+    if (s > J_LAST) return day + J_LAST;
+    if (s < KR_RTH[0]) return day - DAY + J_LAST;
+    return x;
+  }
+  if (s >= KR_RTH[0] && s < KR_RTH[1]) return day + NX_PRE_LAST;
+  return x;
+}
+
+/** [a, b] (유닉스 초) 안에 그 시장 시간의 1분이 있나 (주말은 따지지 않는다: 물어보면 빈 답일 뿐) */
+export function kisMarketBetween(market, a, b) {
+  if (b < a) return false;
+  if (b - a >= DAY || kisMarketAt(a) === market) return true;
+  const open = market === "J" ? KR_RTH[0] : KR_RTH[1]; // 그 시장 시간이 시작하는 시각 (J 09:00 · NX 15:40)
+  const day = Math.floor((a + 9 * 3600) / DAY) * DAY - 9 * 3600;
+  return [day + open, day + DAY + open].some((x) => x > a && x <= b);
+}
 
 /** 1분봉 → 5분봉(전부) · 1시간봉(정규장만). 한국 시각 정시 = UTC 정시라 9시 기준으로 묶으면 정시마다 끊긴다 */
 export function kisDerive(rows) {
@@ -226,77 +269,119 @@ export function kisDerive(rows) {
   };
 }
 
-/** 1분봉 [a, b)를 다시 묶어 5분봉 · 1시간봉에 저장 (앞뒤 1시간 경계까지 넓혀 읽는다 → 끝 묶음이 반쪽이 되지 않게) */
-async function deriveKis(id, a, b) {
+/**
+ * 시작 시각이 [a, b)인 5분 · 1시간 묶음만 1분봉으로 다시 만들어 저장 (0.57.1).
+ * a 앞에서 시작하는 묶음은 아직 앞부분을 못 받았을 수 있어 건드리지 않는다 → 반쪽 묶음이 저장된 봉(야후 · 전에 만든 것)을 덮지 않는다.
+ * (0.57.0은 받다 멈춘 자리 · 1년 끝에서 묶음 하나를 반쪽으로 덮을 수 있었다)
+ */
+export async function deriveKis(id, a, b) {
   const rows = await db.getBars(id, "1m", { after: Math.floor(a / 3600) * 3600, before: Math.ceil(b / 3600) * 3600, limit: 200000 });
   const { m5, h1 } = kisDerive(rows);
-  await db.putBars(id, "5m", m5);
-  await db.putBars(id, "1h", h1);
+  const inside = (k) => k.t >= a && k.t < b;
+  await db.putBars(id, "5m", m5.filter(inside));
+  await db.putBars(id, "1h", h1.filter(inside));
 }
 
-/** 범위 메타 고치기 (이어 받기와 📥 옛날 받기가 같이 돌 수 있어서 쓰기 직전에 다시 읽어 합친다) */
+/** 범위 메타 고치기 (이어 받기와 📥 옛날 받기가 같이 돌 수 있어서 쓰기 직전에 다시 읽어 합친다). fresh = 새로 (합치지 않음) */
 async function saveKisCov(id, patch) {
-  const cur = (await db.metaGet(`${id}|kis`)) ?? {};
-  const next = { ...cur, ...patch };
+  const cur = patch.fresh ? {} : (await db.metaGet(`${id}|kis`)) ?? {};
+  const next = { ...cur, ...patch, v: KIS_V };
   if (cur.from != null && patch.from != null && patch.keepFrom) next.from = Math.min(cur.from, patch.from);
   delete next.keepFrom;
+  delete next.fresh;
+  if (!next.end) delete next.end;
   await db.metaSet(`${id}|kis`, next);
   return next;
 }
 
 /**
- * 한투 1분봉 이어 받기: 지금부터 거꾸로 120개씩, 저장된 끝(to)에 닿을 때까지 (처음이거나 30일 넘게 꺼 뒀으면 최근 10일).
+ * 한투 1분봉 두 줄(KRX · 넥스트레이드)을 at부터 거꾸로 stopAt까지 (0.57.1).
+ * 물을 시각이 더 최근인 줄을 먼저 → 두 줄이 같이 내려간다. 쪽마다 1분봉을 저장하고,
+ * 두 줄 다 받은 곳(cover = 두 줄 끝 중 늦은 쪽)이 내려온 만큼만 5분 · 1시간봉을 다시 만든다 (deriveKis).
+ * 그 사이에 자기 시장 1분이 없는 줄은 묻지 않는다 (장중 이어 받기에 넥스트레이드 요청을 아낀다).
+ * lastResort(e, lane) → true면 그 오류를 "그 줄은 더 옛날이 없음"으로 본다.
+ * 반환 {n, pages, cover, newest, end}: cover ~ at은 두 줄 다 받음 · end = KRX 줄이 한투 끝(약 1년)에 닿음. 오류에는 e.cover를 붙여 던진다
+ */
+export async function walkKis(id, code, { at, stopAt, urgent = false, stop = () => false, onPage = () => {}, lastResort = null, maxPages = Infinity }) {
+  const lanes = ["J", "NX"].map((m) => ({ m, at, oldest: at + 60, done: !kisMarketBetween(m, stopAt, at) }));
+  for (const l of lanes) if (l.done) l.oldest = -Infinity;
+  let cover = at + 60;
+  let n = 0;
+  let pages = 0;
+  let newest = null;
+  let end = false;
+  while (pages < maxPages && !stop()) {
+    const floor = Math.max(stopAt, lanes[0].done ? lanes[0].oldest : -Infinity); // KRX가 끝났으면 넥스트레이드도 거기까지만
+    const open = lanes.filter((l) => !l.done && l.oldest > floor);
+    if (!open.length) break;
+    const l = open.reduce((x, y) => (y.at > x.at ? y : x));
+    let rows;
+    try {
+      rows = (await KIS.minutesAt(code, l.at, { market: l.m, urgent })).filter((k) => k.t <= l.at);
+    } catch (e) {
+      if (!lastResort?.(e, l)) throw Object.assign(e instanceof Error ? e : new Error(String(e)), { cover });
+      rows = [];
+    }
+    pages++;
+    const keep = rows.filter((k) => kisMarketAt(k.t) === l.m);
+    if (keep.length) {
+      await db.putBars(id, "1m", keep);
+      n += keep.length;
+      newest = Math.max(newest ?? 0, keep[keep.length - 1].t);
+    }
+    if (rows.length < KIS_PAGE) {
+      // 더 옛날이 없음: 넥스트레이드 줄 = 그 앞은 넥스트레이드 1분봉이 없음 (안 올라간 종목 · 생기기 전), KRX 줄 = 한투 끝 (약 1년)
+      l.done = true;
+      if (l.m === "NX") l.oldest = -Infinity;
+      else {
+        if (rows.length) l.oldest = rows[0].t;
+        end = true;
+      }
+    } else {
+      l.oldest = rows[0].t;
+      l.at = kisNextAt(l.m, rows[0].t);
+    }
+    const c = Math.max(lanes[0].oldest, lanes[1].oldest);
+    if (c < cover) {
+      await deriveKis(id, c, cover);
+      cover = c;
+    }
+    await onPage({ oldest: cover, pages });
+  }
+  return { n, pages, cover, newest, end };
+}
+
+/**
+ * 한투 1분봉 이어 받기: 지금부터 거꾸로, 저장된 끝(to)에 닿을 때까지 (처음이거나 30일 넘게 꺼 뒀으면 최근 10일).
  * onPage({oldest, pages, first}) = 한 쪽 저장할 때마다. 반환 {n: 받은 1분봉 수, pages, wide: 끝부분보다 앞까지 고쳤나}
  */
 export async function ensureKis(info, { onPage = () => {} } = {}) {
   const code = KIS.codeOf(info);
   if (!code) return { n: 0, pages: 0, wide: false };
-  const cov = await db.metaGet(`${info.id}|kis`);
+  let cov = await db.metaGet(`${info.id}|kis`);
   const t = now();
+  // 0.57.0(통합 UN)으로 받은 범위는 다시 받는다 (같은 1분 · 묶음은 덮어쓴다). 그 범위가 10일보다 길면 30일까지
+  const old = cov && cov.v !== KIS_V ? cov : null;
+  if (old) cov = null;
   const cont = cov?.to != null && cov.to >= t - KIS_MAX_GAP;
-  const stopAt = cont ? cov.to : t - KIS_FIRST_DAYS * DAY;
-  let at = t;
-  let n = 0;
-  let pages = 0;
-  let oldest = null;
-  let newest = null;
-  let end = false;
-  while (pages < 400) {
-    const rows = (await KIS.minutesAt(code, at, { urgent: true })).filter((k) => k.t <= at);
-    pages++;
-    if (!rows.length) {
-      end = oldest != null || !cont; // 처음 받는데 아무것도 없으면 = 한투에 이 종목 분봉이 없다
-      break;
-    }
-    await db.putBars(info.id, "1m", rows);
-    await deriveKis(info.id, rows[0].t, rows[rows.length - 1].t + 60);
-    n += rows.length;
-    oldest = rows[0].t;
-    newest = Math.max(newest ?? 0, rows[rows.length - 1].t);
-    onPage({ oldest, pages, first: !cont });
-    if (oldest <= stopAt) break;
-    if (rows.length < KIS_PAGE) {
-      end = true; // 한투에 더 옛날이 없다 (새로 상장한 종목)
-      break;
-    }
-    at = oldest - 60;
-  }
-  if (newest == null) return { n: 0, pages, wide: false };
+  const stopAt = cont ? cov.to : Math.max(t - KIS_MAX_GAP, Math.min(t - KIS_FIRST_DAYS * DAY, old?.from ?? Infinity));
+  const r = await walkKis(info.id, code, { at: t, stopAt, urgent: true, maxPages: 800, onPage: (p) => onPage({ ...p, first: !cont }) });
+  if (r.newest == null) return { n: 0, pages: r.pages, wide: false };
   // 저장된 끝까지 닿았으면 원래 범위에 이어 붙이고, 아니면 이번에 받은 곳부터 새로
-  const joined = cont && oldest <= cov.to;
-  await saveKisCov(info.id, joined ? { from: oldest, to: newest, keepFrom: true } : { from: oldest, to: newest, end: end || undefined });
-  return { n, pages, wide: pages > 1 || !joined };
+  const joined = cont && r.cover <= cov.to;
+  await saveKisCov(info.id, joined ? { from: r.cover, to: Math.max(r.newest, cov.to), keepFrom: true } : { from: r.cover, to: r.newest, end: r.end, fresh: true });
+  return { n: r.n, pages: r.pages, wide: r.pages > 2 || !joined };
 }
 
 /**
- * 📥 한투 옛날 1분봉: 지금 있는 범위(from) 앞을 days일 전까지 (최대 약 1년). 뒷줄로 1초에 한 번씩이라 1년이면 20~25분.
+ * 📥 한투 옛날 1분봉: 지금 있는 범위(from) 앞을 days일 전까지 (최대 약 1년). 뒷줄로 1초에 한 번씩이라 1년이면 30~40분.
  * onProgress(0~1, 글자), stop() → 멈춤 (다음에 이어서). 반환: 받은 1분봉 수
  */
 export async function backfillKis(info, { days = KIS_DEPTH_DAYS, onProgress = () => {}, stop = () => false } = {}) {
   const code = KIS.codeOf(info);
   if (!code) return 0;
   let cov = await db.metaGet(`${info.id}|kis`);
-  if (!cov?.from) {
+  if (!cov?.from || cov.v !== KIS_V) {
     await ensureKis(info);
     cov = await db.metaGet(`${info.id}|kis`);
     if (!cov?.from) return 0;
@@ -304,46 +389,28 @@ export async function backfillKis(info, { days = KIS_DEPTH_DAYS, onProgress = ()
   const t = now();
   const target = t - Math.min(days, KIS_DEPTH_DAYS) * DAY;
   if (cov.end || cov.from <= target) return onProgress(1, "다 받았어요"), 0;
-  let at = cov.from - 60;
-  let from = cov.from;
-  let n = 0;
-  let pages = 0;
-  let end = false;
   const day = (x) => new Date((x + 9 * 3600) * 1000).toISOString().slice(0, 10);
-  while (at > target && !stop()) {
-    let rows;
-    try {
-      rows = (await KIS.minutesAt(code, at)).filter((k) => k.t <= at);
-    } catch (e) {
-      // 1년보다 옛날을 물으면 한투가 오류로 답할 수 있다 → 거기를 끝으로 본다 (인터넷 · 한도 문제는 그대로 던진다)
-      if (pages > 0 && t - at > (KIS_DEPTH_DAYS - 20) * DAY && !/EGW00201|EGW00133|요청 실패|no_key/.test(String(e?.message ?? e))) {
-        end = true;
-        break;
-      }
-      await saveKisCov(info.id, { from, keepFrom: true });
-      throw e;
-    }
-    pages++;
-    if (!rows.length) {
-      end = true;
-      break;
-    }
-    await db.putBars(info.id, "1m", rows);
-    await deriveKis(info.id, rows[0].t, rows[rows.length - 1].t + 60);
-    n += rows.length;
-    from = rows[0].t;
-    at = from - 60;
-    if (pages % 10 === 0) await saveKisCov(info.id, { from, keepFrom: true });
-    onProgress(Math.min(0.99, (t - from) / (t - target)), `${day(from)}까지`);
-    if (rows.length < KIS_PAGE) {
-      end = true;
-      break;
-    }
+  let r;
+  try {
+    r = await walkKis(info.id, code, {
+      at: cov.from - 60,
+      stopAt: target,
+      stop,
+      // 1년보다 옛날을 물으면 한투가 오류로 답할 수도 있다 → 그 줄은 끝으로 본다 (인터넷 · 한도 문제는 그대로 던진다)
+      lastResort: (e, l) => t - l.at > (KIS_DEPTH_DAYS - 20) * DAY && !/EGW00201|EGW00133|요청 실패|no_key/.test(String(e?.message ?? e)),
+      onPage: async ({ oldest, pages }) => {
+        if (pages % 10 === 0) await saveKisCov(info.id, { from: oldest, keepFrom: true });
+        onProgress(Math.min(0.99, (t - oldest) / (t - target)), `${day(oldest)}까지`);
+      },
+    });
+  } catch (e) {
+    if (e?.cover != null && e.cover < cov.from) await saveKisCov(info.id, { from: e.cover, keepFrom: true });
+    throw e;
   }
-  await saveKisCov(info.id, { from, keepFrom: true, ...(end ? { end: true } : {}) });
-  onProgress(1, stop() ? "멈췄어요 (다시 누르면 이어서 받아요)" : end ? "한투에 있는 만큼 다 받았어요 (약 1년)" : "다 받았어요");
-  if (n) logInfo(`[kis] ${info.id} 옛날 1분봉 ${n}개 (${pages}번) · ${day(from)}부터`);
-  return n;
+  await saveKisCov(info.id, { from: r.cover, keepFrom: true, ...(r.end ? { end: true } : {}) });
+  onProgress(1, stop() ? "멈췄어요 (다시 누르면 이어서 받아요)" : r.end ? "한투에 있는 만큼 다 받았어요 (약 1년)" : "다 받았어요");
+  if (r.n) logInfo(`[kis] ${info.id} 옛날 1분봉 ${r.n}개 (${r.pages}번) · ${day(r.cover)}부터`);
+  return r.n;
 }
 
 /**

@@ -330,7 +330,7 @@ export const EXPLAIN = {
   basis_raw: { name: "Unadjusted", ko: "실제 거래가", one: "그날 실제로 사고팔던 가격 그대로예요.", read: "분할한 날 가격이 뚝 끊겨 보여요. (TQQQ 첫날 83.05)" },
   scale_log: { name: "Logarithmic Scale", ko: "로그 눈금", one: "같은 %만큼 오르면 같은 높이로 보여요.", read: "수십·수백 배 오른 종목을 처음부터 볼 때 꼭 켜요." },
   scale_pct: { name: "Percentage Scale", ko: "% 눈금", one: "화면 맨 왼쪽 봉을 0%로 놓고 몇 % 변했는지 보여요.", read: "여러 종목 수익률을 비교할 때 좋아요." },
-  ext_hours: { name: "Extended Trading Hours (ETH)", ko: "프리·애프터 포함", one: "정규장 앞뒤 시간외 거래도 보여요. 미국 04:00~20:00, 국내는 한투 키가 있으면 넥스트레이드 08:00~20:00.", read: "끄면 정규장만 보여요(RTH). 국내 정규장 = 09:00~15:30 (종가 단일가 포함)." },
+  ext_hours: { name: "Extended Trading Hours (ETH)", ko: "프리·애프터 포함", one: "정규장 앞뒤 시간외 거래도 보여요. 미국 04:00~20:00. 국내는 한투 키가 있으면 넥스트레이드 08:00~20:00 (국내는 기본으로 켜져 있고, 미국과 따로 켜고 꺼요).", read: "끄면 정규장만 보여요(RTH). 국내 정규장 = 09:00~15:30 (종가 단일가 포함) = KRX 봉, 그 앞뒤는 넥스트레이드 봉." },
   replay: { name: "Bar Replay", ko: "바 리플레이", one: "과거 한 시점부터 봉을 하나씩 다시 재생해요.", read: "그때 나라면 어떻게 했을지 연습할 때 써요." },
   session_breaks: { name: "Session Breaks", ko: "세션 구분선", one: "날짜가 바뀌는 곳에 옅은 세로선을 그어요.", read: "분봉에서 하루가 어디서 시작하는지 보기 쉬워요." },
 };

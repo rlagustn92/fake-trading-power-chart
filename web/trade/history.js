@@ -246,7 +246,7 @@ export async function chartCoverage(info) {
     all = (await db.metaGet(`${info.id}|5m|listed`)) === 1;
     src = "binance";
   } else if (KIS.kisFor(info)) {
-    // 국내 주식 + 한투 (0.57.0): 한투 통합 1분봉 약 1년 (프리·애프터 포함) → 그보다 옛날은 토스 (정규장만, 토스 키가 있으면)
+    // 국내 주식 + 한투 (0.57.0 · 0.57.1): 한투 1분봉 약 1년 (정규장 KRX · 프리·애프터 넥스트레이드) → 그보다 옛날은 토스 (정규장만, 토스 키가 있으면)
     const cov = await db.metaGet(`${info.id}|kis`);
     const toss = canToss(info) ? await db.metaGet(`${info.id}|toss_from`) : null;
     first = Math.min(cov?.from ?? now, toss || Infinity, (await db.range(info.id, "1m"))?.first ?? now);
@@ -267,7 +267,7 @@ export async function chartCoverage(info) {
 
 /** 차트 봉을 지금부터 years년 전까지 (이미 있는 가장 옛 봉 앞부터 이어서). onProgress(0~1, 글자), stop() → 멈춤. 반환: 새로 받은 봉 수 */
 export async function backfillChart(info, { years = CHART_STEP, onProgress = () => {}, stop = () => false } = {}) {
-  // 국내 주식 + 한투: 한투 1분봉을 1년 전까지 먼저 (1초에 한 번이라 1년이면 20분쯤) → 더 옛날은 토스
+  // 국내 주식 + 한투: 한투 1분봉을 1년 전까지 먼저 (1초에 한 번이라 1년이면 30분쯤) → 더 옛날은 토스
   if (KIS.kisFor(info)) {
     const days = years * 365;
     let n = await backfillKis(info, { days, onProgress: (f, text) => onProgress(canToss(info) && days > KIS_DEPTH_DAYS ? f / 2 : f, `한투 ${text}`), stop });

@@ -195,15 +195,16 @@ def cmd(name, a, raw=None, headers=None):
             return {"saved": False, "hint": None}, False
         raise RuntimeError("no_key: 개발 서버에서는 알파카를 쓰지 않아요")
     # 한투 실시간 체결 (0.56.0): 키 · 웹소켓은 EXE(Rust kis.rs)에서만. 개발 서버는 "키 없음"으로 흉내
-    # 한투 1분봉 (0.57.0): tools/dev-data/kis/<종목코드>.json ([{t,o,h,l,c,v}...], 시간순)이 있으면 "키 있음"으로 그 봉을 준다 (시험용)
+    # 한투 1분봉 (0.57.0 · 0.57.1): tools/dev-data/kis/<종목코드>.<J|NX>.json ([{t,o,h,l,c,v}...], 시간순)이 있으면 "키 있음"으로 그 봉을 준다 (시험용)
+    # J = KRX, NX = 넥스트레이드. 진짜 한투처럼 그 시각까지 최신 120개 (시장에 맞지 않는 시각 행도 그대로 있다 → 앱이 시각으로 고른다)
     if name.startswith("kis_"):
         kis_dir = DATA / "kis"
         if name == "kis_key_status":
             fake = kis_dir.is_dir() and any(kis_dir.glob("*.json"))
             return {"saved": fake, "hint": "개발용" if fake else None, "demo": False}, False
         if name == "kis_minutes":
-            code, date, hour = a.get("code"), a.get("date"), a.get("hour")
-            for k, v in (("code", code), ("date", date), ("hour", hour)):
+            code, date, hour, market = a.get("code"), a.get("date"), a.get("hour"), a.get("market")
+            for k, v in (("code", code), ("date", date), ("hour", hour), ("market", market)):
                 if not isinstance(v, str):
                     raise RuntimeError(f"invalid args `{k}` for command `kis_minutes`: invalid type, expected a string")
             ok = len(code) == 6 and all(c.isdigit() or ("A" <= c <= "Z") for c in code) and len(date) == 8 and date.isdigit() and len(hour) == 6 and hour.isdigit()
@@ -213,7 +214,9 @@ def cmd(name, a, raw=None, headers=None):
                 cut = None
             if cut is None:
                 raise RuntimeError("종목코드 · 날짜 · 시각 형식이 올바르지 않아요")
-            f = kis_dir / f"{code}.json"
+            if market not in ("J", "NX"):
+                raise RuntimeError("시장은 J(KRX) · NX(넥스트레이드)만 돼요")
+            f = kis_dir / f"{code}.{market}.json"
             if not f.exists():
                 if not (kis_dir.is_dir() and any(kis_dir.glob("*.json"))):
                     raise RuntimeError("no_key")

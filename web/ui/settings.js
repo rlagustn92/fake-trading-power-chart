@@ -51,6 +51,12 @@ export function createSettings(root, app) {
       cfg.save();
       app.redrawAll();
     };
+    // 정규장만 / 프리·애프터: 읽는 저장 봉이 달라질 수 있어서 (한투 국내 1시간봉 = 5분봉에서) 다시 읽는다 (0.57.1, 보기 ▾와 같게)
+    const setReload = (k) => (v) => {
+      c[k] = v;
+      cfg.save();
+      app.reloadAll();
+    };
     return [
       // 한국식·미국식 (0.13.0, 사용자 요청: "한국놈들식 미국놈들식 자유자재로")
       row(
@@ -66,8 +72,10 @@ export function createSettings(root, app) {
       note("수정주가 = 분할·병합을 반영해 처음부터 이어지는 가격(TradingView 기본). 칸마다 보기 ▾에서 따로 바꿀 수도 있어요."),
       row("일·주봉 눈금", segment([["log", "로그"], ["normal", "일반"], ["pct", "%"]], () => c.scale_daily, set("scale_daily"))),
       row("분봉 눈금", segment([["normal", "일반"], ["log", "로그"], ["pct", "%"]], () => c.scale_intraday, set("scale_intraday"))),
-      row("주식 분봉", segment([[true, "정규장만"], [false, "프리·애프터 포함"]], () => c.regular_hours_only, set("regular_hours_only"))),
-      note("미국 04:00~20:00 (알파카·야후). 국내는 한투 키가 있으면 넥스트레이드 08:00~20:00까지 (없으면 정규장만 있어요)"),
+      row("미국 주식 분봉", segment([[true, "정규장만"], [false, "프리·애프터 포함"]], () => c.regular_hours_only, setReload("regular_hours_only"))),
+      note("프리·애프터 = 04:00~20:00 (알파카·야후)"),
+      row("국내 주식 분봉 (한투)", segment([[false, "넥스트레이드 포함"], [true, "정규장만"]], () => c.kr_regular_only ?? false, setReload("kr_regular_only"))),
+      note("한투 키가 있을 때: 정규장 09:00~15:30은 KRX 봉(야후·토스와 같음), 그 앞뒤 08:00~08:50 · 15:40~20:00은 넥스트레이드 봉. 키가 없으면 정규장만 있어요"),
       row("분할·병합 표시", toggle(() => c.show_split_markers, set("show_split_markers"))),
       row("세션 구분선", toggle(() => c.session_breaks, set("session_breaks"))),
       row("심리 지표 설명", toggle(() => c.show_sentiment_events, set("show_sentiment_events")), note("VIX·풋/콜·공포탐욕에 단계 색 띠와 과거 사건 표시")),
@@ -161,7 +169,7 @@ export function createSettings(root, app) {
     };
     paintToss();
 
-    // ── 한투 (국내 주식 실시간 체결 → 풋프린트 0.56.0, 통합 분봉 0.57.0) ──
+    // ── 한투 (국내 주식 실시간 체결 → 풋프린트 0.56.0, 분봉 0.57.0, KRX · 넥스트레이드 나눠 받기 0.57.1) ──
     const kisBox = h("div");
     const paintKis = async () => {
       const s = await KIS.keyStatus();
@@ -195,7 +203,15 @@ export function createSettings(root, app) {
                 h("b", `${s.hint ?? "••••"}${s.demo ? " (모의)" : ""}`),
                 h("button", { onclick: async () => { if (await confirmBox("한투 키를 지울까요?", "이 PC에서만 지워져요. 모아 둔 풋프린트는 그대로예요.", { ok: "지우기", danger: true })) { await KIS.deleteKey(); paintKis(); } } }, "키 지우기")
               ),
-              note(st.open ? (st.ok ? `지금 모으는 중: 관심종목 · 화면 칸의 국내 주식 ${st.codes}개` : "거래 시간이에요 · 곧 연결해요") : "거래 시간 밖이에요 · 평일 08:00~20:00에 앱을 켜 두면 체결을 모아요"),
+              note(
+                st.open
+                  ? st.ok
+                    ? st.cap != null && st.codes > st.cap
+                      ? `지금 모으는 중: 국내 주식 ${st.live}개 (한투 실시간 한도 ${st.cap}종목 · 화면 칸 종목부터, 나머지 ${st.codes - st.live}개는 못 받아요)`
+                      : `지금 모으는 중: 화면 칸 · 관심종목의 국내 주식 ${st.codes}개`
+                    : "거래 시간이에요 · 곧 연결해요"
+                  : "거래 시간 밖이에요 · 평일 08:00~20:00에 앱을 켜 두면 체결을 모아요"
+              ),
             ]
           : [row("앱키", idIn), row("앱시크릿", secIn), row("키 종류", demoSeg), h("div.set-row", save), out]),
         h(
@@ -203,9 +219,9 @@ export function createSettings(root, app) {
           "🔐 키는 이 PC의 Windows 자격 증명 관리자에만 저장돼요(파일 · 로그에 없음).",
           h(
             "ul",
-            h("li", "앱이 한투에 부르는 것은 세 가지뿐이에요: 접근 토큰 · 국내주식 1분봉 조회(통합 = KRX + 넥스트레이드) · 실시간 체결가(통합). 주문 · 잔고 · 계좌 주소는 앱 안에 아예 없고, 들어가면 시험이 실패하게 막아 뒀어요."),
-            h("li", "국내 주식 분봉(1분 · 5분 · 1시간…)은 한투 1분봉으로 그려요. 약 1년 전까지 있고, 프리(08:00) · 애프터(~20:00)는 보기 ▾ '프리·애프터 포함'을 켜면 보여요. 한투는 1초에 한 번만 받아서 1년치는 💰 창 '📥 한투 1년치 받기'로 20분쯤 걸려요."),
-            h("li", "한투는 지난 체결을 주지 않아요 → 앱을 켜 둔 동안(평일 08:00~20:00) 관심종목과 화면 칸의 국내 주식(최대 40개)을 1분 조각으로 PC에 쌓아요. 껐던 사이는 비어요."),
+            h("li", "앱이 한투에 부르는 것은 세 가지뿐이에요: 접근 토큰 · 국내주식 1분봉 조회(KRX · 넥스트레이드) · 실시간 체결가(KRX · 넥스트레이드). 주문 · 잔고 · 계좌 주소는 앱 안에 아예 없고, 들어가면 시험이 실패하게 막아 뒀어요."),
+            h("li", "국내 주식 분봉(1분 · 5분 · 1시간…)은 한투 1분봉으로 그려요. 정규장 09:00~15:30은 KRX 봉(야후 · 토스와 같은 값), 그 앞뒤 08:00~08:50 · 15:40~20:00은 넥스트레이드 봉이에요. 약 1년 전까지 있고, 프리 · 애프터는 기본으로 보여요(보기 ▾ '프리·애프터 포함'으로 끄기). 한투는 1초에 한 번만 받아서 1년치는 💰 창 '📥 한투 1년치 받기'로 30분쯤 걸려요."),
+            h("li", "한투는 지난 체결을 주지 않아요 → 앱을 켜 둔 동안(평일 08:00~20:00) 국내 주식 체결을 1분 조각으로 PC에 쌓아요. 껐던 사이는 비어요. 한투가 실시간을 몇 종목만 받아 줘서(지금 키는 3종목) 지금 칸 → 다른 칸 → 관심종목 순서로 받아요."),
             h("li", "차트에 Footprint 지표를 켜면 국내 주식은 이렇게 모은 것으로 그려요. 동시호가처럼 매수 · 매도 구분이 없는 체결은 반반으로 나눠요."),
             h("li", "키는 KIS Developers(apiportal.koreainvestment.com)에서 앱을 만들면 나와요. 같은 앱키로 다른 프로그램이 실시간에 붙어 있으면 연결이 밀릴 수 있어요.")
           )

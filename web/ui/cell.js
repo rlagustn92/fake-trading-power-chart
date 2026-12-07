@@ -7,7 +7,7 @@ import { marketOpen, tradingSpan, krExtOpen } from "../core/session.js";
 import { intradaySlot, clockText, clockDone, everySecond } from "../core/barclock.js";
 import { loadSeries, liveTail, dataGaps } from "../core/series.js";
 import { baseTf } from "../core/intraday.js";
-import { kisFor } from "../sources/kis.js";
+import { kisFor, extFor } from "../sources/kis.js";
 import { TF_SEC, isDailyTf, isLongTf, periodOf, periodEnd, heikinAshi, mergeRows, bucketOf, applyLiveQuote } from "../core/bars.js";
 import { PC_TZ, DAY, tzOffset, localDay, parseYmd, ymd } from "../core/tz.js";
 import { TF_NAME } from "../core/data.js";
@@ -136,7 +136,7 @@ export function createCell(env, cc) {
 
   const daily = () => isDailyTf(tf);
   const basis = () => cc.basis ?? cfg.chart.price_basis ?? "split";
-  const ext = () => !(cfg.chart.regular_hours_only ?? true);
+  const ext = () => extFor(info, cfg.chart); // 한투 국내 주식은 따로 (기본 프리·애프터 포함, 0.57.1)
   const chartType = () => (info.line ? "line" : cc.chart_type ?? cfg.chart.chart_type ?? "candle");
   // 비교 종목이 있으면 눈금은 % (보이는 첫 봉 = 0%). "가격 그대로"면 이 종목 눈금은 평소대로 (비교 종목은 왼쪽 눈금)
   const cmpMode = () => (cc.compare_mode === "price" ? "price" : "pct");
@@ -2003,7 +2003,7 @@ export function createCell(env, cc) {
   function withLiveDaily(list) {
     const q = data.quote(info.id);
     if (!q || !list.length || info.kind === "sentiment" || !q.ts) return list;
-    // 국내 일봉은 정규장(KRX) 봉: 한투 통합 체결의 넥스트레이드 프리 · 애프터 값은 넣지 않는다 (0.57.0)
+    // 국내 일봉은 정규장(KRX) 봉: 한투 체결의 넥스트레이드 프리 · 애프터 값은 넣지 않는다 (0.57.0)
     if (info.kind === "kr" && info.rth && !inRth(q.ts)) return list;
     const day = periodOf(tf, localDay(info.dayTz, q.ts));
     const last = list[list.length - 1];

@@ -86,8 +86,8 @@ const YAHOO_KEEP = { "1m": "최근 30일", "5m": "최근 60일", "1h": "최근 2
  */
 const prepping = new Map(); // 종목|봉 → 받는 중 (미리 받기와 봉 바꾸기가 겹쳐도 한 번만)
 // 프리·애프터 포함으로 보나: 한투 국내 주식은 이것에 따라 1시간 · 4시간봉의 저장 봉이 달라진다 (0.57.0)
-const extOn = () => !(cfg.chart.regular_hours_only ?? true);
-const baseOf = (info, tf) => baseTf(info, tf, extOn());
+const extOn = (info) => KIS.extFor(info, cfg.chart);
+const baseOf = (info, tf) => baseTf(info, tf, extOn(info));
 async function needsPrep(info, tf, t) {
   if (!info || isDailyTf(tf)) return false;
   const r = await db.range(info.id, baseOf(info, tf) ?? tf);
@@ -221,14 +221,14 @@ const grid = createGrid($("#grid"), {
       if (isLongTf(cell.tf)) firstT = (await db.range(info.id, "1D").catch(() => null))?.first ?? firstT;
       toast(`${name}: ${info.daily === "okx" ? "OKX" : "바이낸스"}에 ${ymd(firstT)}부터 있어요 (상장일)\n그보다 옛날 봉은 없어요`, 6000);
     } else if (KIS.kisFor(info) && !isDailyTf(cell.tf)) {
-      // 한투 국내 주식 (0.57.0): 한투 1분봉은 약 1년 · 1초에 한 번이라 저절로 받지 않고 버튼으로 (1년이면 20분쯤)
+      // 한투 국내 주식 (0.57.0): 한투 1분봉은 약 1년 · 1초에 한 번이라 저절로 받지 않고 버튼으로 (1년이면 30분쯤: KRX · 넥스트레이드 따로, 0.57.1)
       const key = `${info.id}|${cell.tf}`;
       if (oldestShown.has(key)) return;
       oldestShown.add(key);
       const cov = await db.metaGet(`${info.id}|kis`).catch(() => null);
       const kisDone = !!cov?.end || (cov?.from != null && cov.from <= Date.now() / 1000 - 360 * 86400);
       const head = `${name} ${TF_NAME[cell.tf]}봉: ${ymd(firstT)}부터 있어요`;
-      if (!kisDone) toast(`${head}\n한투에서 1분봉 1년치(프리·애프터 포함)를 받으면 더 뒤로 보여요\n1초에 한 번씩이라 20분쯤 · 뒤에서 받아요`, 12000, { label: "📥 한투로 1년 받기", onclick: () => trading?.downloadChart(info) });
+      if (!kisDone) toast(`${head}\n한투에서 1분봉 1년치(프리·애프터 포함)를 받으면 더 뒤로 보여요\n1초에 한 번씩이라 30분쯤 · 뒤에서 받아요`, 12000, { label: "📥 한투로 1년 받기", onclick: () => trading?.downloadChart(info) });
       else if (canToss(info)) toast(`${head}\n한투는 약 1년까지만 줘요 · 그보다 옛날은 토스에서 받을 수 있어요 (정규장만)`, 12000, { label: "📥 토스로 2년 받기", onclick: () => trading?.downloadChart(info) });
       else toast(`${head}\n한투는 분봉을 약 1년까지만 줘요 · 더 옛날은 일봉·주봉으로 보세요`, 9000);
     } else if (info.intraday === "yahoo" && YAHOO_KEEP[baseTf(info, cell.tf)]) {
@@ -400,6 +400,7 @@ const settings = createSettings($("#settings"), {
   setSidebar,
   toggleFullscreen,
   redrawAll: () => grid.cells.forEach((c) => c.redraw()),
+  reloadAll: () => grid.cells.forEach((c) => c.reload()), // 정규장만 / 프리·애프터 바꿀 때 (0.57.1)
   // 봉 색 한국식·미국식 (0.13.0): CSS 변수 → 차트 다시 그리기 → 💰 선·일지
   setCandleStyle: (v) => {
     setCandleStyle(v);
@@ -723,15 +724,17 @@ setSidebar(cfg.layout.sidebar_visible);
 grid.build();
 drawbar.paint();
 updateWatch();
-// 한투 실시간 체결 → 국내 주식 풋프린트 (0.56.0): 키가 있으면 평일 장중에만 관심종목 · 화면 칸의 국내 주식 체결을 1분 조각으로 모은다 (flow/kis.js)
+// 한투 실시간 체결 → 국내 주식 풋프린트 (0.56.0): 키가 있으면 평일 장중에만 화면 칸 · 관심종목의 국내 주식 체결을 1분 조각으로 모은다 (flow/kis.js)
+// 0.57.1: 한투가 실시간을 몇 종목만 받아 줘서 (2026-12-07 연결 하나에 3개) 지금 칸 → 다른 칸 → 관심종목 순서로 보낸다
 try {
-  startKis(() => [...cfg.watchlist, ...grid.symbols()]);
+  startKis(() => [grid.current?.cc.symbol, ...grid.symbols(), ...cfg.watchlist].filter(Boolean));
 } catch (e) {
   console.warn("[kis] 시작 못 함", e);
 }
-// 한투 키를 넣거나 지우면 (0.57.0) 국내 주식 분봉 칸을 다시 읽는다 → 한투 통합 분봉 ↔ 야후 정규장 분봉. 켤 때 처음 읽는 것은 빼고
+// 한투 키를 넣거나 지우면 (0.57.0) 국내 주식 분봉 칸을 다시 읽는다 → 한투 분봉(정규장 KRX · 앞뒤 넥스트레이드) ↔ 야후 정규장 분봉. 켤 때 처음 읽는 것은 빼고
 KIS.onKey((on, was) => {
-  if (was == null) return;
+  // 켤 때 처음 읽은 것도: 키가 있으면 국내 주식은 프리·애프터가 기본이라 (0.57.1) 키를 알기 전에 그린 칸을 다시 그린다
+  if (was == null && !on) return;
   for (const c of grid.cells) if (c.info?.kind === "kr" && !isDailyTf(c.tf) && !c.replaying) c.reload();
 });
 $("#boot").hidden = true;
