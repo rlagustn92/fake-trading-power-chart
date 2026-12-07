@@ -4,7 +4,8 @@ import { h, segment } from "./dom.js";
 import { displayName, describe } from "../core/symbols.js";
 import { localDay } from "../core/tz.js";
 import { upColor, downColor } from "../core/colors.js";
-import { runScan, condText, withinText, lenName, buildTargets, boxWithinText, SCAN_LENS, SCAN_FAST, SCAN_SLOW, SCAN_TFS, TF_NAME, BOX_MINS, BOX_WITHIN, BOX_OPT, BOX_NARROW } from "../core/scan.js";
+import { runScan, condText, withinText, lenName, buildTargets, boxWithinText, wonyWithinText, SCAN_LENS, SCAN_FAST, SCAN_SLOW, SCAN_TFS, TF_NAME, BOX_MINS, BOX_WITHIN, BOX_OPT, BOX_NARROW, WONY_TFS, WONY_WINS, WONY_WITHIN } from "../core/scan.js";
+import { W_DEF, F_DEF } from "../indicators/wonyotti.js";
 import { RANK_LISTS, srcName } from "../core/ranks.js";
 import * as BN from "../sources/binance.js";
 import { num } from "./format.js";
@@ -38,6 +39,9 @@ const DEF = {
   usN: 100,
   boxMin: 20, // 📦 박스 최소 폭 (0.58.0, 20 = 차트 Auto Box 기본값)
   boxWithin: 3,
+  wonyTfs: ["5m", "15m"], // 🎢 워뇨띠 (0.59.0): 봉 여러 개 · 급변 기준 (지표 기본 = 1시간만) · 최근 몇 봉
+  wonyWins: [1],
+  wonyWithin: 5,
   mine: [],
   tf: { stock: "1D", perp: "4h" },
   lists: { stock: ["watch", "mine", "kospi", "kosdaq", "us"], perp: ["watch", "mine", "tradfi", "coin"] },
@@ -46,14 +50,25 @@ const MARKETS = [
   ["stock", "📈 본장 주식"],
   ["perp", "🌙 24시간 선물·코인"],
 ];
-const TF_SHORT = { "15m": "15분", "4h": "4시간", "1D": "일", "1W": "주", "1M": "월" };
+const TF_SHORT = { "5m": "5분", "15m": "15분", "4h": "4시간", "1D": "일", "1W": "주", "1M": "월" };
 const CONDS = [
   ["ma_up", "▲ 종가 돌파"],
   ["ma_down", "▼ 종가 이탈"],
   ["gc", "✚ 골든크로스"],
   ["dc", "✖ 데드크로스"],
   ["box", "📦 박스"],
+  ["wony", "🎢 워뇨띠"],
 ];
+// 🎢 워뇨띠 결과 (0.59.0): 신호 하나가 한 줄 (같은 종목이라도 봉·신호가 다르면 따로)
+const WONY_FILTERS = [
+  ["all", "전부"],
+  ["long", "▲ 롱"],
+  ["short", "▼ 숏"],
+  ["follow", "▼ 따라 숏"],
+  ["run", "⏳ 진행 중"],
+];
+const FOLLOW_COLOR = "#d77bff"; // 차트 따라 숏 화살표와 같은 보라
+const WONY_NAME = { long: "롱 ①", short: "숏 ①", follow: "따라 숏" };
 // 📦 박스 결과 (0.58.0): 묶음 순서 = 이탈 확정 → 나감? → 가짜 복귀 → 박스 안 끝 근처
 const BOX_KIND_ORDER = { brk: 0, out: 1, fake: 2, in: 3 };
 const BOX_FILTERS = [
@@ -85,7 +100,9 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
   const opt = () => {
     if (!cfg.scan || typeof cfg.scan !== "object") cfg.scan = {};
     const s = cfg.scan;
-    for (const k of ["market", "cond", "len", "fast", "slow", "within", "usN", "boxMin", "boxWithin"]) if (s[k] === undefined) s[k] = DEF[k];
+    for (const k of ["market", "cond", "len", "fast", "slow", "within", "usN", "boxMin", "boxWithin", "wonyWithin"]) if (s[k] === undefined) s[k] = DEF[k];
+    for (const k of ["wonyTfs", "wonyWins"]) if (!Array.isArray(s[k])) s[k] = [...DEF[k]];
+    if (s.cond === "wony") s.market = "perp"; // 워뇨띠는 24시간 쪽만
     if (!s.tf || typeof s.tf !== "object") s.tf = {};
     if (!s.lists || typeof s.lists !== "object" || Array.isArray(s.lists)) s.lists = {};
     for (const m of ["stock", "perp"]) {
@@ -98,6 +115,7 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
   let last = null; // {o, rows, skipped, ranks, at}
   let busy = false;
   let boxFilter = "all"; // 📦 박스 결과 거르기 칩 (새로 찾으면 전부로)
+  let wonyFilter = "all"; // 🎢 워뇨띠 결과 거르기 칩
   let bn = null; // 바이낸스 종목표 (24h 주식 선물 → 본장 주식)
   root.addEventListener("pointerdown", (e) => e.target === root && close());
 
@@ -123,7 +141,27 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
   /** 지금 고른 값 (찾기에 넘기는 모양) */
   const current = () => {
     const o = opt();
-    return { market: o.market, tf: tf(), cond: o.cond, len: o.len, fast: o.fast, slow: o.slow, within: o.within, usN: o.usN, boxMin: o.boxMin, boxWithin: o.boxWithin, lists: [...lists()] };
+    return { market: o.market, tf: tf(), cond: o.cond, len: o.len, fast: o.fast, slow: o.slow, within: o.within, usN: o.usN, boxMin: o.boxMin, boxWithin: o.boxWithin, wonyTfs: [...o.wonyTfs], wonyWins: [...o.wonyWins], wonyWithin: o.wonyWithin, lists: [...lists()] };
+  };
+  /** 시장 바꾸기: 본장으로 가면 워뇨띠는 이평 돌파로 (워뇨띠는 분봉이라 24시간 쪽만) */
+  const setMarket = (v) => {
+    const o = opt();
+    if (v === "stock" && o.cond === "wony") o.cond = "ma_up";
+    set("market", v);
+  };
+  /** 조건 바꾸기: 워뇨띠를 고르면 24시간 쪽으로 */
+  const setCond = (v) => {
+    if (v === "wony") opt().market = "perp";
+    set("cond", v);
+  };
+  /** 여러 개 고르기 값 켜고 끄기 (워뇨띠 봉·급변 기준) */
+  const flipIn = (k, v, all) => {
+    const o = opt();
+    const has = new Set(o[k]);
+    has.has(v) ? has.delete(v) : has.add(v);
+    o[k] = all.filter((x) => has.has(x));
+    save();
+    render();
   };
 
   function addMine(id) {
@@ -163,7 +201,8 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
       .join(" · ");
     const badPair = pair && o.fast >= o.slow;
     const lineBtn = (n) => (t === "4h" || t === "15m" ? `${n}선` : lenName(n, t)); // 버튼은 짧게 (봉 줄에 4시간·15분이 보인다)
-    findBtn.disabled = busy || badPair || !use.size;
+    const wony = o.cond === "wony";
+    findBtn.disabled = busy || badPair || !use.size || (wony && (!o.wonyTfs.length || !o.wonyWins.length));
     const box = o.cond === "box";
     // 이평선 조건 줄 (선 · 언제)
     const maRows = () => [
@@ -194,15 +233,36 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
         h("span.hint", "나감 · 이탈 확정 · 가짜 복귀를 몇 봉 안까지 볼지 (끝난 봉 기준)")
       ),
     ];
+    // 🎢 워뇨띠 조건 줄 (0.59.0): 봉 (5·15분, 여러 개) · 급변 기준 (1·4·24시간, 여러 개) · 언제. 나머지는 지표 기본값 그대로
+    const wonyRows = () => [
+      h(
+        "div.set-row",
+        h("span.set-label", "봉"),
+        toggles(WONY_TFS.map((x) => [x, TF_SHORT[x]]), (v) => o.wonyTfs.includes(v), (v) => flipIn("wonyTfs", v, WONY_TFS)),
+        h("span.hint", o.wonyTfs.length ? "여러 개 고르면 다 봐요 · 워뇨띠 지표는 1·3·5·15분봉에서만 화살표가 나와요" : "⚠ 봉을 하나 넘게 골라 주세요")
+      ),
+      h(
+        "div.set-row",
+        h("span.set-label", "급변 기준"),
+        toggles(WONY_WINS.map((w) => [w, `${w}시간`]), (v) => o.wonyWins.includes(v), (v) => flipIn("wonyWins", v, WONY_WINS)),
+        h("span.hint", o.wonyWins.length ? `켠 것 중 하나라도 평소의 ${W_DEF.k}배 넘게 쏠리면 (지표의 '급변 기준'과 같아요 · 지표 기본은 1시간만)` : "⚠ 하나 넘게 골라 주세요")
+      ),
+      h(
+        "div.set-row",
+        h("span.set-label", "언제"),
+        segment(WONY_WITHIN.map((n) => [n, wonyWithinText(n).replace(/ 안$/, "")]), () => o.wonyWithin, (v) => set("wonyWithin", v)),
+        h("span.hint", "신호는 끝난 봉에서만 떠요 (지금 만드는 봉은 안 봐요)")
+      ),
+    ];
     return h(
       "div.al-form.scan-form",
-      h("div.set-row", h("span.set-label", "시장"), segment(MARKETS, () => o.market, (v) => set("market", v)), h("span.hint", m === "stock" ? "정규장 봉 · 장중이면 오늘 봉은 토스 실시간 가격" : "바이낸스 기준 · 안 끝난 봉도 지금 가격으로")),
+      h("div.set-row", h("span.set-label", "시장"), segment(MARKETS, () => o.market, (v) => setMarket(v)), h("span.hint", wony ? "워뇨띠는 분봉이라 24시간 선물·코인에서만 찾아요" : m === "stock" ? "정규장 봉 · 장중이면 오늘 봉은 토스 실시간 가격" : "바이낸스 기준 · 안 끝난 봉도 지금 가격으로")),
       h("div.set-row", h("span.set-label", "대상"), toggles(listOpts, (v) => use.has(v), flip)),
       m === "stock" && use.has("us") ? h("div.set-row", h("span.set-label", ""), h("span.hint", "미국은"), segment([[30, "30위"], [50, "50위"], [100, "100위"]], () => o.usN, (v) => set("usN", v)), h("span.hint", "까지")) : null,
       ownNote ? h("div.set-row", h("span.set-label", ""), h("span.hint", ownNote)) : null,
-      h("div.set-row", h("span.set-label", "봉"), segment(SCAN_TFS[m].map((x) => [x, TF_SHORT[x]]), () => t, (v) => ((o.tf[m] = v), save(), render()))),
-      h("div.set-row", h("span.set-label", "조건"), segment(CONDS, () => o.cond, (v) => set("cond", v))),
-      box ? boxRows() : maRows(),
+      wony ? null : h("div.set-row", h("span.set-label", "봉"), segment(SCAN_TFS[m].map((x) => [x, TF_SHORT[x]]), () => t, (v) => ((o.tf[m] = v), save(), render()))),
+      h("div.set-row", h("span.set-label", "조건"), segment(CONDS, () => o.cond, (v) => setCond(v))),
+      wony ? wonyRows() : box ? boxRows() : maRows(),
       h(
         "div.set-row.scan-mine",
         h("span.set-label", "내 목록"),
@@ -231,6 +291,7 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
       const res = await runScan(o, { data, watch: cfg.watchlist, mine: opt().mine, onProgress: (i, n, text) => (prog.textContent = text) });
       last = { o, ...res, at: new Date() };
       boxFilter = "all";
+      wonyFilter = "all";
       prog.textContent = "";
     } catch (e) {
       prog.textContent = `찾기 실패 · ${String(e?.message ?? e)}`;
@@ -241,7 +302,7 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
   }
 
   /** 봉 시작 시각 글자: 15분 "12/03 13:15" · 4시간 "12/03 13시" · 일 "12/03(수)" · 주 "12/01(월) 주" · 월 "12월" */
-  const barTime = (t, tf) => (tf === "15m" ? kstMin(t) : tf === "4h" ? kstHour(t) : tf === "1D" ? md(t) : tf === "1W" ? `${md(t)} 주` : month(t));
+  const barTime = (t, tf) => (tf === "5m" || tf === "15m" ? kstMin(t) : tf === "4h" ? kstHour(t) : tf === "1D" ? md(t) : tf === "1W" ? `${md(t)} 주` : month(t));
 
   /** 넘은 봉: 본장 일봉은 장중 오늘이면 "오늘", 24시간은 지금 봉이면 "지금 봉", 아니면 날짜·시각 */
   function whenText(row) {
@@ -416,8 +477,108 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
     ];
   }
 
+  // ── 🎢 워뇨띠 결과 (0.59.0) ──
+  const leftText = (sec) => {
+    const m = Math.max(0, Math.round(sec / 60));
+    return m >= 60 ? `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ""}` : `${m}분`;
+  };
+  /** 지난 시간: "40분" · "3시간 20분" · "3일" (이틀 넘으면 일) */
+  const sinceText = (sec) => (sec >= 48 * 3600 ? `${Math.round(sec / 86400)}일` : leftText(sec));
+  const wonyColor = (s) => (s.kind === "follow" ? FOLLOW_COLOR : s.short ? downColor() : upColor());
+  /** "▲ 롱 ① · 5분 · 2봉 전" (급변 기준이 1시간만이 아니면 맞은 기준 "롱 ① 4h", 같은 쏠림의 다음 자리면 "추가") */
+  function wonyBadge(s, only1) {
+    const win = only1 || s.kind === "follow" ? "" : ` ${s.hits.map((x) => x.w).join("·")}h`;
+    return `${s.short ? "▼" : "▲"} ${WONY_NAME[s.kind]}${win}${s.add ? " 추가" : ""} · ${TF_SHORT[s.tf]} · ${agoText(s.ago)}`;
+  }
+  /** 맞은 기준: "1시간 −2.10% (평소의 2.4배) · 거래량 평소의 3.1배" */
+  function wonyInfo(s) {
+    const parts = s.hits.map((x) => `${x.w}시간 ${pctText(x.ch, 2)} (평소의 ${x.x.toFixed(1)}배)`);
+    if (s.vx != null) parts.push(`거래량 평소의 ${s.vx.toFixed(1)}배`);
+    if (s.withFollow) parts.push("같은 봉에 따라 숏도");
+    return parts.join(" · ");
+  }
+  /** 진행: "진행 중 · 2칸 찼음 · 1시간 20분 남음" · "○ 익절로 끝" · "✕ 손절로 끝" · "⏱ 시간 정리로 끝 (+0.05%)" */
+  function wonyStatus(s) {
+    if (!s.end) return [`⏳ 진행 중 · ${s.kind === "follow" ? "" : `${s.stage}칸 찼음 · `}${leftText(s.left)} 남음`, "run"];
+    const where = s.endAgo < 0 ? "지금 봉에서 " : "";
+    if (s.end.kind === "tp") return [`○ ${where}익절로 끝`, "done"];
+    if (s.end.kind === "sl") return [`✕ ${where}손절로 끝`, "done"];
+    return [`⏱ 시간 정리로 끝 (${pctText(s.end.full, 2)})`, "done"];
+  }
+  function wonyTip(s) {
+    const tp = s.tp != null ? ` · 익절 ${px(s.tp)}` : "";
+    const plan = s.kind === "follow" ? `진입 ${px(s.entry)} (1칸) · 손절 ${px(s.stop)} (최근 1시간 고점)` : `① ${px(s.entry)} · 손절 ${px(s.stop)}${tp}`;
+    return `${barTime(s.t, s.tf)} 봉(한국 시각)이 끝날 때 신호\n${plan}`;
+  }
+  function wonyRow({ row, s }) {
+    const o = last.o;
+    const col = wonyColor(s);
+    const only1 = o.wonyWins.length === 1 && o.wonyWins[0] === 1;
+    const [state, cls] = wonyStatus(s);
+    return h(
+      "div.scan-row.box",
+      { onclick: () => (close(), onPick(row.id, s.tf, { wony: { wins: o.wonyWins }, range: "1D" })), "data-tip-text": `${wonyTip(s)}\n누르면 ${describe(row.id).label} ${TF_NAME[s.tf] ?? s.tf} 차트로` },
+      nameCell(row),
+      h("span.scan-badge", { style: `color:${col};border-color:${col}` }, wonyBadge(s, only1)),
+      h("span.scan-wstate." + cls, state),
+      h("span.scan-boxinfo", wonyInfo(s), row.warn ? h("span.scan-flag", ` ⚠ ${row.warn}`) : null),
+      h("span.scan-price", { "data-tip-text": s.kind === "follow" ? "지금 가격 · 진입가 대비" : "지금 가격 · ① 진입가 대비" }, `${px(row.r.byTf[s.tf]?.close ?? s.entry)} (${s.kind === "follow" ? "진입" : "①"}${pctText(s.nowPct, 2)})`)
+    );
+  }
+  /** 신호 없는 종목: 가장 가까운 봉의 지금 상태 "5분 · 지금 1시간 −1.2% (평소의 1.6배, 2배면 신호) · 마지막 신호 ▲ 롱 ① 3시간 전" */
+  function wonyMissRow(row) {
+    const o = last.o;
+    const r = row.r;
+    let text;
+    if (!r) text = row.err ? `못 읽음 · ${row.err}` : "봉이 모자라요";
+    else if (!r.best) text = "지금 움직임을 못 쟀어요 (봉이 모자라요)";
+    else {
+      const { tf, check: c, last: ls } = r.best;
+      const k = W_DEF.k;
+      text = `${TF_SHORT[tf]} · 지금 ${c.w}시간 ${pctText(c.ch, 2)} (평소의 ${c.x.toFixed(1)}배${c.x >= k ? " ✓" : `, ${k}배면`})`;
+      // 쏠림은 넘었는데 신호가 아니면 무엇이 모자란지 (차트 범례 '기다리는 중'과 같은 ✓✗)
+      if (c.x >= k) {
+        const top = c.short;
+        text += ` · 1시간 ${top ? "꼭대기" : "바닥"} ${c.edge1 ? "✓" : "✗"} · 하루 범위 ${top ? "위" : "아래"} ${W_DEF.edge}% 안 ${c.edge24 ? "✓" : `✗ (지금 ${Math.round((top ? 1 - c.pos : c.pos) * 100)}%)`}`;
+        if (c.edge1 && c.edge24) text += " · 이어지는 쏠림이라 새 신호 아님 (30분 안에 같은 쪽이 맞았음)";
+      }
+      if (ls) text += ` · 마지막 신호 ${ls.kind === "long" ? "▲" : "▼"} ${WONY_NAME[ls.kind]} ${sinceText(last.at.getTime() / 1000 - (ls.t + (tf === "5m" ? 300 : 900)))} 전`;
+    }
+    if (row.warn) text += ` · ⚠ ${row.warn}`;
+    const tf0 = r?.best?.tf ?? o.wonyTfs[0] ?? "5m";
+    return h("div.scan-row.miss", { onclick: () => (close(), onPick(row.id, tf0, { wony: { wins: o.wonyWins }, range: "1D" })) }, nameCell(row), h("span.hint", text));
+  }
+  function wonyResults(sum) {
+    const o = last.o;
+    const sigs = [];
+    for (const row of last.rows) for (const s of row.r?.sigs ?? []) sigs.push({ row, s });
+    sigs.sort((a, b) => b.s.endT - a.s.endT || (b.s.hits[0]?.x ?? 0) - (a.s.hits[0]?.x ?? 0));
+    const pick = (k) => (k === "all" ? sigs : k === "run" ? sigs.filter((x) => !x.s.end) : sigs.filter((x) => x.s.kind === k));
+    const shown = pick(wonyFilter);
+    const miss = last.rows.filter((x) => !x.r?.hit).sort((a, b) => (b.r?.best?.check.x ?? -1) - (a.r?.best?.check.x ?? -1));
+    const nSym = last.rows.filter((x) => x.r?.hit).length;
+    const short1h = last.rows.some((x) => Object.values(x.r?.byTf ?? {}).some((y) => y?.h1Short));
+    return [
+      sum(nSym, sigs.length),
+      rankLine(),
+      h(
+        "p.hint",
+        `차트 워뇨띠 지표와 같은 계산이에요 (기본값: 평소의 ${W_DEF.k}배 · 1시간 바닥(숏은 꼭대기) · 하루 범위 끝 ${W_DEF.edge}% · 사다리 1:2:3 ${W_DEF.gap}% 간격 · 익절 평단 +${W_DEF.tp}% · 손절 ${W_DEF.sl}% · ${W_DEF.hold}시간 정리 · 따라 숏 ${F_DEF.hold}시간). ` +
+          `끝난 봉에서만 찾아요. 위에서부터 최근 신호예요. 지난 시험에서는 아무 때나 들어간 것보다 낫지 않았어요 — 표시일 뿐, 판단은 직접.`
+      ),
+      short1h ? h("p.hint", "⚠ 1시간봉이 모자란 종목이 있어요 (24시간 기준은 31일, 따라 숏은 16일치 필요) — 그 종목은 4·24시간 기준·따라 숏이 덜 나올 수 있어요.") : null,
+      sigs.length ? h("div.set-row.scan-filter", segment(WONY_FILTERS.map(([k, label]) => [k, `${label} ${pick(k).length}`]), () => wonyFilter, (v) => ((wonyFilter = v), render()))) : null,
+      ...shown.map(wonyRow),
+      miss.length ? h("details.scan-miss", h("summary", `신호 없음 · 못 읽음 ${miss.length}개 (지금 평소의 몇 배인지 큰 순)`), ...miss.map(wonyMissRow)) : null,
+    ];
+  }
+
   function results() {
     if (!last) return [h("p.hint", "조건을 고르고 🔎 찾기를 누르세요. 걸린 종목을 누르면 그 종목 차트가 고른 봉으로 열려요.")];
+    if (last.o.cond === "wony") {
+      const t = `${pad(last.at.getHours())}:${pad(last.at.getMinutes())}`;
+      return wonyResults((nSym, nSig) => h("div.scan-sum", h("b", nSym ? `${nSym}개 걸림 · 신호 ${nSig}개` : "걸린 종목 없음"), h("span.hint", ` · ${last.rows.length}개 중 · ${condText(last.o)} · ${t}에 찾음`))).filter(Boolean);
+    }
     if (last.o.cond === "box") {
       const t = `${pad(last.at.getHours())}:${pad(last.at.getMinutes())}`;
       return boxResults((n) => h("div.scan-sum", h("b", n ? `${n}개 걸림` : "걸린 종목 없음"), h("span.hint", ` · ${last.rows.length}개 중 · ${condText(last.o)} · ${t}에 찾음`))).filter(Boolean);

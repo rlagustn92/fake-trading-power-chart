@@ -1654,6 +1654,79 @@ section("조건 검색 📦 박스 (0.58.0)");
   check("박스 조건 설명", condText({ cond: "box", tf: "15m", boxMin: 12, boxWithin: 1 }) === "15분봉 · 📦 박스 (최소 폭 12봉) · 방금 끝난 봉" ? 1 : 0, 1);
 }
 
+// ── 🔎 조건 검색 🎢 워뇨띠 (0.59.0): 차트 워뇨띠 지표와 같은 계산으로 최근 n봉 안의 신호 ──
+section("조건 검색 🎢 워뇨띠 (0.59.0)");
+{
+  const { wonyState, wonyMerge, condText, WONY_BARS, WONY_TFS, WONY_WINS } = await import("../core/scan.js");
+  const WY = await import("../indicators/wonyotti.js");
+  const { INDICATORS } = await import("../indicators/index.js");
+  const yes = (x) => (x ? 1 : 0);
+  // 5분봉: 0~399 물결 (평소 1시간 움직임 약 0.4%) → 400~411 봉마다 −0.4 급락 → 쉼 (워뇨띠 지표 시험과 같은 봉: 400번 롱 ①, 402번에 3칸, 404번 손절)
+  const wcs = [];
+  for (let k = 0; k < 521; k++) wcs.push(k < 400 ? 100 + 0.3 * Math.sin(k / 5) : (k >= 400 && k < 412) || (k >= 460 && k < 472) ? wcs[k - 1] - 0.4 : wcs[k - 1]);
+  const wsp = wcs.map((c, k) => { const o = k ? wcs[k - 1] : c; return { t: k * 300, o, c, h: Math.max(o, c) + 0.05, l: Math.min(o, c) - 0.05, v: 1 }; });
+  const upto = (n) => wsp.slice(0, n + 1);
+  const st = (n, opt = {}) => wonyState(upto(n), { span: 300, within: 5, now: wsp[n].t + 300, ...opt }); // n번 봉이 막 끝났을 때
+  const a = st(402);
+  const s0 = a.sigs[0] ?? {};
+  check("400번 롱 ①: 402번 봉이 끝났을 때 = 2봉 전 · 3칸 찼음 · 진행 중 · 손절 = ① −1.5% · 지금가 ① 대비", [yes(a.hit), a.sigs.length, yes(s0.kind === "long" && !s0.short), s0.ago, s0.stage, yes(s0.end == null), s0.stop, s0.nowPct], [1, 1, 1, 2, 3, 1, wsp[400].c * 0.985, (wsp[402].c / wsp[400].c - 1) * 100], 1e-9);
+  check("언제: 2봉 전 신호 → 최근 3봉 안 걸림 · 방금 끝난 봉만이면 안 걸림 (지난 신호로 남음)", [yes(st(402, { within: 3 }).hit), yes(st(402, { within: 1 }).hit), st(402, { within: 1 }).last?.ago, yes(st(402, { within: 1 }).last?.kind === "long")], [1, 0, 2, 1]);
+  const f0 = wonyState(upto(400), { span: 300, within: 5, now: wsp[400].t + 100 });
+  const f1 = wonyState(upto(400), { span: 300, within: 5, now: wsp[400].t + 300 });
+  check("만드는 중인 봉에서는 신호를 안 찾음 (400번 봉이 안 끝났으면 없음) · 끝나면 방금 끝난 봉 (0봉 전)", [yes(f0.hit), yes(f1.hit), f1.sigs[0]?.ago], [0, 1, 0]);
+  const e1 = wonyState(upto(404), { span: 300, within: 5, now: wsp[404].t + 100 });
+  const e2 = st(404);
+  check("진행: 404번 봉(만드는 중)에서 손절에 닿음 → '지금 봉에서' 손절 (endAgo −1) · 그 봉이 끝나면 손절로 끝 (0봉 전)", [yes(e1.sigs[0]?.end?.kind === "sl"), e1.sigs[0]?.endAgo, yes(e2.sigs[0]?.end?.kind === "sl"), e2.sigs[0]?.endAgo], [1, -1, 1, 0]);
+  check("하루치(24시간) 봉이 안 되면 null", [wonyState(wsp.slice(0, 200), { span: 300, now: 1e12 })], [null]);
+  const late = st(520);
+  check("오래된 신호(460번대)는 5봉 밖 → 안 걸림 · 지난 신호 · 지금 움직임(check)은 늘 잼", [yes(late.hit), yes(late.last?.ago >= 48), yes(late.check?.x != null)], [0, 1, 1]);
+  // 따라 숏: 17일 조용한 물결 끝에 12봉 급락 (봉마다 −0.4, 거래량 30) — 1시간봉이 있어야 잰다
+  const toH1 = (bs) => {
+    const o = [];
+    for (const b of bs) {
+      const t = Math.floor(b.t / 3600) * 3600;
+      const c = o[o.length - 1];
+      if (!c || c.t !== t) o.push({ t, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v ?? 0 });
+      else Object.assign(c, { h: Math.max(c.h, b.h), l: Math.min(c.l, b.l), c: b.c, v: c.v + (b.v ?? 0) });
+    }
+    return o;
+  };
+  const FN = 17 * 288;
+  const wf = [];
+  for (let k = 0; k < FN + 20; k++) wf.push(k < FN ? 100 + 0.3 * Math.sin(k / 5) : k < FN + 12 ? wf[k - 1] - 0.4 : wf[k - 1]);
+  const wfb = wf.map((c, k) => { const o = k ? wf[k - 1] : c; return { t: k * 300, o, c, h: Math.max(o, c) + 0.05, l: Math.min(o, c) - 0.05, v: k >= FN && k < FN + 12 ? 30 : 1 }; });
+  const fb = wfb.slice(0, FN + 5);
+  const fs = WY.findFollowShorts(fb, { h1: toH1(fb) })[0];
+  const fw = wonyState(fb, { span: 300, within: 5, h1: toH1(fb), now: fb[FN + 4].t + 300 });
+  const ff = fw.sigs.find((s) => s.kind === "follow");
+  check("따라 숏: 지표와 같은 봉(FN+2) · 2봉 전 · 손절 = 최근 1시간 고점 · 거래량 평소의 몇 배 · 1시간봉 없으면 안 나옴", [yes(!!fs), ff?.i, ff?.ago, ff?.stop, ff?.vx, yes(wonyState(fb, { span: 300, within: 5, now: fb[FN + 4].t + 300 }).sigs.some((s) => s.kind === "follow"))], [1, fs?.i, FN + 4 - fs?.i, fs?.stop, fs?.vx, 0], 1e-9);
+  const sameBar = fw.sigs.filter((s) => s.i === ff?.i);
+  check("같은 봉에 받아 롱도 뜨면 롱 먼저 · 롱에 '같은 봉에 따라 숏도' 표시", [yes(sameBar.length < 2 || (sameBar[0].kind === "long" && sameBar[0].withFollow))], [1]);
+  // 받는 봉 수로 충분한지: 12일치 막 걷기 + 급락·급등 몇 번 → 끝 2,499봉만 쓴 신호 = 전부 쓴 신호 (마지막 36시간, 1·4·24시간 기준, '추가'까지)
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const rw = [100];
+  for (let k = 1; k < 12 * 288; k++) {
+    const shock = k % 397 < 10 ? (k % 794 < 397 ? -0.5 : 0.45) : 0;
+    rw.push(rw[k - 1] * (1 + (rnd() - 0.5) * 0.004 + shock / 100));
+  }
+  const rb = rw.map((c, k) => { const o = k ? rw[k - 1] : c; return { t: 1.7e9 + k * 300, o, c, h: Math.max(o, c) * 1.0005, l: Math.min(o, c) * 0.9995, v: 1 + (k % 7) }; });
+  const rh = toH1(rb);
+  const key = (s) => `${s.t}|${s.kind}|${s.add ? 1 : 0}|${s.hits.map((x) => x.w).join("·")}`;
+  const nowR = rb[rb.length - 1].t + 300;
+  const T0 = nowR - 36 * 3600;
+  const allR = wonyState(rb, { span: 300, wins: [1, 4, 24], within: 433, h1: rh, now: nowR }).sigs.filter((s) => s.t >= T0).map(key);
+  const cutR = wonyState(rb.slice(-WONY_BARS["5m"]), { span: 300, wins: [1, 4, 24], within: 433, h1: rh, now: nowR }).sigs.filter((s) => s.t >= T0).map(key);
+  check("5분봉 2,499개면 마지막 36시간 신호가 전부 쓴 것과 같음 (12일치, 1·4·24시간 기준 · 추가 · 맞은 기준까지)", [yes(allR.length >= 2), yes(allR.join() === cutR.join())], [1, 1]);
+  const need = 7 * 86400 + 86400 + 1800 + 3600; // 평소 7일 + 24시간 창 + 다시 무장 30분 + 1시간 변화
+  check("받는 봉 수: 5·15분봉 = 7일 + 24시간 + 1시간 반 넘게 · 1시간봉 = 31일 넘게 (24시간 기준 평소 30일 · 따라 숏 ATR 30일)", [yes(WONY_BARS["5m"] * 300 >= need + 5 * 300), yes(WONY_BARS["15m"] * 900 >= need + 5 * 900), yes(WONY_BARS["1h"] * 3600 >= 31 * 86400)], [1, 1, 1]);
+  const P = Object.fromEntries(INDICATORS.wonyotti.params.map((p) => [p.key, p.def]));
+  check("검색 = 지표 기본값 (급변 배수 · 하루 범위 끝 · 숏 · 따라 숏 켬 · 1시간 기준만) · 봉 5·15분 · 급변 기준 1·4·24시간", [P.k, P.edge, yes(P.shorts), yes(P.follow), yes(P.w1 && !P.w4 && !P.w24), yes(WONY_TFS.join() === "5m,15m"), yes(WONY_WINS.join() === "1,4,24")], [WY.W_DEF.k, WY.W_DEF.edge, 1, 1, 1, 1, 1]);
+  const m = wonyMerge({ "5m": { sigs: [{ t: 1000, kind: "long", hits: [{ w: 1 }] }], check: { x: 1.2 }, last: null }, "15m": { sigs: [{ t: 600, kind: "short", hits: [{ w: 1 }] }], check: { x: 1.7 }, last: null } });
+  check("봉 합치기: 신호 봉이 늦게 끝난 것 먼저 (15분 600+900 > 5분 1000+300) · 안 걸렸을 때 가장 가까운 봉 = 평소의 몇 배가 큰 15분", [yes(m.sigs.map((s) => s.tf).join() === "15m,5m"), yes(m.best.tf === "15m"), yes(m.hit), yes(wonyMerge({ "5m": null }).hit)], [1, 1, 1, 0]);
+  check("워뇨띠 조건 설명", [yes(condText({ cond: "wony", wonyTfs: ["5m", "15m"], wonyWins: [1, 4], wonyWithin: 5 }) === "5·15분봉 · 🎢 워뇨띠 (급변 기준 1·4시간) · 최근 5봉 안"), yes(condText({ cond: "wony", wonyTfs: ["15m"], wonyWins: [1], wonyWithin: 1 }) === "15분봉 · 🎢 워뇨띠 (급변 기준 1시간) · 방금 끝난 봉")], [1, 1]);
+}
+
 // ── 주식 분할 (0.43.0): 24h 선물은 거래소에서 실제로 끊긴 시각에 맞춰 나누고, 그 시각이 든 봉은 쪼갠 봉으로 다시 만든다 ──
 section("주식 분할 — 24h 선물 · 분할 기록 (0.43.0)");
 {

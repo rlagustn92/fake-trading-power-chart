@@ -22,6 +22,7 @@ import { createReplay } from "./ui/replay.js";
 import { createUpdater } from "./ui/update.js";
 import { createAlertPanel } from "./ui/alerts.js";
 import { createScanPanel } from "./ui/scan.js";
+import { W_DEF } from "./indicators/wonyotti.js";
 import { createAlerts, alertText, IND_NAME } from "./alerts/engine.js";
 import { loadDrawings } from "./drawings/store.js";
 import { toast, ask, confirmBox } from "./ui/dialog.js";
@@ -598,7 +599,7 @@ const alertPanel = createAlertPanel($("#alerts"), {
 });
 
 // 🔎 조건 검색 (0.39.0 → 0.40.0): 걸린 종목을 누르면 선택된 칸이 그 종목·검색한 봉으로
-const SCAN_RANGE = { "15m": "5D", "4h": "3M", "1D": "6M", "1W": "3Y", "1M": "10Y" }; // 이평선과 넘은 자리가 보이는 기간
+const SCAN_RANGE = { "5m": "1D", "15m": "5D", "4h": "3M", "1D": "6M", "1W": "3Y", "1M": "10Y" }; // 이평선과 넘은 자리가 보이는 기간
 /**
  * 📦 박스 검색 결과를 열었을 때 (0.58.0): 이 칸에 Auto Box가 없으면 켜기 버튼, 최소 폭이 다르면 안내만.
  * 사용자가 켜 둔 지표 설정은 바꾸지 않는다 (버튼을 누를 때만 Auto Box를 더한다)
@@ -615,6 +616,38 @@ function scanBoxNote(c, minBars) {
     });
   } else if (has.params?.minBars !== minBars) toast(`검색은 최소 폭 ${minBars}봉, 이 칸 Auto Box는 ${has.params?.minBars}봉이라 다른 박스가 보일 수 있어요`, 7000);
 }
+/**
+ * 🎢 워뇨띠 검색에서 연 칸 (0.59.0): 워뇨띠 지표가 없으면 켜기 버튼, 급변 기준·따라 숏이 검색과 다르면 맞추기 버튼.
+ * 지표 설정은 버튼을 눌렀을 때만 바꾼다 (검색은 지표 기본값 + 고른 급변 기준 + 따라 숏 켬)
+ */
+function scanWonyNote(c, wins) {
+  const params = (w) => ({ w1: w.includes(1), w4: w.includes(4), w24: w.includes(24) });
+  const has = c.insts?.find((x) => x.id === "wonyotti");
+  const list = () => c.insts.map(({ uid, ...x }) => x);
+  if (!has) {
+    const only1 = wins.length === 1 && wins[0] === 1;
+    toast("이 칸에는 워뇨띠 지표가 꺼져 있어요", 7000, { label: "워뇨띠 켜기", onclick: () => grid.setIndicators([...list(), { id: "wonyotti", ...(only1 ? {} : { params: params(wins) }) }]) });
+    return;
+  }
+  const p = has.params ?? {};
+  const on = [(p.w1 ?? true) && 1, p.w4 && 4, p.w24 && 24].filter(Boolean);
+  const mine = on.length ? on : [1];
+  const sameWins = mine.join() === wins.join();
+  const follow = p.follow ?? true;
+  // 신호를 바꾸는 다른 설정 (급변 배수 · 하루 범위 끝 · 숏 신호)이 기본값과 다르면 맞춰도 다를 수 있다고 덧붙인다
+  const other = Number(p.k) !== W_DEF.k || Number(p.edge) !== W_DEF.edge || p.shorts === false;
+  const otherText = other ? " (급변 배수·하루 범위 끝·숏 신호 중 기본값과 다른 설정도 있어요)" : "";
+  if (sameWins && follow) {
+    if (other) toast(`이 칸 워뇨띠는 급변 배수·하루 범위 끝·숏 신호 중 기본값과 다른 설정이 있어 검색(기본값)과 다른 신호가 보일 수 있어요`, 9000);
+    return;
+  }
+  const diff = `급변 기준이 검색은 ${wins.join("·")}시간, 이 칸 워뇨띠는 ${mine.join("·")}시간`;
+  const text = sameWins ? "이 칸 워뇨띠는 따라 숏이 꺼져 있어서 보라 화살표가 안 보여요" : follow ? `${diff}이라 다른 신호가 보일 수 있어요` : `${diff}이고 따라 숏도 꺼져 있어서 다른 신호가 보일 수 있어요`;
+  toast(text + otherText, 9000, {
+    label: "검색과 같게",
+    onclick: () => grid.setIndicators(list().map((x) => (x.id === "wonyotti" ? { ...x, params: { ...x.params, ...params(wins), follow: true } } : x))),
+  });
+}
 const scanPanel = createScanPanel($("#scan"), {
   cfg,
   data,
@@ -624,15 +657,16 @@ const scanPanel = createScanPanel($("#scan"), {
     const c = grid.current;
     // 툴바에서 봉을 누른 것과 같은 길 (툴바 표시·칸 맞추기도 같이)
     if (c && c.tf !== tf) grid.setTimeframe(tf);
-    const range = SCAN_RANGE[tf] ?? "6M";
+    const range = extra?.range ?? SCAN_RANGE[tf] ?? "6M";
     // 칸의 기본 범위 맞추기가 끝난 다음 프레임에
     c?.whenReady?.().then(() =>
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
           if (c.info?.id !== id) return;
           c.setRange(range);
-          if (c === grid.current) status.setMode(tf !== "4h" && tf !== "15m", range); // 아래 기간 버튼 표시도
+          if (c === grid.current) status.setMode(["1D", "1W", "1M"].includes(tf), range); // 아래 기간 버튼 표시도
           if (extra?.box) scanBoxNote(c, extra.box.minBars ?? 20);
+          if (extra?.wony) scanWonyNote(c, extra.wony.wins ?? [1]);
         })
       )
     );

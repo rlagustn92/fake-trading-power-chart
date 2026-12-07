@@ -773,4 +773,7 @@ button.tr-tog.on { background: #123526; border-color: #2b7a4b; color: #4fd69c; }
 .scan-gauge i { position: absolute; top: 0; width: 4px; height: 14px; margin-left: -2px; border-radius: 2px; }
 .scan-boxinfo { flex: 1 1 260px; color: #c9ced6; font-size: 14px; }
 .scan-flag { color: #ffb020; }
+.scan-wstate { white-space: nowrap; font-size: 14px; }
+.scan-wstate.run { color: #ffb020; }
+.scan-wstate.done { color: var(--muted); }
 #picker { z-index: 21; }

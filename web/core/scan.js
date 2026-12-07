@@ -8,11 +8,13 @@
 // - 조건: 종가가 이평선 돌파·이탈, 골든·데드크로스 (짧은 이평이 긴 이평을 넘음). 계산은 순수 함수라 시험한다.
 // 0.58.0 (사용자 2026-12-07 "오토박스 검색기 만들자"): 조건 📦 박스 = 차트 Auto Box와 같은 계산(scanBoxes, 지표 기본값)으로
 //   이탈 확정 · 나감? · 가짜 이탈 뒤 복귀 · 박스 안(끝 근처)을 찾는다 (boxState). 24시간 쪽에 15분봉, 바이낸스는 499봉 (무게 2 = 300봉과 같음)
+// 0.59.0 (사용자 2026-12-07 "워뇨띠 롱숏 뜬 거 검색"): 조건 🎢 워뇨띠 = 차트 워뇨띠 지표와 같은 계산 (wonyState). 24시간 쪽만, 5·15분봉 여러 개 같이
 import * as C from "../indicators/calc.js";
 import { scanBoxes, PRIOR_NAME } from "../indicators/box.js";
+import * as W from "../indicators/wonyotti.js";
 import { describe } from "./symbols.js";
 import { loadSeries } from "./series.js";
-import { groupDaily } from "./bars.js";
+import { groupDaily, TF_SEC } from "./bars.js";
 import { tradingSpan } from "./session.js";
 import { localDay } from "./tz.js";
 import { krxOf } from "./krw.js";
@@ -66,13 +68,14 @@ export const SCAN_CONDS = [
   ["gc", "골든크로스 (짧은 선이 긴 선 위로)"],
   ["dc", "데드크로스 (짧은 선이 긴 선 아래로)"],
   ["box", "박스 (차트 Auto Box와 같은 계산)"],
+  ["wony", "워뇨띠 (차트 워뇨띠 지표와 같은 계산)"],
 ];
 export const SCAN_LENS = [5, 10, 20, 60, 120, 200];
 export const SCAN_FAST = [5, 10, 20, 60]; // 골크·데크 짧은 선
 export const SCAN_SLOW = [20, 60, 120, 200]; // 골크·데크 긴 선
 /** 시장마다 고를 수 있는 봉 */
 export const SCAN_TFS = { stock: ["1D", "1W", "1M"], perp: ["15m", "4h", "1D", "1W", "1M"] };
-export const TF_NAME = { "15m": "15분봉", "4h": "4시간봉", "1D": "일봉", "1W": "주봉", "1M": "월봉" };
+export const TF_NAME = { "5m": "5분봉", "15m": "15분봉", "4h": "4시간봉", "1D": "일봉", "1W": "주봉", "1M": "월봉" };
 export const SCAN_WITHIN = [
   [1, "오늘 (마지막 봉)"],
   [3, "최근 3일 안"],
@@ -210,6 +213,102 @@ export function boxState(bars, { minBars = 20, within = 3, ...rest } = {}) {
   return res;
 }
 
+// ── 🎢 워뇨띠 (0.59.0) ──
+// 지표(guides.js wonyotti)와 같은 계산·같은 기본값 (W_DEF, F_DEF): findSpikes · findFollowShorts · runLadder · runFollow.
+// 지표가 1·3·5·15분봉에서만 그리니 봉은 5·15분. 1·4시간 움직임은 '급변 기준'(지표의 w1·w4·w24)으로 고른다:
+// 1시간·4시간봉 차트에는 워뇨띠 화살표가 안 나와서, 거기서 찾으면 눌러 열었을 때 아무것도 안 보인다.
+/** 고를 수 있는 봉 */
+export const WONY_TFS = ["5m", "15m"];
+/** 급변 기준 창 (시간) = 지표의 급변 기준 1·4·24시간 */
+export const WONY_WINS = [1, 4, 24];
+/** 몇 봉 안까지 (끝난 봉 기준, 1 = 방금 끝난 봉) */
+export const WONY_WITHIN = [1, 3, 5];
+/**
+ * 받는 봉 수 (바이낸스). 차트와 같은 신호가 나오려면 신호 봉 앞 7일('평소 움직임') + 24시간 창 + 30분(다시 무장)이 있어야 한다 → 약 8.1일.
+ * 5분봉 2,499개 = 8.7일 (1,000 + 1,000 + 499, 무게 5 + 5 + 2) · 15분봉 1,000개 = 10.4일 (무게 5)
+ * 1시간봉 1,000개 = 41일 (무게 5): 4·24시간 '평소'(앞 7·30일)와 따라 숏 ATR(30일 가운데 값)
+ */
+export const WONY_BARS = { "5m": 2499, "15m": 1000, "1h": 1000 };
+/** 지표가 1시간봉을 며칠치 바라는지 (guides.js needDays와 같음, 따라 숏은 늘 켬) */
+const wonyNeedDays = (wins) => (wins.includes(24) ? 31 : 16);
+
+/**
+ * 워뇨띠 신호 (0.59.0, 순수). 지표처럼 끝난 봉으로만 찾는다: 마지막 봉은 now에 끝났으면 끝난 봉, 아니면 만드는 중.
+ * 'n봉 전' = 마지막 끝난 봉에서 센다 (0 = 방금 끝난 봉). within봉 안의 신호를 모두 낸다: 받아 롱(long) · 역숏(short) · 따라 숏(follow).
+ * 신호마다 진행 (지표와 같음): 사다리 1:2:3 (따라 숏은 1칸) → 진행 중 · 익절 · 손절 · 시간 정리. 진행은 만드는 봉까지 본다 (지표와 같음)
+ * 앞 신호는 봉 전체에서 찾는다 (30분 다시 무장 · '추가'가 지표와 같게)
+ * @param bars 5·15분봉 (마지막 = 만드는 중일 수 있음), opt {span(봉 초), wins([1,4,24] 중), within, h1(1시간봉, 없으면 4·24시간·따라 숏 못 잼), now(초)}
+ * @returns null(봉이 하루치 미만) | {hit, sigs:[{kind, i, t, ago, short, entry, hits, add, vx, stop, tp, stage, left, end, endAgo, nowPct, withFollow}], last, check, close, h1Short}
+ */
+export function wonyState(bars, { span = 300, wins = [1], within = 5, h1 = null, now = Date.now() / 1000 } = {}) {
+  const n = bars.length;
+  if (n < 2) return null;
+  const ck = bars[n - 1].t + span <= now ? n - 1 : n - 2;
+  if (bars[ck].t + span - bars[0].t < 86400) return null; // 24시간치가 없으면 '하루 범위'를 못 잰다
+  const ws = wins.filter((w) => WONY_WINS.includes(w));
+  const o = { ...W.W_DEF, span, wins: ws.length ? ws : [1], shorts: true };
+  const sigs = W.findSpikes(bars, { ...o, h1, upto: ck });
+  const fsigs = W.findFollowShorts(bars, { span, h1, upto: ck });
+  const close = bars[n - 1].c;
+  const lo = ck - within + 1;
+  const fBars = new Set(fsigs.map((s) => s.i));
+  const one = (s, kind) => {
+    const follow = kind === "follow";
+    const run = follow ? W.runFollow(bars, s, { span }, n - 1, ck) : W.runLadder(bars, s, o, n - 1, ck);
+    const e = run.end;
+    return {
+      kind,
+      i: s.i,
+      t: bars[s.i].t,
+      ago: ck - s.i,
+      short: kind !== "long",
+      entry: s.entry,
+      hits: follow ? [{ w: 1, ch: s.ch, x: s.x }] : s.hits,
+      add: !!s.add,
+      vx: follow ? s.vx : W.volumeX(bars, s.i),
+      stop: follow ? s.stop : run.plan.stop,
+      tp: follow ? null : run.tp,
+      stage: follow ? 1 : run.stage,
+      // 남은 시간은 차트 범례와 같게: 사다리 = 지금 시각부터, 따라 숏 = 만드는 봉 끝부터 (runFollow.left)
+      left: e ? 0 : follow ? run.left : Math.max(0, bars[s.i].t + span + o.hold * 3600 - now),
+      end: e ? { kind: e.kind, full: e.full } : null,
+      endAgo: e ? ck - e.k : null, // −1 = 지금 만드는 봉에서 손절·익절에 닿음
+      nowPct: (close / s.entry - 1) * 100,
+      withFollow: kind === "long" && fBars.has(s.i), // 같은 봉에 따라 숏도 (차트 화살표의 '막 터진 급락')
+    };
+  };
+  const ORDER = { long: 0, short: 1, follow: 2 };
+  const all = [...sigs.map((s) => [s, s.short ? "short" : "long"]), ...fsigs.map((s) => [s, "follow"])];
+  const inWin = all.filter(([s]) => s.i >= lo).map(([s, k]) => one(s, k));
+  inWin.sort((a, b) => b.i - a.i || ORDER[a.kind] - ORDER[b.kind]);
+  const before = all.filter(([s]) => s.i < lo).sort((a, b) => b[0].i - a[0].i)[0];
+  const days = h1?.length > 1 ? (h1[h1.length - 1].t - h1[0].t) / 86400 : 0;
+  return {
+    hit: inWin.length > 0,
+    sigs: inWin,
+    last: before ? { kind: before[1], ago: ck - before[0].i, t: bars[before[0].i].t } : null,
+    check: W.spikeCheck(bars, ck, { span, edge: W.W_DEF.edge, wins: o.wins, h1 }),
+    close,
+    h1Short: days < wonyNeedDays(o.wins),
+  };
+}
+
+/**
+ * 봉 여러 개 결과 합치기 (순수): {tf: wonyState 결과} → {hit, sigs(봉 tf를 붙여 새 신호 먼저 = 신호 봉이 끝난 시각 순), byTf, best(안 걸렸을 때 가장 가까운 봉)}
+ * best = 평소의 몇 배(check.x)가 가장 큰 봉
+ */
+export function wonyMerge(byTf) {
+  const sigs = [];
+  let best = null;
+  for (const [tf, r] of Object.entries(byTf)) {
+    if (!r) continue;
+    for (const s of r.sigs) sigs.push({ ...s, tf, endT: s.t + (TF_SEC[tf] ?? 300) });
+    if (r.check?.x != null && (!best || r.check.x > best.check.x)) best = { tf, check: r.check, last: r.last };
+  }
+  sigs.sort((a, b) => b.endT - a.endT || (TF_SEC[b.tf] ?? 0) - (TF_SEC[a.tf] ?? 0));
+  return { hit: sigs.length > 0, sigs, byTf, best };
+}
+
 /** 조건 하나 계산: gc·dc → maPair, ma_up·ma_down → maCross, box → boxState */
 export function scanCalc(bars, o) {
   if (o.cond === "box") return boxState(bars, { minBars: o.boxMin ?? 20, within: o.boxWithin ?? 3 });
@@ -281,8 +380,15 @@ export function withinText(w, tf = "1D", market = "stock") {
 /** 박스 '언제': "방금 끝난 봉" · "최근 3봉 안" (박스는 끝난 봉으로만 정한다) */
 export const boxWithinText = (w) => (w <= 1 ? "방금 끝난 봉" : `최근 ${w}봉 안`);
 
-/** 조건 한 줄 설명: "일봉 · 종가가 20일선 위로 돌파 · 최근 3일 안", "4시간봉 · 골든크로스 5·20선(4시간) · 지금 봉", "15분봉 · 📦 박스 (최소 폭 20봉) · 최근 3봉 안" */
+/** 워뇨띠 '언제': "방금 끝난 봉" · "최근 5봉 안" */
+export const wonyWithinText = boxWithinText;
+const WONY_TF_NAME = { "5m": "5분", "15m": "15분" };
+/** "5·15분봉" · "5분봉" */
+export const wonyTfText = (tfs) => `${tfs.map((x) => WONY_TF_NAME[x] ?? x).join("·").replace(/분·/g, "·")}봉`;
+
+/** 조건 한 줄 설명: "일봉 · 종가가 20일선 위로 돌파 · 최근 3일 안", "4시간봉 · 골든크로스 5·20선(4시간) · 지금 봉", "15분봉 · 📦 박스 (최소 폭 20봉) · 최근 3봉 안", "5·15분봉 · 🎢 워뇨띠 (급변 기준 1·4시간) · 최근 5봉 안" */
 export function condText(o) {
+  if (o.cond === "wony") return `${wonyTfText(o.wonyTfs ?? ["5m"])} · 🎢 워뇨띠 (급변 기준 ${(o.wonyWins ?? [1]).join("·")}시간) · ${wonyWithinText(o.wonyWithin ?? 5)}`;
   const tf = o.tf ?? "1D";
   if (o.cond === "box") return `${TF_NAME[tf]} · 📦 박스 (최소 폭 ${o.boxMin ?? 20}봉) · ${boxWithinText(o.boxWithin ?? 3)}`;
   const pair = `${o.fast}·${lenName(o.slow, tf)}`;
@@ -316,6 +422,33 @@ async function loadRanks(market, lists, usN) {
   return { ranks, info };
 }
 
+// 워뇨띠용 바이낸스 봉 (0.59.0): 처음엔 2,499봉까지 받고, 1시간 안에 다시 찾으면 끝 99봉만 받아 잇는다 (무게 12 → 1).
+// 분할 맞추기 전 값을 두고, 쓸 때마다 맞춘다 (두 번 나누지 않게)
+const bnCache = new Map(); // `${symbol}|${tf}` → {rows, at}
+async function bnBars(symbol, tf, need) {
+  const key = `${symbol}|${tf}`;
+  const span = TF_SEC[tf];
+  const now = Date.now() / 1000;
+  for (const [k, v] of bnCache) if (now - v.at > 3600) bnCache.delete(k);
+  const c = bnCache.get(key);
+  let rows;
+  if (c && c.rows.length && now - c.rows[c.rows.length - 1].t < 90 * span) {
+    const tail = await BN.klines(symbol, tf, { limit: 99, bulk: true });
+    rows = tail.length ? [...c.rows.filter((r) => r.t < tail[0].t), ...tail] : c.rows;
+  } else {
+    rows = [];
+    for (;;) {
+      const lim = Math.min(1000, need - rows.length);
+      const page = await BN.klines(symbol, tf, { limit: lim, bulk: true, endSec: rows.length ? rows[0].t - 1 : null });
+      rows = [...page, ...rows];
+      if (page.length < lim || rows.length >= need) break; // 상장 첫 봉까지 왔다
+    }
+  }
+  if (rows.length > need) rows = rows.slice(rows.length - need);
+  bnCache.set(key, { rows, at: now });
+  return rows;
+}
+
 /** 몇 개씩 같이 돌리기 */
 async function inBatches(list, size, fn) {
   for (let i = 0; i < list.length; i += size) await Promise.all(list.slice(i, i + size).map(fn));
@@ -328,8 +461,11 @@ async function inBatches(list, size, fn) {
  * @returns {rows: [{id, from, tags, name, info, r, live, err}], skipped, ranks: 순위 목록 받은 결과}
  */
 export async function runScan(o, { data, watch = [], mine = [], onProgress } = {}) {
-  const market = o.market === "perp" ? "perp" : "stock";
+  const wony = o.cond === "wony"; // 🎢 워뇨띠는 24시간 쪽만 (분봉)
+  const market = wony || o.market === "perp" ? "perp" : "stock";
   const tf = SCAN_TFS[market].includes(o.tf) ? o.tf : SCAN_TFS[market][0];
+  const wTfs = WONY_TFS.filter((x) => (o.wonyTfs ?? ["5m"]).includes(x));
+  const wWins = WONY_WINS.filter((x) => (o.wonyWins ?? [1]).includes(x));
   const use = new Set(o.lists ?? ["watch"]);
   const bn = await BN.symbols().catch(() => new Map());
   onProgress?.(0, 0, "순위 목록 받는 중…");
@@ -363,6 +499,9 @@ export async function runScan(o, { data, watch = [], mine = [], onProgress } = {
         row.live = !!tradingSpan(info, now) && lastT === localDay(info.dayTz, now);
         row.r = scanCalc(groupDaily(lv.bars, tf), o);
         row.err = null;
+      } else if (wony) {
+        row.live = true;
+        row.r = await wonyOne(info, data, { tfs: wTfs.length ? wTfs : ["5m"], wins: wWins.length ? wWins : [1], within: o.wonyWithin ?? 5 }, row);
       } else {
         let bars;
         // 바이낸스는 거래소 봉을 바로 받는다 → 차트처럼 주식 분할을 맞춘다 (0.43.0: 안 맞추면 SNDK 8:1 절벽이 가짜 이탈·돌파로 잡혔다)
@@ -386,7 +525,31 @@ export async function runScan(o, { data, watch = [], mine = [], onProgress } = {
   await inBatches(targets, market === "stock" ? 3 : 4, one);
   const order = new Map(targets.map((x, i) => [x.id, i]));
   rows.sort((a, b) => order.get(a.id) - order.get(b.id));
-  return { rows, skipped, ranks: rankInfo, market, tf };
+  return { rows, skipped, ranks: rankInfo, market, tf, tfs: wony ? wTfs : null };
+}
+
+/** 24시간 종목의 봉: 바이낸스는 받아서(bnBars, 분할 맞춤), 다른 거래소는 차트처럼 저장소에서 */
+async function perpBars(info, data, tf, need) {
+  if (info.id.startsWith("bn:")) return data.adjustPerpBars(info, tf, await bnBars(info.id.slice(3), tf, need));
+  await data.ensure(info, tf).catch(() => {});
+  return (await loadSeries(info, tf)).bars;
+}
+
+/** 🎢 워뇨띠 한 종목: 1시간봉(4·24시간 '평소' · 따라 숏 ATR) 한 번 + 고른 봉마다 wonyState → wonyMerge. 1시간봉을 못 받으면 1시간 기준만 (row.warn) */
+async function wonyOne(info, data, { tfs, wins, within }, row) {
+  let h1 = null;
+  try {
+    h1 = await perpBars(info, data, "1h", WONY_BARS["1h"]);
+  } catch (e) {
+    row.warn = `1시간봉 못 받음 (${String(e?.message ?? e)}) · 4·24시간 기준과 따라 숏은 빠져요`;
+  }
+  const byTf = {};
+  for (const tf of tfs) {
+    const bars = await perpBars(info, data, tf, WONY_BARS[tf]);
+    byTf[tf] = bars.length ? wonyState(bars, { span: TF_SEC[tf], wins, within, h1, now: Date.now() / 1000 }) : null;
+  }
+  if (!Object.values(byTf).some(Boolean)) throw new Error("봉이 모자라요 (하루치 넘게 필요)");
+  return wonyMerge(byTf);
 }
 
 /**
