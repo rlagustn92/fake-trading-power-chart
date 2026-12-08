@@ -303,6 +303,51 @@ export function rvolAtTime(bars, n, dayKey, tod) {
   return out;
 }
 
+// ── 같은 시각 봉 거래량 (0.60.0, 🔎 조합 검색 📊와 차트 RVOL "봉 하나"가 같이 쓴다 → 차트와 검색이 같은 숫자) ──
+const DAY_S = 86400;
+/** UTC 요일로 주말인가 (선물은 하루가 UTC 0시 = 한국 오전 9시에 시작) */
+export const isWeekendT = (t) => {
+  const d = (Math.floor(t / DAY_S) + 4) % 7; // 1970-01-01 = 목요일
+  return d === 0 || d === 6;
+};
+/** 봉에 주말 거래가 있나 (주말 봉 중 거래량 > 0인 것이 하나라도) */
+export const weekendTraded = (bars) => bars.some((b) => b.v > 0 && isWeekendT(b.t));
+/** 같은 시각 평균에 쓸 앞 날 수의 끝: 평일 n개를 모으려면 달력으로 n × 7/5일 (10개 → 14일) */
+export const sameTimeBack = (n) => Math.ceil(n * 1.4);
+
+/**
+ * 봉 하나의 같은 시각 비율 (순수): 이 봉 거래량 ÷ 앞 날들의 같은 시각 봉 거래량 평균.
+ * 앞 날 = t − k×1일 (k = 1, 2, … sameTimeBack(n)). 그 시각 봉이 없는 날은 건너뛰고 최근 n개까지 모은다.
+ * weekdayOnly = 평일 봉은 평일 봉끼리만 (주식·원자재 선물: 조용한 주말이 평균을 끌어내려 평일이 부풀지 않게). 주말 봉은 모든 날과.
+ * idx = Map(봉 시각 → 번호), 없으면 만든다 (여러 봉을 잴 때는 한 번 만들어 넘긴다)
+ * @returns {x(배수, 모은 게 min개 미만이거나 평균이 0이면 null), n(모은 개수), avg}
+ */
+export function sameTimeAt(bars, i, { n = 10, min = 5, weekdayOnly = false, idx = null } = {}) {
+  const b = bars[i];
+  if (!b) return { x: null, n: 0, avg: null };
+  const at = idx ?? new Map(bars.map((x, k) => [x.t, k]));
+  const wk = weekdayOnly && !isWeekendT(b.t);
+  const back = sameTimeBack(n);
+  let sum = 0;
+  let cnt = 0;
+  for (let k = 1; k <= back && cnt < n; k++) {
+    const t = b.t - k * DAY_S;
+    const j = at.get(t);
+    if (j == null || j >= i) continue;
+    if (wk && isWeekendT(t)) continue;
+    sum += bars[j].v ?? 0;
+    cnt++;
+  }
+  const avg = cnt ? sum / cnt : null;
+  return { x: cnt >= min && avg > 0 ? (b.v ?? 0) / avg : null, n: cnt, avg };
+}
+
+/** 봉마다 같은 시각 비율 (차트 RVOL "봉 하나"). 값은 sameTimeAt와 같다 */
+export function rvolSameTime(bars, opt = {}) {
+  const idx = new Map(bars.map((x, k) => [x.t, k]));
+  return bars.map((_, i) => sameTimeAt(bars, i, { ...opt, idx }).x);
+}
+
 /** 고점대비 하락률(%): 그때까지 가장 높은 종가 대비 */
 export function drawdown(bars) {
   let max = -Infinity;

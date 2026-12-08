@@ -51,7 +51,21 @@ export function confirmBox(title, text, { ok = "확인", danger = false } = {}) 
 /** 잠깐 뜨는 알림 (오른쪽 아래). action: {label, onclick} → 버튼 하나 (예: 되돌리기) */
 export function toast(text, ms = 3500, action = null) {
   const t = h("div.toast", text);
-  if (action) {
+  if (Array.isArray(action)) {
+    // 버튼 여러 개 (0.60.0 조합 검색: Auto Box 켜기 · RVOL 봉 하나로 켜기): 누른 버튼만 사라지고, 다 누르면 알림도 닫힌다
+    const acts = action.filter(Boolean);
+    if (acts.length) t.classList.add("act");
+    for (const a of acts) {
+      const b = h("button", {
+        onclick: () => {
+          b.remove();
+          if (!t.querySelector("button")) t.remove();
+          a.onclick();
+        },
+      }, a.label);
+      t.append(b);
+    }
+  } else if (action) {
     t.classList.add("act");
     t.append(h("button", { onclick: () => (t.remove(), action.onclick()) }, action.label));
   }

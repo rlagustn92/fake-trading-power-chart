@@ -26,6 +26,7 @@ import { num, signed, dir, decimalsFor, compact, chartTime, setText, setClass } 
 import { logInfo } from "../platform.js";
 import { upColor, downColor } from "../core/colors.js";
 import { krxOf, krwText, lastBefore, KRX_CLOSE } from "../core/krw.js";
+import { thinKindOf } from "../core/combo.js";
 
 const FIRST_LIMIT = 4000; // 분봉 처음 읽는 봉 수 (지표가 왼쪽 끝에서 끊기지 않게 넉넉히)
 const MORE_LIMIT = 4000;
@@ -101,6 +102,7 @@ export function createCell(env, cc) {
   let perpPlan = []; // 24h 주식 선물: 본장 주식의 분할 기록 전부 (끊긴 곳을 못 찾은 것 포함)
   let jumps = []; // 맞추고도 남은 분할 같은 끊김 (24h 선물) → 칸 머리 경고
   let tradfi = false; // 주식·원자재 24h 선물 (끊김 경고는 이것만: 코인은 하루에 2배·반토막도 난다)
+  let thinKind = null; // 얇은 시간을 볼 나라 (0.60.0: "us" · "kr" · null, RVOL 범례)
   let more = false;
   let windowed = false; // 과거 한 구간만 읽은 상태 (오른쪽이 지금까지 안 옴) → 실시간 멈춤, 오른쪽 끝에서 이어 읽기
   let loadingNewer = false;
@@ -515,6 +517,14 @@ export function createCell(env, cc) {
     htfKeyOf: (t) => (isDailyTf(t) && !daily() ? (x) => periodOf(t, localDay(info.dayTz, x)) : (x) => x),
     /** 💰 모의매매 수수료·미끄러짐 설정 (0.54.0 자동 박스 손익비가 같은 값으로 본전 승률을 잰다) */
     tradeCfg: () => cfg.trade ?? {},
+    /** 주식·원자재 24h 선물인가 (0.60.0 RVOL 봉 하나: 평일 봉끼리). 거래소 목록을 본 뒤에 true가 되고 그때 지표를 다시 그린다 */
+    get tradfi() {
+      return tradfi;
+    },
+    /** 얇은 시간을 볼 나라 (0.60.0): 본장 주식에 이어진 24h 선물이면 "us"·"kr", 그 밖 null (combo.js thinTime) */
+    get thinKind() {
+      return thinKind;
+    },
     get replaying() {
       return !!replay;
     },
@@ -1678,6 +1688,7 @@ export function createCell(env, cc) {
     // 끊김 딱지는 주식·원자재 24h 선물만 (거래소 목록을 봐야 알아서 늦게 켜진다)
     const keepTradfi = tradfi && info?.id === cc.symbol;
     tradfi = keepTradfi;
+    if (!keepTradfi) thinKind = cc.symbol ? thinKindOf(cc.symbol, null) : null;
     jumps = [];
     jumpEl.hidden = true;
     if (cc.symbol && !keepTradfi && describe(cc.symbol).kind === "perp") {
@@ -1688,6 +1699,15 @@ export function createCell(env, cc) {
           scanJumps();
           splitMarkers();
           applyMarkers();
+          // 0.60.0: RVOL 봉 하나는 주식·원자재 선물이면 평일 봉끼리 → 알게 된 지금 다시 그린다. 얇은 시간은 이어 둔 본장 주식으로
+          if (bars.length) renderIndicators(0);
+          data.linkedStock?.(describe(cc.symbol))
+            .then((s) => {
+              if (my !== token) return;
+              thinKind = thinKindOf(cc.symbol, s);
+              ctx.legendSoon();
+            })
+            .catch(() => {});
         })
         .catch(() => {});
     }

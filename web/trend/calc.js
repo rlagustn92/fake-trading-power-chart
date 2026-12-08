@@ -82,9 +82,10 @@ export function maState(bars) {
 /**
  * 고점·저점 흐름: 끝난 봉(마지막 봉 빼고)에서 꼭짓점(왼쪽 n봉보다 높고 오른쪽 n봉보다 높거나 같은 봉, 저점은 반대)을 찾아
  * 마지막 고점 둘 · 저점 둘을 견준다. 지금 가격이 마지막 고점 위면 "고점 높아짐", 마지막 저점 아래면 "저점 낮아짐"으로 본다 (확정 전에 깨진 것)
- * @returns {{state: "up"|"down"|"mixed", highs: [{p,t}], lows: [{p,t}], brk: "up"|"down"|null} | null} (꼭짓점이 둘씩 없으면 null)
+ * closed (0.60.0, 🔎 조합 검색 🧭): 지금 가격 대신 마지막 끝난 봉의 종가로 본다 (꼭짓점은 같음). 📈 창은 안 씀 (기본 false = 그대로)
+ * @returns {{state: "up"|"down"|"mixed", highs: [{p,t}], lows: [{p,t}], brk: "up"|"down"|null, price} | null} (꼭짓점이 둘씩 없으면 null)
  */
-export function swingState(bars, n = 2) {
+export function swingState(bars, n = 2, { closed = false } = {}) {
   if (bars.length < 2 * n + 3) return null;
   const done = bars.slice(0, -1);
   const hs = pivots(done.map((b) => b.h), n, n).hi;
@@ -92,13 +93,13 @@ export function swingState(bars, n = 2) {
   if (hs.length < 2 || ls.length < 2) return null;
   const highs = hs.slice(-2).map((i) => ({ p: done[i].h, t: done[i].t }));
   const lows = ls.slice(-2).map((i) => ({ p: done[i].l, t: done[i].t }));
-  const price = bars[bars.length - 1].c;
+  const price = closed ? done[done.length - 1].c : bars[bars.length - 1].c;
   let hh = highs[1].p > highs[0].p;
   let hl = lows[1].p > lows[0].p;
   let brk = null;
   if (price > highs[1].p) [hh, brk] = [true, "up"];
   else if (price < lows[1].p) [hl, brk] = [false, "down"];
-  return { state: hh && hl ? "up" : !hh && !hl ? "down" : "mixed", highs, lows, brk };
+  return { state: hh && hl ? "up" : !hh && !hl ? "down" : "mixed", highs, lows, brk, price };
 }
 
 /** 두 시간봉의 판정을 하나로: 둘 다 같은 쪽 = 그쪽, 한쪽이 반대 = 엇갈림, 그 밖(애매·없음 섞임) = 애매 */

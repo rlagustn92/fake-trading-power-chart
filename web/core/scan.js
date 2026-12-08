@@ -9,9 +9,13 @@
 // 0.58.0 (사용자 2026-12-07 "오토박스 검색기 만들자"): 조건 📦 박스 = 차트 Auto Box와 같은 계산(scanBoxes, 지표 기본값)으로
 //   이탈 확정 · 나감? · 가짜 이탈 뒤 복귀 · 박스 안(끝 근처)을 찾는다 (boxState). 24시간 쪽에 15분봉, 바이낸스는 499봉 (무게 2 = 300봉과 같음)
 // 0.59.0 (사용자 2026-12-07 "워뇨띠 롱숏 뜬 거 검색"): 조건 🎢 워뇨띠 = 차트 워뇨띠 지표와 같은 계산 (wonyState). 24시간 쪽만, 5·15분봉 여러 개 같이
+// 0.60.0 (사용자 2026-12-08 "조합 검색"): 조건 🧩 조합 = 🧭 4시간 방향 · 📦 박스 자리(15분, 없으면 5분) · 📊 띠 봉 거래량 · ⚖ 델타 · 🛡 반대 힘 빼기.
+//   판정은 core/combo.js (순수), 여기서는 봉을 받아 넘긴다 (comboOne). 4시간 꼭짓점·이평은 trend/calc.js를 찾을 때만 불러온다 (📈 창 폴더를 따로 두려고)
 import * as C from "../indicators/calc.js";
-import { scanBoxes, PRIOR_NAME } from "../indicators/box.js";
+import { scanBoxes, PRIOR_NAME, boxRR } from "../indicators/box.js";
 import * as W from "../indicators/wonyotti.js";
+import { dirState, boxSpot, comboJudge, comboText, thinKindOf, thinTime, VOL_N, VOL_MIN } from "./combo.js";
+import { resolveFlow } from "../flow/flow.js";
 import { describe } from "./symbols.js";
 import { loadSeries } from "./series.js";
 import { groupDaily, TF_SEC } from "./bars.js";
@@ -69,12 +73,14 @@ export const SCAN_CONDS = [
   ["dc", "데드크로스 (짧은 선이 긴 선 아래로)"],
   ["box", "박스 (차트 Auto Box와 같은 계산)"],
   ["wony", "워뇨띠 (차트 워뇨띠 지표와 같은 계산)"],
+  ["combo", "조합 (4시간 방향 · 박스 자리 · 거래량 · 델타)"],
 ];
 export const SCAN_LENS = [5, 10, 20, 60, 120, 200];
 export const SCAN_FAST = [5, 10, 20, 60]; // 골크·데크 짧은 선
 export const SCAN_SLOW = [20, 60, 120, 200]; // 골크·데크 긴 선
 /** 시장마다 고를 수 있는 봉 */
-export const SCAN_TFS = { stock: ["1D", "1W", "1M"], perp: ["15m", "4h", "1D", "1W", "1M"] };
+// 24시간 5분봉 (0.60.0): 조합 검색이 15분에 박스가 없으면 5분 박스를 보니, 📦 박스 검색에서도 5분을 고를 수 있게 (다른 조건도 같은 줄)
+export const SCAN_TFS = { stock: ["1D", "1W", "1M"], perp: ["5m", "15m", "4h", "1D", "1W", "1M"] };
 export const TF_NAME = { "5m": "5분봉", "15m": "15분봉", "4h": "4시간봉", "1D": "일봉", "1W": "주봉", "1M": "월봉" };
 export const SCAN_WITHIN = [
   [1, "오늘 (마지막 봉)"],
@@ -174,7 +180,8 @@ export function boxState(bars, { minBars = 20, within = 3, ...rest } = {}) {
   const posOf = (b, p) => (p - b.lo) / (b.hi - b.lo);
   const outOf = (b, p) => (p > b.hi ? 1 : p < b.lo ? -1 : 0);
   const edgeDist = (b, up) => (now / (up ? b.hi : b.lo) - 1) * 100; // 끝에서 지금 가격까지 % (+ = 위)
-  const res = { hit: false, mid: false, kind: null, up: null, ago: null, outAgo: null, t: null, outT: null, box: null, pos: null, edge: null, now, nowPos: null, nowOut: 0, dist: null, narrow: false, lastBrk: null, close: now };
+  // closeL = 마지막 끝난 봉 종가 (0.60.0 조합 검색: 가짜 복귀 뒤에도 띠 자리를 본다)
+  const res = { hit: false, mid: false, kind: null, up: null, ago: null, outAgo: null, t: null, outT: null, box: null, pos: null, edge: null, now, nowPos: null, nowOut: 0, dist: null, narrow: false, lastBrk: null, close: now, closeL: bars[L].c };
   const fill = (b, endIdx) => {
     res.box = boxOf(b, endIdx);
     res.pos = posOf(b, bars[L].c);
@@ -317,8 +324,8 @@ export function scanCalc(bars, o) {
 }
 
 const UNIT = { "1D": "일", "1W": "주", "1M": "개월" };
-const INTRA_NAME = { "15m": "15분", "4h": "4시간" };
-/** "20일선" · "20주선" · "20개월선" · "20선(4시간)" · "20선(15분)" */
+const INTRA_NAME = { "5m": "5분", "15m": "15분", "4h": "4시간" };
+/** "20일선" · "20주선" · "20개월선" · "20선(4시간)" · "20선(15분)" · "20선(5분)" */
 export const lenName = (n, tf) => (UNIT[tf] ? `${n}${UNIT[tf]}선` : `${n}선(${INTRA_NAME[tf] ?? tf})`);
 
 const RANK_TAG = { kospi: "코스피", kosdaq: "코스닥", us: "미국", tradfi: "주식선물", coin: "코인" };
@@ -388,6 +395,7 @@ export const wonyTfText = (tfs) => `${tfs.map((x) => WONY_TF_NAME[x] ?? x).join(
 
 /** 조건 한 줄 설명: "일봉 · 종가가 20일선 위로 돌파 · 최근 3일 안", "4시간봉 · 골든크로스 5·20선(4시간) · 지금 봉", "15분봉 · 📦 박스 (최소 폭 20봉) · 최근 3봉 안", "5·15분봉 · 🎢 워뇨띠 (급변 기준 1·4시간) · 최근 5봉 안" */
 export function condText(o) {
+  if (o.cond === "combo") return `🧩 조합 · ${o.combo ? comboText(o.combo) : ""}`;
   if (o.cond === "wony") return `${wonyTfText(o.wonyTfs ?? ["5m"])} · 🎢 워뇨띠 (급변 기준 ${(o.wonyWins ?? [1]).join("·")}시간) · ${wonyWithinText(o.wonyWithin ?? 5)}`;
   const tf = o.tf ?? "1D";
   if (o.cond === "box") return `${TF_NAME[tf]} · 📦 박스 (최소 폭 ${o.boxMin ?? 20}봉) · ${boxWithinText(o.boxWithin ?? 3)}`;
@@ -422,9 +430,10 @@ async function loadRanks(market, lists, usN) {
   return { ranks, info };
 }
 
-// 워뇨띠용 바이낸스 봉 (0.59.0): 처음엔 2,499봉까지 받고, 1시간 안에 다시 찾으면 끝 99봉만 받아 잇는다 (무게 12 → 1).
-// 분할 맞추기 전 값을 두고, 쓸 때마다 맞춘다 (두 번 나누지 않게)
-const bnCache = new Map(); // `${symbol}|${tf}` → {rows, at}
+// 워뇨띠·조합용 바이낸스 봉 (0.59.0): 처음엔 필요한 만큼(1,000봉씩) 받고, 1시간 안에 다시 찾으면 끝 99봉만 받아 잇는다 (무게 12 → 1).
+// 분할 맞추기 전 값을 두고, 쓸 때마다 맞춘다 (두 번 나누지 않게).
+// 0.60.0: 늘 시장가 매수량(tb)까지 받는다 (조합 ⚖ 델타, 무게 같음). 저장된 봉이 이번에 필요한 수보다 짧으면(워뇨띠 5분 2,499 → 조합 3,100) 다시 받는다
+const bnCache = new Map(); // `${symbol}|${tf}` → {rows, at, all(상장 첫 봉까지 받음)}
 async function bnBars(symbol, tf, need) {
   const key = `${symbol}|${tf}`;
   const span = TF_SEC[tf];
@@ -432,20 +441,25 @@ async function bnBars(symbol, tf, need) {
   for (const [k, v] of bnCache) if (now - v.at > 3600) bnCache.delete(k);
   const c = bnCache.get(key);
   let rows;
-  if (c && c.rows.length && now - c.rows[c.rows.length - 1].t < 90 * span) {
-    const tail = await BN.klines(symbol, tf, { limit: 99, bulk: true });
+  let all = false;
+  let keep = need;
+  if (c && c.rows.length && now - c.rows[c.rows.length - 1].t < 90 * span && (c.rows.length >= need || c.all)) {
+    const tail = await BN.klines(symbol, tf, { limit: 99, bulk: true, flow: true });
     rows = tail.length ? [...c.rows.filter((r) => r.t < tail[0].t), ...tail] : c.rows;
+    all = c.all;
+    keep = Math.max(need, c.rows.length);
   } else {
     rows = [];
     for (;;) {
       const lim = Math.min(1000, need - rows.length);
-      const page = await BN.klines(symbol, tf, { limit: lim, bulk: true, endSec: rows.length ? rows[0].t - 1 : null });
+      const page = await BN.klines(symbol, tf, { limit: lim, bulk: true, flow: true, endSec: rows.length ? rows[0].t - 1 : null });
       rows = [...page, ...rows];
-      if (page.length < lim || rows.length >= need) break; // 상장 첫 봉까지 왔다
+      if (page.length < lim) all = true; // 상장 첫 봉까지 왔다
+      if (page.length < lim || rows.length >= need) break;
     }
   }
-  if (rows.length > need) rows = rows.slice(rows.length - need);
-  bnCache.set(key, { rows, at: now });
+  if (rows.length > keep) rows = rows.slice(rows.length - keep);
+  bnCache.set(key, { rows, at: now, all });
   return rows;
 }
 
@@ -462,7 +476,9 @@ async function inBatches(list, size, fn) {
  */
 export async function runScan(o, { data, watch = [], mine = [], onProgress } = {}) {
   const wony = o.cond === "wony"; // 🎢 워뇨띠는 24시간 쪽만 (분봉)
-  const market = wony || o.market === "perp" ? "perp" : "stock";
+  const combo = o.cond === "combo"; // 🧩 조합도 24시간 쪽만 (본장은 4시간·15분 자료가 없다)
+  const T = combo ? await import("../trend/calc.js") : null;
+  const market = wony || combo || o.market === "perp" ? "perp" : "stock";
   const tf = SCAN_TFS[market].includes(o.tf) ? o.tf : SCAN_TFS[market][0];
   const wTfs = WONY_TFS.filter((x) => (o.wonyTfs ?? ["5m"]).includes(x));
   const wWins = WONY_WINS.filter((x) => (o.wonyWins ?? [1]).includes(x));
@@ -502,6 +518,9 @@ export async function runScan(o, { data, watch = [], mine = [], onProgress } = {
       } else if (wony) {
         row.live = true;
         row.r = await wonyOne(info, data, { tfs: wTfs.length ? wTfs : ["5m"], wins: wWins.length ? wWins : [1], within: o.wonyWithin ?? 5 }, row);
+      } else if (combo) {
+        row.live = true;
+        row.r = await comboOne(info, data, o, T);
       } else {
         let bars;
         // 바이낸스는 거래소 봉을 바로 받는다 → 차트처럼 주식 분할을 맞춘다 (0.43.0: 안 맞추면 SNDK 8:1 절벽이 가짜 이탈·돌파로 잡혔다)
@@ -526,6 +545,82 @@ export async function runScan(o, { data, watch = [], mine = [], onProgress } = {
   const order = new Map(targets.map((x, i) => [x.id, i]));
   rows.sort((a, b) => order.get(a.id) - order.get(b.id));
   return { rows, skipped, ranks: rankInfo, market, tf, tfs: wony ? wTfs : null };
+}
+
+// ── 🧩 조합 (0.60.0) ──
+/**
+ * 받는 봉 수. 4시간 499개 (83일, 무게 2): 꼭짓점 · 50·200 이평(📈 창과 같은 단계).
+ * 15·5분은 '같은 시각 평균'이 앞 날을 최대 14일(평일 10개)까지 보니 그만큼 + 박스 찾는 구간:
+ *  코인(모든 날) 15분 1,100개 = 11.5일 · 5분 3,100개 = 10.8일 / 주식·원자재 선물(평일끼리) 15분 1,500개 = 15.6일 · 5분 4,200개 = 14.6일
+ * 5분봉은 15분에 지금 박스가 없는 종목만 받는다
+ */
+export const COMBO_BARS = { "4h": 499, "15m": { coin: 1100, tradfi: 1500 }, "5m": { coin: 3100, tradfi: 4200 } };
+
+/** ⚖ 띠 봉의 매수 비중: 바이낸스는 봉의 시장가 매수량(tb ÷ 거래량), 다른 거래소는 바이낸스 같은 종목(가격 5% 안)의 같은 봉 → {share, src} | null(델타 없음) */
+async function deltaOf(info, bar, tf) {
+  if (info.id.startsWith("bn:")) return bar.tb != null && bar.v > 0 ? { share: bar.tb / bar.v, src: "바이낸스" } : null;
+  const span = TF_SEC[tf];
+  const f = await resolveFlow(info, { t: bar.t, sec: span, c: bar.c }).catch(() => null);
+  if (!f?.sym) return null;
+  const rows = await BN.klines(f.sym, tf, { endSec: bar.t + span - 1, limit: 2, flow: true }).catch(() => []);
+  const x = rows.find((r) => r.t === bar.t);
+  return x && x.v > 0 ? { share: x.tb / x.v, src: `바이낸스 ${f.sym}` } : null;
+}
+
+/**
+ * 🧩 조합 한 종목: 4시간봉 → 🧭 (끝난 봉) · 이평 단계 (📈 창과 같음) → 15분 박스 (없으면 5분) → 띠 봉(마지막 끝난 봉)의 같은 시각 거래량 · 매수 비중 → comboJudge.
+ * "모두"인데 🧭가 안 맞으면 15·5분은 안 받는다 (빨리 끝내려고)
+ * @returns {hit, judge, dir, sw, ma, tf, st(boxState), spot, bar, vol, delta, thin, rr, atr, close, tradfi, weekend, no5(5분도 박스 없음), skip}
+ */
+async function comboOne(info, data, o, T) {
+  const c = o.combo;
+  const tradfi = await data.tradfiPerp(info).catch(() => false);
+  const kind = tradfi ? "tradfi" : "coin";
+  const r = { hit: false, judge: null, dir: null, sw: null, ma: null, tf: null, st: null, spot: null, bar: null, vol: null, delta: null, thin: false, rr: null, atr: null, close: null, tradfi, weekend: null, no5: false, skip: null };
+  const b4 = await perpBars(info, data, "4h", COMBO_BARS["4h"]);
+  if (b4.length) {
+    r.sw = T.swingState(b4, 2, { closed: true });
+    r.dir = dirState(r.sw);
+    r.ma = T.maState(b4)?.stage ?? null;
+    r.close = b4[b4.length - 1].c;
+  }
+  const low = c.box.on || c.vol.on || c.delta.on || c.counter.on;
+  if (c.join !== "any" && c.dir.on && !(r.dir && c.dir.want.includes(r.dir))) r.skip = "dir";
+  else if (low) {
+    const opt = { minBars: c.box.minBars ?? 20, within: 3 };
+    let tf = "15m";
+    let bars = await perpBars(info, data, "15m", COMBO_BARS["15m"][kind]);
+    let st = boxState(bars, opt);
+    let spot = boxSpot(st);
+    if (!spot.has) {
+      const b5 = await perpBars(info, data, "5m", COMBO_BARS["5m"][kind]);
+      const s5 = boxState(b5, opt);
+      const p5 = boxSpot(s5);
+      if (p5.has) [tf, bars, st, spot] = ["5m", b5, s5, p5];
+      else r.no5 = true;
+    }
+    if (bars.length < 3) throw new Error("봉이 모자라요");
+    const L = bars.length - 2; // 띠 봉 = 마지막 끝난 봉 (boxState가 띠를 정한 봉)
+    const bar = bars[L];
+    r.tf = tf;
+    r.st = st;
+    r.spot = spot;
+    r.bar = { t: bar.t, o: bar.o, h: bar.h, l: bar.l, c: bar.c, v: bar.v };
+    r.close = bars[bars.length - 1].c;
+    // 📊 같은 시각 평균: 주식·원자재 선물은 평일 봉끼리 (주말 거래가 있으면 조용한 주말이 평균을 끌어내리고, 없으면 원래 주말 봉이 없다)
+    r.weekend = tradfi ? C.weekendTraded(bars) : null;
+    r.vol = C.sameTimeAt(bars, L, { n: VOL_N, min: VOL_MIN, weekdayOnly: tradfi });
+    r.delta = await deltaOf(info, bar, tf);
+    const stock = tradfi ? await data.linkedStock?.(info).catch(() => null) : null;
+    r.thin = thinTime(thinKindOf(info.id, stock), bar.t);
+    if (st?.box) {
+      r.atr = C.atr(bars, 14)[L] ?? null;
+      r.rr = boxRR(st.box, bar.c, r.atr, { stopAtr: 0.2, r: o.fees });
+    }
+  }
+  r.judge = comboJudge({ dir: r.dir, box: r.spot, vol: r.vol, delta: r.delta, bar: r.bar }, c);
+  r.hit = r.judge.hit && !r.judge.counter?.out;
+  return r;
 }
 
 /** 24시간 종목의 봉: 바이낸스는 받아서(bnBars, 분할 맞춤), 다른 거래소는 차트처럼 저장소에서 */

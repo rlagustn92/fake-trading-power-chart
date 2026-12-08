@@ -13,6 +13,7 @@ import { openFlow, subTfFor } from "../flow/flow.js";
 import { openFootprint, FootprintView, MIN_SPACING as FP_MIN_SPACING } from "../flow/footprint.js";
 import { krCodeOf, openKisFootprint, kisState } from "../flow/kis.js";
 import { qty, qtySigned } from "../ui/format.js";
+import { thinTime } from "../core/combo.js";
 
 // 오름·내림 색은 한국식·미국식 설정을 따른다 (core/colors.js, 0.13.0) → 그릴 때마다 읽는다
 const close = (bars) => bars.map((b) => b.c);
@@ -1497,6 +1498,18 @@ export const INDICATORS = {
     params: [
       { key: "length", label: "일·주봉: 비교할 봉 수", def: 20, min: 2, max: 500 },
       { key: "days", label: "분봉: 비교할 날 수", def: 10, min: 1, max: 60 },
+      // 0.60.0 (🔎 조합 검색과 같은 숫자): 처음 값은 예전 방식(오늘 누적) → 이미 켜 둔 RVOL은 숫자가 안 바뀐다
+      {
+        key: "mode",
+        label: "분봉 방식",
+        def: "cum",
+        type: "select",
+        options: [
+          ["cum", "오늘 누적"],
+          ["bar", "봉 하나 (같은 시각 평균)"],
+        ],
+        tip: "오늘 누적: 오늘 이 시각까지 쌓인 거래량 ÷ 지난 날들의 같은 시각까지 쌓인 양 (하루 흐름)\n봉 하나: 이 봉 거래량 ÷ 앞 날들의 같은 시각 봉 평균 (봉 하나가 튀었나, 🔎 조합 검색과 같은 숫자)\n봉 하나는 그 시각 봉이 없는 날을 건너뛰어 최근 '비교할 날 수'개까지 모아요 (5개 미만이면 '평소 모름')\n주식·원자재 선물은 평일 봉끼리만 비교해요 (조용한 주말이 평균을 끌어내리지 않게)",
+      },
     ],
     color: "#ffb020",
     needsVolume: true,
@@ -1506,17 +1519,28 @@ export const INDICATORS = {
       const fmt = { type: "custom", formatter: (v) => `${v.toFixed(2)}x`, minMove: 0.01 };
       const hs = ctx.addHist(pane, { priceFormat: fmt });
       hs.createPriceLine({ price: 1, color: "rgba(160,166,174,0.6)", lineStyle: 2, lineWidth: 1, axisLabelVisible: false });
+      hs.createPriceLine({ price: 1.5, color: "rgba(255,176,32,0.55)", lineStyle: 2, lineWidth: 1, axisLabelVisible: false });
       hs.createPriceLine({ price: 2, color: "rgba(255,138,61,0.7)", lineStyle: 2, lineWidth: 1, axisLabelVisible: false });
       const atTime = !isDailyTf(ctx.tf);
+      const one = atTime && p.mode === "bar";
       let vals = [];
+      let ts = [];
       return {
         series: [hs],
         render(bars, from) {
-          vals = atTime ? C.rvolAtTime(bars, p.days, ctx.dayKey, ctx.tod) : C.rvol(bars, p.length);
+          // 봉 하나: 주식·원자재 선물(ctx.tradfi, 거래소 목록을 본 뒤 알게 되면 칸이 다시 그린다)은 평일 봉끼리
+          vals = one ? C.rvolSameTime(bars, { n: p.days, weekdayOnly: !!ctx.tradfi }) : atTime ? C.rvolAtTime(bars, p.days, ctx.dayKey, ctx.tod) : C.rvol(bars, p.length);
+          ts = bars.map((b) => b.t);
           // 2배 이상 = 진한 주황(사람이 확 몰림), 1~2배 = 옅은 주황, 1배 아래 = 회색
           paintHist(hs, bars, vals, ctx.time, from, (i) => (vals[i] >= 2 ? "rgba(255,138,61,0.9)" : vals[i] >= 1 ? "rgba(255,176,32,0.5)" : "rgba(160,166,174,0.35)"));
         },
-        legend: (i) => [{ label: atTime ? `RVOL at Time ${p.days}일` : `RVOL ${p.length}`, value: vals[i] == null ? "—" : `${vals[i].toFixed(2)}x`, color: inst.color }],
+        legend: (i) => {
+          // 얇은 시간 (0.60.0): 본장 주식에 이어진 24h 선물이 그 나라 장(미국 04~20시 · 국내 09~15:30) 밖이거나 주말 → 바탕이 작아 배수가 쉽게 큼
+          const thin = atTime && ts[i] != null && thinTime(ctx.thinKind, ts[i]);
+          const label = one ? `RVOL 봉 하나 ${p.days}일` : atTime ? `RVOL at Time ${p.days}일` : `RVOL ${p.length}`;
+          const v = vals[i] == null ? (one ? "평소 모름" : "—") : `${vals[i].toFixed(2)}x`;
+          return [{ label, value: thin ? `${v} · 얇은 시간` : v, color: inst.color }];
+        },
       };
     },
   },

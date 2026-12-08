@@ -274,6 +274,12 @@ export function createData(cfg) {
     return x?.type === "TRADIFI_PERPETUAL" || x?.underlying === "EQUITY";
   }
 
+  /** 24h 주식 선물에 이어 둔 본장 주식 id (분할 맞추기와 같은 연결: 바이낸스 미국 주식 · 국내 종목 · 가격이 맞는 하이퍼리퀴드·OKX), 없으면 null. 0.60.0 '얇은 시간' */
+  async function linkedStock(info) {
+    if (info?.kind !== "perp") return null;
+    return (await perpSplits(info).catch(() => null))?.stock ?? null;
+  }
+
   /** 🔎 조건 검색이 거래소에서 바로 받은 24h 선물 봉도 차트와 같이 맞춘다 */
   async function adjustPerpBars(info, tf, rows) {
     const plan = await perpSplits(info).catch(() => null);
@@ -830,6 +836,7 @@ export function createData(cfg) {
     perpSplits, // 0.43.0 24h 주식 선물 분할
     adjustPerpBars,
     tradfiPerp,
+    linkedStock,
     holeState,
     exchangeEmpty,
     catchUpAll,

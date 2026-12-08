@@ -1650,7 +1650,7 @@ section("조건 검색 📦 박스 (0.58.0)");
     [BOX_OPT.touch, BOX_OPT.maxAtr, BOX_OPT.back, BOX_OPT.n, BOX_OPT.lookback, BOX_MINS.includes(P.minBars) ? 1 : 0],
     [P.touch, P.maxAtr, P.back, P.n, P.lookback, 1]
   );
-  check("24시간 봉에 15분봉 · 선 이름 20선(15분)", [SCAN_TFS.perp.join(",") === "15m,4h,1D,1W,1M" ? 1 : 0, lenName(20, "15m") === "20선(15분)" ? 1 : 0], [1, 1]);
+  check("24시간 봉에 5·15분봉 (0.60.0 5분 더함) · 선 이름 20선(15분) · 20선(5분)", [SCAN_TFS.perp.join(",") === "5m,15m,4h,1D,1W,1M" ? 1 : 0, lenName(20, "15m") === "20선(15분)" ? 1 : 0, lenName(20, "5m") === "20선(5분)" ? 1 : 0], [1, 1, 1]);
   check("박스 조건 설명", condText({ cond: "box", tf: "15m", boxMin: 12, boxWithin: 1 }) === "15분봉 · 📦 박스 (최소 폭 12봉) · 방금 끝난 봉" ? 1 : 0, 1);
 }
 
@@ -1725,6 +1725,166 @@ section("조건 검색 🎢 워뇨띠 (0.59.0)");
   const m = wonyMerge({ "5m": { sigs: [{ t: 1000, kind: "long", hits: [{ w: 1 }] }], check: { x: 1.2 }, last: null }, "15m": { sigs: [{ t: 600, kind: "short", hits: [{ w: 1 }] }], check: { x: 1.7 }, last: null } });
   check("봉 합치기: 신호 봉이 늦게 끝난 것 먼저 (15분 600+900 > 5분 1000+300) · 안 걸렸을 때 가장 가까운 봉 = 평소의 몇 배가 큰 15분", [yes(m.sigs.map((s) => s.tf).join() === "15m,5m"), yes(m.best.tf === "15m"), yes(m.hit), yes(wonyMerge({ "5m": null }).hit)], [1, 1, 1, 0]);
   check("워뇨띠 조건 설명", [yes(condText({ cond: "wony", wonyTfs: ["5m", "15m"], wonyWins: [1, 4], wonyWithin: 5 }) === "5·15분봉 · 🎢 워뇨띠 (급변 기준 1·4시간) · 최근 5봉 안"), yes(condText({ cond: "wony", wonyTfs: ["15m"], wonyWins: [1], wonyWithin: 1 }) === "15분봉 · 🎢 워뇨띠 (급변 기준 1시간) · 방금 끝난 봉")], [1, 1]);
+}
+
+// ── 🔎 🧩 조합 검색 (0.60.0): 🧭 4시간 방향 · 📦 박스 자리 · 📊 같은 시각 거래량 · ⚖ 델타 · 🛡 반대 힘 빼기 · 얇은 시간 ──
+section("조건 검색 🧩 조합 (0.60.0)");
+{
+  const CB = await import("../core/combo.js");
+  const { boxState, condText, COMBO_BARS, SCAN_CONDS } = await import("../core/scan.js");
+  const T = await import("../trend/calc.js");
+  const { INDICATORS } = await import("../indicators/index.js");
+  const yes = (x) => (x ? 1 : 0);
+  const same = (name, got, want) => {
+    const [g, w] = [JSON.stringify(got), JSON.stringify(want)];
+    const ok = g === w;
+    ok ? pass++ : fail++;
+    out.insertAdjacentHTML("beforeend", `<div class="row ${ok ? "ok" : "bad"}">${name}${ok ? "" : ` <span class="muted">얻음 ${g} · 기대 ${w}</span>`}</div>`);
+  };
+  const D = 86400;
+  // 📊 같은 시각 봉 거래량: 15분봉, 2026-11-30(월) 0시 UTC부터. 마지막 봉 = 만드는 중, 그 앞(L) = 띠 봉
+  const t0 = Date.UTC(2026, 10, 30) / 1000;
+  const mk15 = (days, vol) => Array.from({ length: days * 96 }, (_, k) => ({ t: t0 + k * 900, o: 1, h: 1, l: 1, c: 1, v: vol(t0 + k * 900, k) }));
+  const a = mk15(12, (t, k) => (k === 12 * 96 - 2 ? 30 : 10));
+  const La = a.length - 2;
+  const ra = C.sameTimeAt(a, La);
+  check("코인: 띠 봉 30 ÷ 앞 10일 같은 시각 10 = 3배 · 10개 모음", [ra.x, ra.n], [3, 10], 1e-9);
+  const holes = a.filter((b) => b.t !== a[La].t - 2 * D && b.t !== a[La].t - 5 * D);
+  const rh = C.sameTimeAt(holes, holes.length - 2);
+  check("그 시각 봉이 없는 날은 건너뜀 (2·5일 전 없음 → 11일 전까지 가서 9개, 자료가 12일뿐)", [rh.x, rh.n], [3, 9], 1e-9);
+  const few = mk15(4, (t, k) => (k === 4 * 96 - 2 ? 30 : 10));
+  const rf = C.sameTimeAt(few, few.length - 2);
+  check("5개 미만이면 평소 모름 (x = null)", [rf.x, rf.n], [null, 3]);
+  // 평일끼리: 15일치, 주말 거래량 1 · 평일 10, 띠 봉(12/14 월 23:30) 20
+  const wk = mk15(15, (t, k) => (k === 15 * 96 - 2 ? 20 : C.isWeekendT(t) ? 1 : 10));
+  const Lw = wk.length - 2;
+  const rAll = C.sameTimeAt(wk, Lw);
+  const rWk = C.sameTimeAt(wk, Lw, { weekdayOnly: true });
+  check("주식·원자재 선물: 평일 봉은 평일끼리 (2배, 14일 안에 평일 10개) · 모든 날이면 주말 4개가 끌어내려 3.1배", [rWk.x, rWk.n, rAll.x], [2, 10, 20 / 6.4], 1e-9);
+  const Lsat = wk.findIndex((b) => b.t === Date.UTC(2026, 11, 12, 12) / 1000);
+  check("주말 봉은 평일끼리 규칙이어도 모든 날과", [C.sameTimeAt(wk, Lsat, { weekdayOnly: true }).x], [C.sameTimeAt(wk, Lsat).x], 1e-12);
+  check("차트 RVOL '봉 하나'(rvolSameTime) = 검색(sameTimeAt) 같은 숫자", [C.rvolSameTime(wk, { weekdayOnly: true })[Lw], C.rvolSameTime(a)[La]], [rWk.x, ra.x], 1e-12);
+  check("주말 거래 확인 (주말 봉 거래량 > 0) · 주말 봉이 0이면 없음 · 날짜 = UTC 요일", [yes(C.weekendTraded(wk)), yes(C.weekendTraded(wk.map((b) => (C.isWeekendT(b.t) ? { ...b, v: 0 } : b)))), yes(C.isWeekendT(Date.UTC(2026, 11, 5, 12) / 1000)), yes(C.isWeekendT(Date.UTC(2026, 11, 7, 1) / 1000))], [1, 0, 1, 0]);
+  check("평일 10개 = 달력 14일까지 봄", [C.sameTimeBack(10)], [14]);
+  // 받는 봉 수가 같은 시각 평균(최대 14일)을 덮어야 차트와 검색 숫자가 같다
+  check(
+    "받는 봉 수: 주식·원자재 15·5분 = 14일 넘게 · 코인 15·5분 = 10일 넘게 · 4시간 499개",
+    [yes(COMBO_BARS["15m"].tradfi * 900 >= 14 * D + 2 * 900), yes(COMBO_BARS["5m"].tradfi * 300 >= 14 * D + 2 * 300), yes(COMBO_BARS["15m"].coin * 900 >= 10 * D + 2 * 900), yes(COMBO_BARS["5m"].coin * 300 >= 10 * D + 2 * 300), COMBO_BARS["4h"]],
+    [1, 1, 1, 1, 499]
+  );
+
+  // 🧭 4시간 방향
+  const sw = (h0, h1, l0, l1, price) => ({ highs: [{ p: h0 }, { p: h1 }], lows: [{ p: l0 }, { p: l1 }], price });
+  same(
+    "🧭 하락 · 하락 중 반등 시작 (종가 > 마지막 고점) · 상승 · 상승 중 조정 시작 (종가 < 마지막 저점) · 애매 · 꼭짓점 모자람",
+    [CB.dirState(sw(110, 105, 100, 95, 104)), CB.dirState(sw(110, 105, 100, 95, 106)), CB.dirState(sw(105, 110, 95, 100, 101)), CB.dirState(sw(105, 110, 95, 100, 99)), CB.dirState(sw(105, 110, 100, 95, 101)), CB.dirState(null)],
+    ["down", "down_bounce", "up", "up_pullback", "mixed", null]
+  );
+  // 꼭짓점: 고점 8(7번) → 5(12번), 저점 3(5번) → 2(10번). 끝난 봉(14번) 종가 4.55, 만드는 봉(15번) 6 = 마지막 고점 위
+  const hs = [5, 6, 10, 6, 5, 4, 5, 8, 5, 4, 3, 4, 5, 4.5, 4.6, 6.2];
+  const cs = [4.5, 5.5, 9.5, 5.5, 4.5, 3.5, 4.5, 7.5, 4.5, 3.5, 2.5, 3.5, 4.5, 4, 4.55, 6];
+  const sb = hs.map((h, k) => ({ t: k * 14400, o: cs[k], h, l: h - 1, c: cs[k], v: 1 }));
+  const live = T.swingState(sb);
+  const done = T.swingState(sb, 2, { closed: true });
+  check(
+    "4시간 꼭짓점은 📈 창과 같고, 판정은 끝난 봉 종가로 (만드는 봉이 고점 위여도 '하락') · 📈 창은 그대로 (지금 가격 → 고점 돌파 · 엇갈림)",
+    [done.highs[0].p, done.highs[1].p, done.lows[0].p, done.lows[1].p, done.price, yes(CB.dirState(done) === "down"), yes(live.state === "mixed" && live.brk === "up"), live.price],
+    [8, 5, 3, 2, 4.55, 1, 1, 6]
+  );
+
+  // 📦 박스 자리 (📦 박스 검색 시험과 같은 봉: 위 104.2 · 아래 99.8 · 띠 0.88)
+  const W8 = [0, 1, 2, 3, 4, 3, 2, 1];
+  const base = Array.from({ length: 64 }, (_, k) => 100 + W8[k % 8]);
+  const mk = (cs2) => {
+    const all = [...cs2, cs2[cs2.length - 1]];
+    return all.map((c, k) => {
+      const o = k ? all[k - 1] : c;
+      return { t: 2e9 + k * 900, o, h: Math.max(o, c) + 0.2, l: Math.min(o, c) - 0.2, c, v: 1 };
+    });
+  };
+  const sp = (cs2) => CB.boxSpot(boxState(mk(cs2)));
+  const enc = (s) => [yes(s.has), s.edge ?? "-", yes(s.fake)];
+  same(
+    "📦 자리: 위 띠 · 아래 띠 · 가짜 이탈 뒤 위 띠 · 나감?(띠 밖, 박스는 있음) · 이탈 확정(박스 없음) · 가운데",
+    [enc(sp([...base, 102, 103, 104])), enc(sp([...base, 100])), enc(sp([...base, 106, 104])), enc(sp([...base, 106])), enc(sp([...base, 106, 107, 108, 109])), enc(sp(base))],
+    [[1, "top", 0], [1, "bottom", 0], [1, "top", 1], [1, "-", 0], [0, "-", 0], [1, "-", 0]]
+  );
+  check("띠 끝까지 거리 (박스 높이 몫): 위 띠 104 → (104.2 − 104) ÷ 4.4 · 아래 띠 100 → 0.2 ÷ 4.4", [sp([...base, 102, 103, 104]).near, sp([...base, 100]).near], [0.2 / 4.4, 0.2 / 4.4], 1e-9);
+
+  // 블록 묶기 · 🛡 반대 힘 빼기
+  const cfg0 = () => CB.applyRecipe(CB.fillCombo({}), "bear_short");
+  const P = (o = {}) => ({ dir: "down", box: { edge: "top" }, vol: { x: 1.2 }, delta: { share: 0.4 }, bar: { o: 10, c: 9.9 }, ...o });
+  const j1 = CB.comboJudge(P(), cfg0());
+  check("모두: 🧭 하락 + 📦 위 띠 → 숏 자리 · 목표 반대 띠 · 🛡는 거래량 1.2배라 안 뺌", [yes(j1.hit), j1.side, yes(j1.target === "far"), yes(j1.counter && !j1.counter.out)], [1, -1, 1, 1]);
+  const both = CB.fillCombo({});
+  both.dir.want = ["down", "down_bounce", "up", "up_pullback"];
+  both.box.bands = ["top", "bottom"];
+  const j2 = CB.comboJudge(P({ box: { edge: "bottom" } }), both);
+  const j3 = CB.comboJudge(P({ dir: "down_bounce", box: { edge: "bottom" } }), both);
+  check("모두: 🧭와 📦가 다른 쪽(하락 = 숏 · 아래 띠 = 롱)이면 안 맞음 · 하락 중 반등 + 아래 띠 = 롱 자리, 목표 가운데까지만", [yes(j2.hit), yes(j2.apart), yes(j3.hit), j3.side, yes(j3.target === "mid")], [0, 1, 1, 1, 1]);
+  const any = CB.fillCombo({});
+  any.join = "any";
+  any.dir.on = false;
+  any.box.on = false;
+  any.vol.on = true;
+  any.vol.x = 2;
+  any.delta.on = true;
+  any.delta.side = "buy";
+  check(
+    "하나라도: 📊 2배 이상이거나 ⚖ 매수 우세면 맞음 (방향 없음 → 🛡 안 봄)",
+    [yes(CB.comboJudge(P({ vol: { x: 2.5 } }), any).hit), yes(CB.comboJudge(P({ delta: { share: 0.6 } }), any).hit), yes(CB.comboJudge(P(), any).hit), CB.comboJudge(P({ vol: { x: 2.5 } }), any).side],
+    [1, 1, 0, null]
+  );
+  const out1 = CB.comboJudge(P({ vol: { x: 2 }, bar: { o: 10, c: 10.3 }, delta: { share: 0.6 } }), cfg0()).counter;
+  const keep1 = CB.comboJudge(P({ vol: { x: 2 }, bar: { o: 10, c: 10.3 }, delta: { share: 0.45 } }), cfg0()).counter;
+  const nod = CB.comboJudge(P({ vol: { x: 2 }, bar: { o: 10, c: 10.3 }, delta: null }), cfg0()).counter;
+  const unk = CB.comboJudge(P({ vol: { x: null }, bar: { o: 10, c: 10.3 } }), cfg0()).counter;
+  check(
+    "🛡 숏 자리: 1.5배 이상 + 양봉 + 매수 우세 → 뺌 · 매도가 더 많으면 안 뺌 · 델타 없으면 봉 색으로만 뺌 · 평소 모르면 못 뺌",
+    [yes(out1.out), yes(/양봉/.test(out1.why) && /매수 우세/.test(out1.why)), yes(keep1.out), yes(nod.out && nod.noDelta && /델타 없음/.test(nod.why)), yes(unk.out), yes(unk.unknown)],
+    [1, 1, 0, 1, 0, 1]
+  );
+  const bull = CB.applyRecipe(CB.fillCombo({}), "bull_long");
+  const lo1 = CB.comboJudge(P({ dir: "up", box: { edge: "bottom" }, vol: { x: 3 }, bar: { o: 10, c: 9.5 }, delta: { share: 0.3 } }), bull);
+  const lo2 = CB.comboJudge(P({ dir: "up", box: { edge: "bottom" }, vol: { x: 3 }, bar: { o: 10, c: 10.2 }, delta: { share: 0.3 } }), bull);
+  check("🛡 롱 자리: n배 + 음봉 + 매도 우세 → 뺌 · 양봉이면 안 뺌 · 걸린 것은 hit 그대로 (뺀 묶음으로)", [yes(lo1.hit), yes(lo1.counter.out), yes(lo2.counter.out)], [1, 1, 0]);
+
+  // 레시피 · 저장 모양
+  const s = {};
+  const c1 = CB.fillCombo(s);
+  CB.fillCombo(s);
+  check("cfg.scan.combo를 그 자리에서 채움 (같은 객체) · 처음 = 하락장 숏", [yes(s.combo === c1), yes(CB.isRecipe(c1, "bear_short")), c1.vol.x, c1.box.minBars], [1, 1, 1.5, 20]);
+  const c2 = CB.applyRecipe(CB.fillCombo({ combo: { vol: { on: true, x: 3 }, box: { minBars: 12 } } }), "bear_bounce");
+  check("레시피: 🧭 · 📦 · 🛡만 켜고 거래량 배수 · 최소 폭은 그대로", [yes(c2.dir.want.join() === "down_bounce"), yes(c2.box.bands.join() === "bottom"), yes(!c2.vol.on), c2.vol.x, c2.box.minBars, yes(c2.counter.on), yes(CB.currentRecipe(c2)?.key === "bear_bounce")], [1, 1, 1, 3, 12, 1, 1]);
+  c2.vol.on = true;
+  same(
+    "손으로 바꾸면 내 조합 · 4시간 상태 + 띠 → 레시피 이름 · 흐름 따름(반대 띠) / 거스름(가운데)",
+    [CB.currentRecipe(c2), CB.recipeOf("down", "top")?.name, CB.recipeOf("up_pullback", "top")?.name, CB.recipeOf("down", "bottom"), CB.RECIPES.map((r) => (CB.DIR_TREND[r.dir] ? "far" : "mid")).join()],
+    [null, "하락장 숏", "상승장 조정 숏", null, "far,mid,far,mid"]
+  );
+  check(
+    "조합 조건 설명 · 🔎 조건 목록에 조합",
+    [yes(condText({ cond: "combo", combo: cfg0() }) === "🧩 조합 · 하락장 숏 (🧭 하락 + 📦 위 띠) · 🛡 반대 힘 빼기"), yes(CB.comboText(any) === "📊 2배 또는 ⚖ 매수 우세 · 🛡 반대 힘 빼기"), yes(SCAN_CONDS.some(([k]) => k === "combo"))],
+    [1, 1, 1]
+  );
+
+  // 얇은 시간
+  const U = (y, m, d, h, mi = 0) => Date.UTC(y, m - 1, d, h, mi) / 1000;
+  same(
+    "얇은 시간 · 미국: 뉴욕 04:00~20:00 밖이나 주말 (12월 EST · 7월 EDT)",
+    [CB.thinTime("us", U(2026, 12, 8, 15)), CB.thinTime("us", U(2026, 12, 8, 2)), CB.thinTime("us", U(2026, 12, 8, 9)), CB.thinTime("us", U(2026, 12, 8, 8, 45)), CB.thinTime("us", U(2026, 12, 12, 15)), CB.thinTime("us", U(2027, 7, 7, 8))],
+    [false, true, false, true, true, false]
+  );
+  same(
+    "얇은 시간 · 국내: 서울 09:00~15:30 밖이나 주말 · 코인·지수·원자재는 없음",
+    [CB.thinTime("kr", U(2026, 12, 8, 0)), CB.thinTime("kr", U(2026, 12, 8, 6, 15)), CB.thinTime("kr", U(2026, 12, 8, 6, 30)), CB.thinTime("kr", U(2026, 12, 7, 23, 45)), CB.thinTime("kr", U(2026, 12, 12, 2)), CB.thinTime(null, U(2026, 12, 8, 2))],
+    [false, false, true, true, true, false]
+  );
+  same("얇은 시간 종류: 국내 종목 선물 · 이어 둔 미국 주식 · 국내 주식 · 없음", [CB.thinKindOf("bn:SAMSUNGUSDT", null), CB.thinKindOf("bn:NVDAUSDT", "NVDA"), CB.thinKindOf("hl:xyz:X", "000660.KS"), CB.thinKindOf("bn:BTCUSDT", null)], ["kr", "us", "kr", null]);
+
+  // 차트 RVOL: 처음 값은 예전 방식(오늘 누적) → 이미 켜 둔 RVOL 숫자가 안 바뀐다
+  const rp = Object.fromEntries(INDICATORS.rvol.params.map((p) => [p.key, p]));
+  check("RVOL 분봉 방식: 처음 값 '오늘 누적' · '봉 하나' 고를 수 있음 · 비교할 날 10 = 검색과 같음", [yes(rp.mode.def === "cum"), yes(rp.mode.options.some(([k]) => k === "bar")), rp.days.def], [1, 1, CB.VOL_N]);
 }
 
 // ── 주식 분할 (0.43.0): 24h 선물은 거래소에서 실제로 끊긴 시각에 맞춰 나누고, 그 시각이 든 봉은 쪼갠 봉으로 다시 만든다 ──
@@ -2741,7 +2901,7 @@ section("한투 KRX · 넥스트레이드 나눠 받기 (0.57.1)");
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {
-  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "flow/kis", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wanbro", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/kis", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse", "liqmap/calc", "liqmap/hl", "liqmap/hub", "liqmap/markets", "liqmap/panel", "liqmap/view"];
+  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/combo", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "flow/kis", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wanbro", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/kis", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse", "liqmap/calc", "liqmap/hl", "liqmap/hub", "liqmap/markets", "liqmap/panel", "liqmap/view"];
   const broken = [];
   for (const m of MODULES) {
     try {

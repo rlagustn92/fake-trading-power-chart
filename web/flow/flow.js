@@ -61,6 +61,8 @@ async function resolve(info, ref) {
   resolved.set(info.id, out);
   return out;
 }
+/** 🔎 조합 검색 ⚖ (0.60.0): 차트 종목 → 바이낸스 같은 종목 {sym, mult} | {none}. ref = {t, sec, c} (그 봉 끝의 1분봉 종가와 견준다) */
+export const resolveFlow = resolve;
 
 /** 봉 받은 구간 목록 segs([{lo, hi}], 봉 시작 시각, 정렬) 중 a~b에서 빠진 곳들 (first = 상장 첫 봉, 그 앞은 없음) */
 export function gapsOf(segs, sec, a, b, first = -Infinity) {

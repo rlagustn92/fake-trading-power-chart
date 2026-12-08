@@ -648,6 +648,32 @@ function scanWonyNote(c, wins) {
     onclick: () => grid.setIndicators(list().map((x) => (x.id === "wonyotti" ? { ...x, params: { ...x.params, ...params(wins), follow: true } } : x))),
   });
 }
+/**
+ * 🧩 조합 검색에서 연 칸 (0.60.0): Auto Box 켜기(📦 박스 검색과 같은 안내)와 RVOL '봉 하나'로 켜기를 알림 하나에 버튼 둘로.
+ * RVOL이 없거나 '오늘 누적'이면 검색의 '같은 시각 평소의 n배'와 숫자가 다르다. 지표는 버튼을 눌렀을 때만 바꾼다 (자동 변경 없음)
+ */
+function scanComboNote(c, minBars) {
+  const list = () => c.insts.map(({ uid, ...x }) => x);
+  const lines = [];
+  const acts = [];
+  const box = c.insts?.find((x) => x.id === "box_auto");
+  if (!box) {
+    lines.push("이 칸에는 Auto Box가 꺼져 있어요");
+    acts.push({ label: "Auto Box 켜기", onclick: () => grid.setIndicators([...list(), { id: "box_auto", ...(minBars !== 20 ? { params: { minBars } } : {}) }]) });
+  } else if ((box.params?.minBars ?? 20) !== minBars) lines.push(`검색은 최소 폭 ${minBars}봉, 이 칸 Auto Box는 ${box.params?.minBars ?? 20}봉이라 다른 박스가 보일 수 있어요`);
+  const rv = c.insts?.find((x) => x.id === "rvol");
+  if (!rv || rv.params?.mode !== "bar") {
+    lines.push(rv ? "이 칸 RVOL은 '오늘 누적'이라 검색의 '같은 시각 평소의 n배'와 숫자가 달라요" : "RVOL을 켜면 검색의 '같은 시각 평소의 n배'를 봉마다 볼 수 있어요");
+    acts.push({
+      label: "RVOL 봉 하나로 켜기",
+      onclick: () => {
+        const cur = list();
+        grid.setIndicators(cur.some((x) => x.id === "rvol") ? cur.map((x) => (x.id === "rvol" ? { ...x, params: { ...x.params, mode: "bar" } } : x)) : [...cur, { id: "rvol", params: { mode: "bar" } }]);
+      },
+    });
+  } else if ((rv.params?.days ?? 10) !== 10) lines.push(`이 칸 RVOL은 ${rv.params.days}일과 비교해요 (검색은 10일)`);
+  if (lines.length) toast(lines.join("\n"), 10000, acts);
+}
 const scanPanel = createScanPanel($("#scan"), {
   cfg,
   data,
@@ -667,6 +693,7 @@ const scanPanel = createScanPanel($("#scan"), {
           if (c === grid.current) status.setMode(["1D", "1W", "1M"].includes(tf), range); // 아래 기간 버튼 표시도
           if (extra?.box) scanBoxNote(c, extra.box.minBars ?? 20);
           if (extra?.wony) scanWonyNote(c, extra.wony.wins ?? [1]);
+          if (extra?.combo) scanComboNote(c, extra.combo.minBars ?? 20);
         })
       )
     );

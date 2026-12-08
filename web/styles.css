@@ -776,4 +776,15 @@ button.tr-tog.on { background: #123526; border-color: #2b7a4b; color: #4fd69c; }
 .scan-wstate { white-space: nowrap; font-size: 14px; }
 .scan-wstate.run { color: #ffb020; }
 .scan-wstate.done { color: var(--muted); }
+/* 🧩 조합 검색 (0.60.0) */
+.scan-form .combo-blk .set-label, .scan-form .combo-recipes .set-label { width: 128px; }
+.combo-recipes { flex-wrap: wrap; gap: 6px; }
+.combo-recipes > button { font-size: 16px; padding: 6px 12px; border-radius: 8px; }
+.combo-recipes > button.on { border-color: #ffb020; color: #ffb020; font-weight: 700; }
+.combo-blk { flex-wrap: wrap; gap: 8px; }
+.combo-on { min-width: 48px; font-weight: 700; }
+.combo-on.on { border-color: #3ccf6e; color: #3ccf6e; }
+.combo-blk.off .seg, .combo-blk.off .hint { opacity: 0.45; }
+.combo-lines { flex: 1 1 100%; display: flex; flex-direction: column; gap: 2px; color: #c9ced6; font-size: 14px; padding-left: 4px; }
+.scan-row.combo.out { opacity: 0.85; }
 #picker { z-index: 21; }

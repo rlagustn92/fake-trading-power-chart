@@ -5,6 +5,8 @@ import { displayName, describe } from "../core/symbols.js";
 import { localDay } from "../core/tz.js";
 import { upColor, downColor } from "../core/colors.js";
 import { runScan, condText, withinText, lenName, buildTargets, boxWithinText, wonyWithinText, SCAN_LENS, SCAN_FAST, SCAN_SLOW, SCAN_TFS, TF_NAME, BOX_MINS, BOX_WITHIN, BOX_OPT, BOX_NARROW, WONY_TFS, WONY_WINS, WONY_WITHIN } from "../core/scan.js";
+import { fillCombo, applyRecipe, isRecipe, currentRecipe, recipeOf, RECIPES, DIRS, DIR_NAME, DIR_TREND, BANDS, VOL_XS, DELTA_SIDES, VOL_N } from "../core/combo.js";
+import { rules as tradeRules } from "../trade/engine.js";
 import { W_DEF, F_DEF } from "../indicators/wonyotti.js";
 import { RANK_LISTS, srcName } from "../core/ranks.js";
 import * as BN from "../sources/binance.js";
@@ -58,7 +60,12 @@ const CONDS = [
   ["dc", "✖ 데드크로스"],
   ["box", "📦 박스"],
   ["wony", "🎢 워뇨띠"],
+  ["combo", "🧩 조합"],
 ];
+/** 분봉만 보는 조건 → 24시간 쪽만 (워뇨띠 0.59.0 · 조합 0.60.0) */
+const PERP_ONLY = new Set(["wony", "combo"]);
+// 🧩 조합 결과 (0.60.0): 📈 창 '큰 흐름 (이평)'과 같은 말
+const MA_WORD = { up: "▲ 롱 쪽", down: "▼ 숏 쪽", mixed: "애매" };
 // 🎢 워뇨띠 결과 (0.59.0): 신호 하나가 한 줄 (같은 종목이라도 봉·신호가 다르면 따로)
 const WONY_FILTERS = [
   ["all", "전부"],
@@ -92,6 +99,14 @@ function toggles(options, has, flip) {
   return box;
 }
 
+/** 🧩 조합을 찾을 수 없는 까닭 (없으면 null) */
+function comboProblem(c) {
+  if (!["dir", "box", "vol", "delta"].some((k) => c[k].on)) return "블록을 하나 넘게 켜 주세요 (🛡은 빼기만 해요)";
+  if (c.dir.on && !c.dir.want.length) return "🧭 4시간 방향을 하나 넘게 골라 주세요";
+  if (c.box.on && !c.box.bands.length) return "📦 띠를 하나 넘게 골라 주세요";
+  return null;
+}
+
 /**
  * @param env {cfg, data, onPick(id, tf), pickSymbol(cb)}  pickSymbol: 종목 고르기 창을 열고 고른 id를 cb로 (내 목록 더하기)
  */
@@ -102,7 +117,8 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
     const s = cfg.scan;
     for (const k of ["market", "cond", "len", "fast", "slow", "within", "usN", "boxMin", "boxWithin", "wonyWithin"]) if (s[k] === undefined) s[k] = DEF[k];
     for (const k of ["wonyTfs", "wonyWins"]) if (!Array.isArray(s[k])) s[k] = [...DEF[k]];
-    if (s.cond === "wony") s.market = "perp"; // 워뇨띠는 24시간 쪽만
+    fillCombo(s); // 🧩 조합 블록 (0.60.0, 마지막으로 쓴 조합)
+    if (PERP_ONLY.has(s.cond)) s.market = "perp"; // 워뇨띠 · 조합은 24시간 쪽만
     if (!s.tf || typeof s.tf !== "object") s.tf = {};
     if (!s.lists || typeof s.lists !== "object" || Array.isArray(s.lists)) s.lists = {};
     for (const m of ["stock", "perp"]) {
@@ -141,17 +157,34 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
   /** 지금 고른 값 (찾기에 넘기는 모양) */
   const current = () => {
     const o = opt();
-    return { market: o.market, tf: tf(), cond: o.cond, len: o.len, fast: o.fast, slow: o.slow, within: o.within, usN: o.usN, boxMin: o.boxMin, boxWithin: o.boxWithin, wonyTfs: [...o.wonyTfs], wonyWins: [...o.wonyWins], wonyWithin: o.wonyWithin, lists: [...lists()] };
+    return {
+      market: o.market,
+      tf: tf(),
+      cond: o.cond,
+      len: o.len,
+      fast: o.fast,
+      slow: o.slow,
+      within: o.within,
+      usN: o.usN,
+      boxMin: o.boxMin,
+      boxWithin: o.boxWithin,
+      wonyTfs: [...o.wonyTfs],
+      wonyWins: [...o.wonyWins],
+      wonyWithin: o.wonyWithin,
+      combo: JSON.parse(JSON.stringify(o.combo)),
+      fees: tradeRules(cfg.trade ?? {}), // 박스 손익비 · 본전 승률 (💰 모의매매 수수료 설정, 차트 Auto Box와 같음)
+      lists: [...lists()],
+    };
   };
-  /** 시장 바꾸기: 본장으로 가면 워뇨띠는 이평 돌파로 (워뇨띠는 분봉이라 24시간 쪽만) */
+  /** 시장 바꾸기: 본장으로 가면 워뇨띠·조합은 이평 돌파로 (분봉이라 24시간 쪽만) */
   const setMarket = (v) => {
     const o = opt();
-    if (v === "stock" && o.cond === "wony") o.cond = "ma_up";
+    if (v === "stock" && PERP_ONLY.has(o.cond)) o.cond = "ma_up";
     set("market", v);
   };
-  /** 조건 바꾸기: 워뇨띠를 고르면 24시간 쪽으로 */
+  /** 조건 바꾸기: 워뇨띠·조합을 고르면 24시간 쪽으로 */
   const setCond = (v) => {
-    if (v === "wony") opt().market = "perp";
+    if (PERP_ONLY.has(v)) opt().market = "perp";
     set("cond", v);
   };
   /** 여러 개 고르기 값 켜고 끄기 (워뇨띠 봉·급변 기준) */
@@ -202,7 +235,8 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
     const badPair = pair && o.fast >= o.slow;
     const lineBtn = (n) => (t === "4h" || t === "15m" ? `${n}선` : lenName(n, t)); // 버튼은 짧게 (봉 줄에 4시간·15분이 보인다)
     const wony = o.cond === "wony";
-    findBtn.disabled = busy || badPair || !use.size || (wony && (!o.wonyTfs.length || !o.wonyWins.length));
+    const combo = o.cond === "combo";
+    findBtn.disabled = busy || badPair || !use.size || (wony && (!o.wonyTfs.length || !o.wonyWins.length)) || (combo && !!comboProblem(o.combo));
     const box = o.cond === "box";
     // 이평선 조건 줄 (선 · 언제)
     const maRows = () => [
@@ -254,15 +288,77 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
         h("span.hint", "신호는 끝난 봉에서만 떠요 (지금 만드는 봉은 안 봐요)")
       ),
     ];
+    // 🧩 조합 줄 (0.60.0): 레시피 4개 · 묶기 · 블록 다섯 (켬/끔 + 고르기). 값은 cfg.scan.combo에 그대로 (마지막 조합이 남는다)
+    const comboRows = () => {
+      const cb = o.combo;
+      const upd = () => {
+        cb.recipe = currentRecipe(cb)?.key ?? null;
+        save();
+        render();
+      };
+      const flipArr = (arr, v, all) => {
+        const has = new Set(arr);
+        has.has(v) ? has.delete(v) : has.add(v);
+        return all.filter((x) => has.has(x));
+      };
+      const blk = (k, label, ctl, hint) =>
+        h(
+          `div.set-row.combo-blk${cb[k].on ? "" : ".off"}`,
+          h("span.set-label", label),
+          h(`button.combo-on${cb[k].on ? ".on" : ""}`, { onclick: () => ((cb[k].on = !cb[k].on), upd()) }, cb[k].on ? "켬" : "끔"),
+          ctl,
+          hint ? h("span.hint", hint) : null
+        );
+      const problem = comboProblem(cb);
+      return [
+        h(
+          "div.set-row.combo-recipes",
+          h("span.set-label", "레시피"),
+          ...RECIPES.map((r) =>
+            h(
+              `button${isRecipe(cb, r.key) ? ".on" : ""}`,
+              {
+                onclick: () => {
+                  applyRecipe(cb, r.key);
+                  save();
+                  render();
+                  find();
+                },
+                "data-tip-text": `🧭 ${DIR_NAME[r.dir]} + 📦 ${r.band === "top" ? "위 띠" : "아래 띠"} + 🛡 반대 힘 빼기\n목표: ${DIR_TREND[r.dir] ? "반대 띠까지 (흐름을 따르는 자리)" : "박스 가운데까지만 (흐름을 거스르는 자리)"}\n누르면 블록이 맞춰지고 바로 찾아요`,
+              },
+              r.name
+            )
+          ),
+          h("span.hint", "누르면 바로 찾아요")
+        ),
+        h("div.set-row", h("span.set-label", "묶기"), segment([["all", "모두 맞음"], ["any", "하나라도"]], () => cb.join, (v) => ((cb.join = v), upd())), h("span.hint", cb.join === "all" ? "켠 블록이 다 맞아야 · 🧭와 📦는 같은 쪽(숏·롱)이어야 맞음" : "켠 블록 중 하나라도 맞으면")),
+        blk("dir", "🧭 4시간 방향", toggles(DIRS, (v) => cb.dir.want.includes(v), (v) => ((cb.dir.want = flipArr(cb.dir.want, v, DIRS.map((d) => d[0]))), upd())), "끝난 4시간봉의 고점·저점 둘씩 (📈 큰 흐름 창과 같은 꼭짓점)"),
+        blk(
+          "box",
+          "📦 박스 자리",
+          [toggles(BANDS, (v) => cb.box.bands.includes(v), (v) => ((cb.box.bands = flipArr(cb.box.bands, v, BANDS.map((b) => b[0]))), upd())), segment(BOX_MINS.map((n) => [n, n === 20 ? "20봉 (차트)" : `${n}봉`]), () => cb.box.minBars, (v) => ((cb.box.minBars = v), upd()))],
+          "15분봉 박스 (없으면 5분) · 끝난 봉 종가가 그 띠 안"
+        ),
+        blk("vol", "📊 띠 봉 거래량", segment(VOL_XS.map((x) => [x, `${x}배`]), () => cb.vol.x, (v) => ((cb.vol.x = v), upd())), `띠 봉 ÷ 앞 날들의 같은 시각 봉 평균 (최근 ${VOL_N}개) · 🛡도 이 배수`),
+        blk("delta", "⚖ 델타", segment(DELTA_SIDES, () => cb.delta.side, (v) => ((cb.delta.side = v), upd())), "띠 봉의 시장가 매수 비중 (바이낸스 체결)"),
+        blk("counter", "🛡 반대 힘 빼기", null, `숏 자리에 띠 봉 ${cb.vol.x}배 이상 + 양봉 + 매수 우세면 뺌 (롱은 반대) · 뺀 것은 따로 보여요`),
+        problem ? h("div.set-row", h("span.set-label", ""), h("span.hint.scan-flag", `⚠ ${problem}`)) : null,
+      ];
+    };
     return h(
       "div.al-form.scan-form",
-      h("div.set-row", h("span.set-label", "시장"), segment(MARKETS, () => o.market, (v) => setMarket(v)), h("span.hint", wony ? "워뇨띠는 분봉이라 24시간 선물·코인에서만 찾아요" : m === "stock" ? "정규장 봉 · 장중이면 오늘 봉은 토스 실시간 가격" : "바이낸스 기준 · 안 끝난 봉도 지금 가격으로")),
+      h(
+        "div.set-row",
+        h("span.set-label", "시장"),
+        segment(MARKETS, () => o.market, (v) => setMarket(v)),
+        h("span.hint", wony ? "워뇨띠는 분봉이라 24시간 선물·코인에서만 찾아요" : combo ? "조합은 4시간·15분·5분봉이라 24시간 선물·코인에서만 찾아요" : m === "stock" ? "정규장 봉 · 장중이면 오늘 봉은 토스 실시간 가격" : "바이낸스 기준 · 안 끝난 봉도 지금 가격으로")
+      ),
       h("div.set-row", h("span.set-label", "대상"), toggles(listOpts, (v) => use.has(v), flip)),
       m === "stock" && use.has("us") ? h("div.set-row", h("span.set-label", ""), h("span.hint", "미국은"), segment([[30, "30위"], [50, "50위"], [100, "100위"]], () => o.usN, (v) => set("usN", v)), h("span.hint", "까지")) : null,
       ownNote ? h("div.set-row", h("span.set-label", ""), h("span.hint", ownNote)) : null,
-      wony ? null : h("div.set-row", h("span.set-label", "봉"), segment(SCAN_TFS[m].map((x) => [x, TF_SHORT[x]]), () => t, (v) => ((o.tf[m] = v), save(), render()))),
+      wony || combo ? null : h("div.set-row", h("span.set-label", "봉"), segment(SCAN_TFS[m].map((x) => [x, TF_SHORT[x]]), () => t, (v) => ((o.tf[m] = v), save(), render()))),
       h("div.set-row", h("span.set-label", "조건"), segment(CONDS, () => o.cond, (v) => setCond(v))),
-      wony ? wonyRows() : box ? boxRows() : maRows(),
+      wony ? wonyRows() : combo ? comboRows() : box ? boxRows() : maRows(),
       h(
         "div.set-row.scan-mine",
         h("span.set-label", "내 목록"),
@@ -573,8 +669,147 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
     ];
   }
 
+  // ── 🧩 조합 결과 (0.60.0) ──
+  const TF_KO = { "5m": "5분", "15m": "15분" };
+  /** 띠 끝까지 (0 = 끝). 자리가 아니면 뒤로 */
+  const nearOf = (r) => r?.spot?.near ?? 9;
+  /** [글자, 색]: "▼ 숏 자리 · 하락장 숏" */
+  function comboBadge(r) {
+    const s = r.judge?.side;
+    const rec = recipeOf(r.dir, r.spot?.edge);
+    const word = s < 0 ? "▼ 숏 자리" : s > 0 ? "▲ 롱 자리" : "● 맞음";
+    return [rec && r.judge?.checks.box?.ok ? `${word} · ${rec.name}` : word, s < 0 ? downColor() : s > 0 ? upColor() : BOX_COLOR];
+  }
+  /** "4H 하락 · 이평 ▼ 숏 쪽" */
+  const dirText = (r) => `4H ${r.dir ? DIR_NAME[r.dir] : "꼭짓점 모자람"}${r.ma ? ` · 이평 ${MA_WORD[r.ma]}` : ""}`;
+  /** "15분 박스 높이 0.82% · 34봉 · 위 띠 · 끝까지 높이의 6% · 가짜 이탈 뒤" */
+  function comboBoxText(r) {
+    if (!r.st && !r.tf) return "";
+    const tfN = TF_KO[r.tf] ?? "15분";
+    if (!r.spot?.has) return r.no5 ? "15분·5분 모두 지금 박스 없음" : `${tfN} 지금 박스 없음`;
+    const b = r.st.box;
+    const parts = [`${tfN} 박스 높이 ${b.height.toFixed(b.height < 1 ? 2 : 1)}% · ${b.width}봉`];
+    if (r.spot.edge) parts.push(`${r.spot.edge === "top" ? "위" : "아래"} 띠 · 끝까지 높이의 ${Math.round(r.spot.near * 100)}%`);
+    else if (r.st.kind === "out") parts.push(`${r.st.up ? "위" : "아래"}로 나감? (띠 밖)`);
+    else parts.push(`박스 안 가운데 ${Math.round(r.st.pos * 100)}%`);
+    if (r.spot.fake) parts.push("가짜 이탈 뒤");
+    return parts.join(" · ");
+  }
+  /** "거래량 같은 시각 평소의 1.8배 · 매수 62%" */
+  function comboFlowText(r) {
+    if (!r.bar) return "";
+    const v = r.vol?.x != null ? `거래량 같은 시각 평소의 ${r.vol.x.toFixed(1)}배` : `거래량 평소 모름 (같은 시각 봉 ${r.vol?.n ?? 0}개뿐)`;
+    return `${v} · ${r.delta ? `매수 ${Math.round(r.delta.share * 100)}%` : "델타 없음"}`;
+  }
+  /** 손익비 (띠 안쪽 선에 지정가, 수수료 포함 · 차트 Auto Box와 같은 셈): "▼ 띠 123.4에서 · 손절 130.2 · 목표 반대 띠 118.0 · 손익비 2.1 · 본전 승률 38%" */
+  function comboRR(r) {
+    const q = r.rr;
+    if (!q || !r.spot?.edge) return "";
+    const L = q.band;
+    const pc = (x) => `${Math.round(x * 100)}%`;
+    const n1 = (x) => x.toFixed(x < 10 ? 1 : 0);
+    const rec = recipeOf(r.dir, r.spot.edge);
+    const t = r.judge?.target ?? (rec ? (DIR_TREND[rec.dir] ? "far" : "mid") : null);
+    const far = `반대 띠 ${px(q.t2)} · 손익비 ${n1(L.rr2)} · 본전 승률 ${pc(L.need2)}`;
+    const mid = `가운데 ${px(q.t1)} · 손익비 ${n1(L.rr1)} · 본전 승률 ${pc(L.need1)}`;
+    const tgt = t === "far" ? far : t === "mid" ? `${mid} (가운데까지만)` : `${mid} / ${far}`;
+    return `${q.side > 0 ? "▲" : "▼"} 띠 ${px(L.entry)}에서 · 손절 ${px(q.stop)} · 목표 ${tgt}`;
+  }
+  /** 말풍선: 4시간 꼭짓점 · 띠 봉 · 같은 시각 평균 · 얇은 시간 */
+  function comboTip(row) {
+    const r = row.r;
+    const lines = [];
+    if (r.sw) {
+      const [h0, h1] = r.sw.highs;
+      const [l0, l1] = r.sw.lows;
+      lines.push(`4시간 꼭짓점: 고점 ${px(h0.p)} → ${px(h1.p)} · 저점 ${px(l0.p)} → ${px(l1.p)} · 마지막 끝난 4시간봉 종가 ${px(r.sw.price)}`);
+    }
+    if (r.bar) {
+      lines.push(`띠 봉 = ${barTime(r.bar.t, r.tf)} ${TF_NAME[r.tf]} (마지막 끝난 봉, 한국 시각) · 시가 ${px(r.bar.o)} → 종가 ${px(r.bar.c)} ${r.bar.c >= r.bar.o ? "양봉" : "음봉"}`);
+      if (r.vol) lines.push(`거래량: 앞 날들의 같은 시각 봉 ${r.vol.n}개 평균과 비교${r.tradfi ? ` · 주식·원자재 선물이라 평일 봉끼리 (${r.weekend ? "주말에도 거래돼요" : "주말 거래 없음"})` : ""}`);
+      if (r.thin) lines.push("얇은 시간: 그 나라 본장이 닫힌 시간(미국 04~20시 ET 밖 · 국내 09:00~15:30 밖) 또는 주말 → 거래량 바탕이 작아 배수가 쉽게 커요");
+      if (r.delta) lines.push(`매수 비중: ${r.delta.src} 시장가 매수 ÷ 거래량`);
+    }
+    if (r.st?.box) lines.push(`박스 위 ${px(r.st.box.hi)} · 아래 ${px(r.st.box.lo)} (${barTime(r.st.box.start, r.tf)}부터)`);
+    lines.push(`누르면 ${describe(row.id).label} ${TF_NAME[r.tf ?? "15m"]} 차트로`);
+    return lines.join("\n");
+  }
+  /** 박스 봉으로 연다: 15분 = 5일, 5분 = 박스가 오늘(UTC 0시 = 한국 9시) 시작이면 1일 아니면 2일 */
+  function comboPick(row) {
+    const r = row.r;
+    const tf = r?.tf ?? "15m";
+    const today = Math.floor(Date.now() / 86400000) * 86400;
+    const range = tf === "5m" ? ((r.st?.box?.start ?? 0) >= today ? "1D" : "2D") : "5D";
+    close();
+    onPick(row.id, tf, { combo: { minBars: last.o.combo.box.minBars }, range });
+  }
+  /** 걸린 줄 (뺀 줄은 out = 🛡 까닭) */
+  function comboRow(row, out = false) {
+    const { r } = row;
+    const [text, col] = comboBadge(r);
+    const flag = r.st ? boxFlag(r.st) : "";
+    const rr = comboRR(r);
+    const flow = comboFlowText(r);
+    const cn = r.judge?.counter;
+    return h(
+      `div.scan-row.box.combo${out ? ".out" : ""}`,
+      { onclick: () => comboPick(row), "data-tip-text": comboTip(row) },
+      nameCell(row),
+      h("span.scan-badge", { style: `color:${col};border-color:${col}` }, text),
+      r.st?.box ? gauge(r.st, col) : null,
+      h("span.scan-price", px(r.close)),
+      h(
+        "div.combo-lines",
+        out && cn?.why ? h("span.scan-flag", `🛡 ${cn.why}`) : null,
+        h("span", [dirText(r), comboBoxText(r)].filter(Boolean).join(" · "), flag ? h("span.scan-flag", ` ${flag}`) : null, r.st?.narrow ? h("span.scan-flag", ` ⚠ 높이 ${BOX_NARROW}% 미만 · 수수료 큼`) : null),
+        flow ? h("span", flow, r.thin ? h("span.scan-flag", " · 얇은 시간") : null, !out && cn?.noDelta && !cn.unknown ? h("span.hint", " · 🛡 델타 없음 (봉 색으로만)") : null, cn?.unknown ? h("span.hint", " · 🛡 평소를 몰라 못 걸렀어요") : null) : null,
+        rr ? h("span", rr) : null
+      )
+    );
+  }
+  /** 안 맞은 줄: 블록마다 ✓ ✗ */
+  function comboMissRow(row) {
+    const r = row.r;
+    let text;
+    if (!r) text = row.err ? `못 읽음 · ${row.err}` : "봉이 모자라요";
+    else if (r.skip === "dir") text = `${dirText(r)} → 🧭가 안 맞아 15·5분은 안 봤어요`;
+    else {
+      const c = r.judge?.checks ?? {};
+      const mk = (x) => (x.ok ? "✓" : "✗");
+      const parts = [];
+      if (c.dir) parts.push(`🧭 ${r.dir ? DIR_NAME[r.dir] : "꼭짓점 모자람"} ${mk(c.dir)}`);
+      if (c.box) parts.push(`📦 ${comboBoxText(r) || "박스 없음"} ${mk(c.box)}`);
+      if (c.vol) parts.push(`📊 ${r.vol?.x != null ? `${r.vol.x.toFixed(1)}배` : "평소 모름"} ${mk(c.vol)}`);
+      if (c.delta) parts.push(`⚖ ${r.delta ? `매수 ${Math.round(r.delta.share * 100)}%` : "델타 없음"} ${mk(c.delta)}`);
+      if (r.judge?.apart) parts.push("🧭와 📦가 다른 쪽 (숏·롱)");
+      text = parts.join(" · ");
+    }
+    return h("div.scan-row.miss", { onclick: () => comboPick(row), "data-tip-text": r ? comboTip(row) : "" }, nameCell(row), h("span.hint", text));
+  }
+  function comboResults(sum) {
+    const ok = last.rows.filter((x) => x.r?.judge?.hit && !x.r.judge.counter?.out).sort((a, b) => nearOf(a.r) - nearOf(b.r));
+    const out = last.rows.filter((x) => x.r?.judge?.counter?.out).sort((a, b) => nearOf(a.r) - nearOf(b.r));
+    const miss = last.rows.filter((x) => !x.r?.judge?.hit);
+    return [
+      sum(ok.length),
+      rankLine(),
+      h(
+        "p.hint",
+        "근거 몇 개를 겹쳐 나쁜 자리를 덜 고르게 돕는 보조바퀴예요. 시험으로 확인한 이기는 법이 아니에요 (지난 시험: 거래량 2배·델타를 붙여도 박스 돌파·가짜 이탈 매매가 돈이 되지 않았어요). " +
+          "끝난 봉으로만 정하고 지금 만드는 봉은 ⚡ 꼬리표로만 보여요. 띠 끝에 가까운 순이에요. 손익비는 띠 안쪽 선에 지정가로 들어가고 수수료를 넣은 값 (차트 Auto Box와 같은 셈)."
+      ),
+      ...ok.map((row) => comboRow(row)),
+      out.length ? h("details.scan-miss", h("summary", `🛡 반대 힘으로 뺀 ${out.length}개 (왜 뺐는지 보기)`), ...out.map((row) => comboRow(row, true))) : null,
+      miss.length ? h("details.scan-miss", h("summary", `안 맞음 · 못 읽음 ${miss.length}개`), ...miss.map(comboMissRow)) : null,
+    ];
+  }
+
   function results() {
     if (!last) return [h("p.hint", "조건을 고르고 🔎 찾기를 누르세요. 걸린 종목을 누르면 그 종목 차트가 고른 봉으로 열려요.")];
+    if (last.o.cond === "combo") {
+      const t = `${pad(last.at.getHours())}:${pad(last.at.getMinutes())}`;
+      return comboResults((n) => h("div.scan-sum", h("b", n ? `${n}개 걸림` : "걸린 종목 없음"), h("span.hint", ` · ${last.rows.length}개 중 · ${condText(last.o)} · ${t}에 찾음`))).filter(Boolean);
+    }
     if (last.o.cond === "wony") {
       const t = `${pad(last.at.getHours())}:${pad(last.at.getMinutes())}`;
       return wonyResults((nSym, nSig) => h("div.scan-sum", h("b", nSym ? `${nSym}개 걸림 · 신호 ${nSig}개` : "걸린 종목 없음"), h("span.hint", ` · ${last.rows.length}개 중 · ${condText(last.o)} · ${t}에 찾음`))).filter(Boolean);
