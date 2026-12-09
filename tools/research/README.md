@@ -20,6 +20,11 @@
 - `python fetch.py` — 바이낸스 무기한선물 BTC·ETH 15분봉 · 1시간봉 (2024-08~) · 일봉 (2022-01~) · BTC 5분봉 → `_data/cycle/` (이미 받은 파일은 건너뜀, 약 3분)
 - `score.html` + `score.mjs` — 앱의 `web/indicators/cycle.js`를 그대로 import해서 채점한다 (Node 없이 브라우저에서). 저장소 루트를 정적 서버로 열고 (`python -m http.server 5291 --bind 127.0.0.1`) `http://localhost:5291/tools/research/2026-12-cycle-set/score.html`을 열면 표 · 판정이 나온다 (`window.RESULT`에 숫자). 결과 글은 `_data/cycle/result.txt`에 옮겨 둔다
 
+## 2026-12-mood-events — 분위기 카드 사건 모으기 (회의 메모 2026-12-09 16:23 분위기 카드)
+- `python fetch.py` — 바이낸스 현물 BTC · ETH 일봉 + 야후 일봉 11개 (QQQ · SPY · SOXX · KRE · 브렌트 · 금 · 미 10년 금리 · 달러 지수 · 엔화 · VIX · 코스피), 2017-09~ → `_data/mood/` (야후에는 이름을 밝힌 User-Agent를 쓴다)
+- `python screen.py` — 큰 날 뽑기 (기본 4종목 고정 % · 추가 종목 평소의 3배) → 붙은 날 묶기 → `_data/mood/episodes.txt` · `episodes.json`
+- `python label.py <출력.csv>` — 묶음 이름 · 손으로 넣는 사건 · 배경 띠 → [docs/회의/2026-12-09_1623_분위기카드_사건.csv](../../docs/회의/2026-12-09_1623_분위기카드_사건.csv). 이름은 이 파일 안에 있다 (사실만, 기사 문장 없음)
+
 ## 2026-12-kis — 한투 재기 (실험기록 §3, CLAUDE.md 0.57.0 · 0.57.1)
 - `kiscred.py` · `probe2.py` — 자격 증명 관리자에서 키 읽기 · 토큰(메모리만) · 1분봉 조회 공통 함수
 - `minute_probe.py` · `today_probe.py` — 1분봉 조회 모양 · 깊이 · 한도
