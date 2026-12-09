@@ -3179,10 +3179,113 @@ section("한투 KRX · 넥스트레이드 나눠 받기 (0.57.1)");
   same("한도 알림(limit)은 오류가 아님: 다른 종목 저장은 그대로", yes(r2.covering("005930", at(15, 36))), 1);
 }
 
+// ── 0.62.0: 🌡 분위기 카드 (mood/) ──
+section("분위기 카드 (0.62.0)");
+{
+  const M = await import("../mood/calc.js");
+  const ME = await import("../mood/events.js");
+  const EV = await import("../core/events.js");
+  const { parseYmd: P, DAY: D, tzOffset: off } = await import("../core/tz.js");
+  const same = (name, got, want) => {
+    const ok = JSON.stringify(got) === JSON.stringify(want);
+    check(ok ? name : `${name} → 얻음 ${JSON.stringify(got)}`, [ok ? 1 : 0], [1]);
+  };
+  // 한 단어 (회의 §5-1)
+  same("공포·탐욕 구간: 0~10 멸망 · 11~25 겁 · 26~55 보통 · 56~75 들뜸 · 76~ 광기", [0, 10, 11, 25, 26, 55, 56, 75, 76, 100].map(M.fgWord), ["멸망", "멸망", "겁", "겁", "보통", "보통", "들뜸", "들뜸", "광기", "광기"]);
+  const w = (o) => M.moodWord(o).word;
+  same("주식 차트: CNN 구간 · VIX ≥ 40 멸망 · VIX ≥ 30 최소 겁 (겁 · 멸망은 그대로)", [w({ cnn: 60, vix: 45 }), w({ cnn: 60, vix: 32 }), w({ cnn: 20, vix: 32 }), w({ cnn: 5, vix: 32 }), w({ cnn: 60, vix: 25 }), w({ cnn: 80, vix: 12 })], ["멸망", "겁", "겁", "멸망", "들뜸", "광기"]);
+  same("CNN 없는 날은 VIX만: ≥ 40 멸망 · ≥ 30 겁 · 13~30 보통 · < 13 들뜸 · 없으면 모름", [w({ vix: 42 }), w({ vix: 30 }), w({ vix: 20 }), w({ vix: 13 }), w({ vix: 12.9 }), w({}), w({ coin: true, fng: null }), w({ coin: true, fng: 8, vix: 12 })], ["멸망", "겁", "보통", "보통", "들뜸", "모름", "모름", "멸망"]);
+
+  // 기준일: 리플레이 2020-03-12 03:00 KST = 3/11 18:00 UTC = 3/11 14:00 뉴욕 → 둘 다 3/10까지 끝난 날
+  const T0 = Date.UTC(2020, 2, 11, 18) / 1000;
+  same("기준일 (UTC · 뉴욕): 3/12 03:00 KST는 둘 다 3/11 → 3/10까지만", [M.refDay(T0, "UTC") === P("2020-03-11"), M.refDay(T0, "America/New_York") === P("2020-03-11"), M.refDay(Date.UTC(2020, 2, 12, 3) / 1000, "America/New_York") === P("2020-03-11"), M.refDay(Date.UTC(2020, 2, 12, 4) / 1000, "America/New_York") === P("2020-03-12")], [true, true, true, true]);
+
+  // 미래 금지: 전부 준 것과 "그때 끝난 것만" 자른 것의 결과가 같아야 한다 (기준일 봉에 미끼 값을 넣어 둔다)
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const mk = (from, to, base, vol, bait) => {
+    const out = [];
+    let c = base;
+    for (let t = P(from); t <= P(to); t += D) {
+      c = Math.max(0.5, c * (1 + (rnd() - 0.5) * vol));
+      out.push({ t, o: c, h: c * (1 + rnd() * vol), l: c * (1 - rnd() * vol), c, v: 1 });
+    }
+    return bait ? out.map((b) => (b.t >= bait ? { ...b, c: b.c * 50, h: b.h * 50 } : b)) : out;
+  };
+  const S = { "BTC-USD": mk("2018-01-01", "2020-12-31", 9000, 0.08), QQQ: mk("2018-01-01", "2020-12-31", 200, 0.03), "^TNX": mk("2019-01-01", "2020-12-31", 2, 0.04), "DX-Y.NYB": mk("2019-01-01", "2020-12-31", 97, 0.01), "^VIX": mk("2019-01-01", "2020-12-31", 18, 0.15), "cboe:PC_EQUITY": mk("2019-01-01", "2020-12-31", 0.6, 0.1), "cnn:FEAR_GREED": mk("2019-01-01", "2020-12-31", 50, 0.1).map((b) => ({ ...b, c: Math.min(100, b.c) })) };
+  const fng = mk("2018-02-01", "2020-12-31", 40, 0.2).map((b) => ({ ...b, c: Math.min(100, Math.round(b.c)) }));
+  const funding = [];
+  for (let t = P("2020-01-01") * 1000; t < P("2020-12-31") * 1000; t += 8 * 3600e3) funding.push({ fundingTime: t + (rnd() < 0.5 ? 1 : 0), fundingRate: String((rnd() - 0.3) * 0.001) });
+  const ev = [
+    { id: "E001", a: "2020-03-08", b: "2020-03-16", k: "코로나", t: "코로나 폭락 · 3/16 바닥", c: 1, mv: [{ s: "BTC", t: "−39.5%", d: "2020-03-12" }, { s: "QQQ", t: "−12%", d: "2020-03-16" }] },
+    { id: "E002", a: "2020-02-20", b: "2020-02-21", k: "코인", t: "지난 묶음", c: 3, mv: [] },
+    { id: "M001", a: "2020-03-09", b: "2020-03-09", k: "원자재", t: "유가 전쟁", c: 1, in: "E001" },
+    { id: "M002", a: "2020-03-01", b: "2020-03-01", k: "연준·금리", t: "따로 손 사건", c: 2 },
+    { id: "M003", a: "2020-03-20", b: "2020-03-20", k: "연준·금리", t: "미래 손 사건", c: 1 },
+    { id: "B001", a: "2020-03-03", b: "2022-03-09", k: "연준·금리", t: "제로금리 (QE, 나중에 축소)", c: 1, band: 1 },
+    { id: "B002", a: "2019-01-01", b: "2020-02-20", k: "코인", t: "코인 강세장 (꼭지)", c: 1, band: 1 },
+    { id: "B003", a: "2020-01-01", b: "", k: "코인", t: "끝 모르는 코인 띠", c: 1, band: 1 },
+  ];
+  const sched = { fomc: EV.FOMC_DAYS, unscheduled: new Set(EV.FOMC_UNSCHEDULED), cancelled: EV.FOMC_CANCELLED, cpi: EV.CPI_DAYS, cpiFrom: EV.CPI_FROM };
+  const NYZ = "America/New_York";
+  const ended = (b, T, tz) => b.t + D - off(tz, b.t) <= T; // 그 시간대 자정에 하루가 끝났나 (calc.js와 따로 쓴 규칙)
+  const cutAll = (T) => {
+    const S2 = {};
+    for (const [id, bars] of Object.entries(S)) S2[id] = bars.filter((b) => ended(b, T, id === "BTC-USD" ? "UTC" : NYZ));
+    const ref = M.refDay(T, "UTC");
+    const known = ev
+      .filter((e) => P(e.a) < ref)
+      .map((e) => (e.b && P(e.b) >= ref ? { ...e, b: e.band ? "" : "2099-01-01", t: e.band ? e.t.replace(/\(.*\)/, "(미래)") : "???", mv: (e.mv ?? []).filter((m) => P(m.d) < ref) } : e));
+    return { S: S2, fng: fng.filter((b) => ended(b, T, "UTC")), funding: funding.filter((r) => r.fundingTime <= T * 1000), events: known, sched };
+  };
+  const times = [T0, Date.UTC(2020, 2, 16, 13, 30) / 1000, Date.UTC(2020, 2, 17, 0, 5) / 1000, Date.UTC(2020, 5, 1, 23, 59) / 1000, Date.UTC(2020, 1, 22, 5) / 1000];
+  for (let k = 0; k < 15; k++) times.push(P("2020-01-05") + Math.floor(rnd() * 300 * D));
+  const diff = times.filter((T) => JSON.stringify(M.moodAt(T, { S, fng, funding, events: ev, sched })) !== JSON.stringify(M.moodAt(T, cutAll(T))));
+  same(`미래 금지: 자료를 전부 준 것 = 그때 끝난 것만 자른 것 (${times.length}개 시각, 사건 제목 · 끝 날짜를 지워도 같음)`, diff.map((T) => new Date(T * 1000).toISOString()), []);
+  const bait = P("2020-03-11");
+  const S3 = Object.fromEntries(Object.entries(S).map(([id, bars]) => [id, bars.map((b) => (b.t >= bait ? { ...b, c: 99, h: 1e9 } : b))]));
+  const vB = M.moodAt(T0, { S: S3, fng: fng.map((b) => (b.t >= bait ? { ...b, c: 99 } : b)), events: ev, sched });
+  const vA = M.moodAt(T0, { S, fng, events: ev, sched });
+  same("기준일 봉(3/11)에 미끼를 넣어도 값이 안 바뀜 (3/10까지만 씀)", [vB.vix.v === vA.vix.v, vB.fng.v === vA.fng.v, vB.btc.ath.hi === vA.btc.ath.hi, vB.vix.t === P("2020-03-10")], [true, true, true, true]);
+  const gap = M.moodAt(T0, { S: { ...S, "cboe:PC_EQUITY": S["cboe:PC_EQUITY"].filter((b) => b.t <= P("2019-10-04")), "^VIX": S["^VIX"].filter((b) => b.t <= P("2020-03-03")) }, sched });
+  same("구멍: 마지막 값이 7일보다 오래되면 없음으로 (풋콜 2019-10 → 2020-03에 안 씀 · VIX 3/3 → 3/11엔 7일 넘음)", [gap.pc, gap.vix, M.moodAt(T0, { S: { ...S, "^VIX": S["^VIX"].filter((b) => b.t <= P("2020-03-04")) }, sched }).vix?.t === P("2020-03-04")], [null, null, true]);
+  const f0 = M.fundingDay(funding, P("2020-03-11"), T0);
+  same("펀딩비: 기준일 전날 UTC 하루 정산 3번 (08 · 16 · 다음 00시), 기준 시각 뒤 정산은 안 씀", [f0.n, M.fundingDay(funding, P("2020-03-11"), P("2020-03-10") + 17 * 3600).n], [3, 2]);
+
+  // 사건이 보이는 때 (회의 §5-2 · §5-3)
+  const at = (s, o) => M.eventsAt(ev, P(s), o);
+  const r12 = at("2020-03-12");
+  const e12 = r12.recent.find((x) => x.id === "E001");
+  same("진행 중 묶음: 제목 대신 종류 + 지난 큰 날만 · 3/12 일은 3/13부터 · 손 사건은 그 줄에 합침", [e12.on, e12.text, at("2020-03-13").recent.find((x) => x.id === "E001").text], [true, "코로나 · 진행 중 · 유가 전쟁 (3/9)", "코로나 · BTC −39.5% (3/12) · 유가 전쟁 (3/9)"]);
+  const r17 = at("2020-03-17");
+  same("끝난 묶음은 제목 · 합친 손 사건은 따로 안 보임 · 따로 손 사건은 그 다음 날부터 30일", [r17.recent.map((x) => x.id), r17.recent[0].text, at("2020-03-01").recent.map((x) => x.id), at("2020-03-31").recent.map((x) => x.id)], [["M003", "E001", "M002", "E002"].filter((id) => id !== "M003"), "코로나 폭락 · 3/16 바닥", ["E002"], ["M003", "E001", "M002", "E002"].filter((id) => id !== "E002")]);
+  same("배경 띠: 연준 띠는 시작 다음 날부터 괄호 · 끝 숨김 · n일째 / 끝난 띠 · 끝난 코인 띠는 안 보임 / 끝 모르는 코인 띠는 지금 기준만", [at("2020-03-03").bands.map((b) => b.id), at("2020-03-04").bands.map((b) => b.text), at("2020-03-04", { live: true }).bands.map((b) => b.id), at("2022-03-09").bands.length, at("2022-03-10").bands.length], [[], ["제로금리 · 1일째"], ["B001", "B003"], 1, 0]);
+
+  // 일정: 2020년 3월 긴급 회의 · 취소된 정기 회의
+  const sAt = (s) => M.scheduleAt(P(s), sched);
+  const s10 = sAt("2020-03-10");
+  const s15 = sAt("2020-03-15");
+  const s16 = sAt("2020-03-16");
+  same("FOMC: 3/10엔 다음 3/18 (긴급 3/3 지남) · 3/15까지 3/18 · 3/16엔 4/29 (긴급 3/15 지남)", [s10.next.days, s10.last.urgent, s15.next.d === P("2020-03-18"), s16.next.d === P("2020-04-29"), s16.last.d === P("2020-03-15"), s16.last.urgent], [8, true, true, true, true, true]);
+  same("FOMC 당일은 D-0 · CPI는 표가 있는 2026년부터 (그 전은 없음)", [sAt("2026-12-09").next.days, sAt("2026-12-09").cpi.days, sAt("2025-06-01").cpi, EV.FOMC_DAYS.filter((d) => d < P("2021-01-01")).length], [0, 1, null, 25]);
+
+  // 앱 사건 자료 (사건 CSV → to_app.py)
+  const ids = ME.EVENTS.map((e) => e.id);
+  const byId = new Map(ME.EVENTS.map((e) => [e.id, e]));
+  same("사건 자료: id 겹침 없음 · M014 없음 · 합친 손 사건은 있는 묶음을 가리킴 · ❓는 모두 '확인 필요'", [ids.length === new Set(ids).size, byId.has("M014"), ME.EVENTS.filter((e) => e.in && !byId.has(e.in)).length, ME.EVENTS.filter((e) => e.c === 3 && !e.t.includes("확인 필요")).length, ME.TABLE_END], [true, false, 0, 0, "2026-12-08"]);
+  same("사건 이름에 뒤에 가서야 아는 말 없음 ('바닥' · '꼭지' · '~장 시작')", ME.EVENTS.filter((e) => /바닥|꼭지|장 시작|붐 시작|붕괴 시작/.test(e.t)).map((e) => e.id), []);
+  const w1 = M.eventsAt(ME.EVENTS, P("2026-02-01"));
+  const w2 = M.eventsAt(ME.EVENTS, P("2026-02-08"));
+  same("겹치는 E192 ↔ M030: 진행 중엔 한 줄에 합침 · 끝난 뒤엔 E192 제목만 (두 번 안 보임)", [w1.recent.some((x) => x.id === "M030"), w1.recent.find((x) => x.id === "E192")?.text.includes("워시"), w1.recent.find((x) => x.id === "E192")?.text.includes("플래시"), w2.recent.some((x) => x.id === "M030"), w2.recent.find((x) => x.id === "E192")?.on], [false, true, false, false, false]);
+
+  const mainSrc = await (await fetch("../main.js")).text();
+  same("분위기 카드는 처음 누를 때만 불러옴 (main.js 맨 위에서 안 부름)", [/^import .*mood\//m.test(mainSrc) ? 1 : 0, mainSrc.includes('import("./mood/panel.js")') ? 1 : 0], [0, 1]);
+}
+
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {
-  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/combo", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "flow/kis", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/cycle", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wanbro", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/kis", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse", "liqmap/calc", "liqmap/hl", "liqmap/hub", "liqmap/markets", "liqmap/panel", "liqmap/view"];
+  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/combo", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "flow/kis", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/cycle", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wanbro", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/kis", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse", "liqmap/calc", "liqmap/hl", "liqmap/hub", "liqmap/markets", "liqmap/panel", "liqmap/view", "mood/calc", "mood/events", "mood/panel"];
   const broken = [];
   for (const m of MODULES) {
     try {

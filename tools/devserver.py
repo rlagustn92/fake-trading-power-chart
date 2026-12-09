@@ -40,6 +40,7 @@ ALLOWED_HOSTS = {
     "api.bitget.com",
     "api.gateio.ws",
     "api.upbit.com",  # 0.54.0 큰 흐름 창 업비트 줄 (누를 때만 · 시세 조회만)
+    "api.alternative.me",  # 0.62.0 🌡 분위기 카드 코인 공포·탐욕 (키 없음 · 하루 한 번)
     "cdn.cboe.com",
     "production.dataviz.cnn.io",
     "api.nasdaq.com",

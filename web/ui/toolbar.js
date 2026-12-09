@@ -43,6 +43,8 @@ export function createToolbar(root, app) {
   const liqBtn = h("button.icon", { onclick: () => app.toggleLiqmap?.(), "data-tip-text": "🎯 청산 지도\n어디서 찌르면 청산이 줄줄이 터질지 (하이퍼리퀴드 실제 포지션)\n지난 실제 청산 자리 (바이낸스 · OKX, 이 PC 기록) · 펀딩 · 미결제약정\n코인 선물 차트에서만 · 차트 오른쪽에 칸이 생겨요" }, "🎯");
   // 📈 큰 흐름 (0.54.0): 일봉 · 4시간 · 1시간 이평과 고점·저점 흐름을 칸 위 창으로
   const trendBtn = h("button.icon", { onclick: () => app.toggleTrend?.(), "data-tip-text": "📈 큰 흐름\n이 종목의 일봉 · 4시간 · 1시간 50·200선과 고점·저점 흐름\n최근 큰 펌핑 · 4시간 박스 · 업비트 순위(누를 때만)" }, "📈");
+  // 🌡 분위기 카드 (0.62.0): 그날 시장의 날씨 (리플레이면 그 시각 전날까지 끝난 것만). 버튼을 처음 누를 때 mood/ 폴더를 불러온다
+  const moodBtn = h("button.icon", { onclick: () => app.toggleMood?.(), "data-tip-text": "🌡 그날의 분위기\n멸망 · 겁 · 보통 · 들뜸 · 광기 한 단어 + 공포·탐욕 · 펀딩비 · 200일선 · 금리 · 일정 · 큰 사건\n리플레이 중엔 그 시각 전날까지 끝난 것만 (미래는 안 보여요) · 롱 · 숏 신호 아님" }, "🌡");
   const fsBtn = h("button.icon", { onclick: () => app.toggleFullscreen(), "data-tip-text": "전체화면 (F11)" }, "⛶");
   const gearBtn = h("button.icon", { onclick: () => app.openSettings(), "data-tip-text": "설정 (Ctrl+,)" }, "⚙");
 
@@ -50,7 +52,7 @@ export function createToolbar(root, app) {
     wlBtn,
     h("div.tb-group", modeChart, modeBt),
     h("div.tb-sep"),
-    h("div.tb-chart", symBtn, h("div.tb-group.tfs", tfBtns), tradeBtn, indBtn, indClear, drawBtn, measureBtn, gotoBtn, splitBtn, indMatch, matchBtn, viewBtn, alertBtn, scanBtn, whaleBtn, trendBtn, liqBtn),
+    h("div.tb-chart", symBtn, h("div.tb-group.tfs", tfBtns), tradeBtn, indBtn, indClear, drawBtn, measureBtn, gotoBtn, splitBtn, indMatch, matchBtn, viewBtn, alertBtn, scanBtn, whaleBtn, trendBtn, liqBtn, moodBtn),
     h("div.grow"),
     fsBtn,
     gearBtn
@@ -272,5 +274,5 @@ export function createToolbar(root, app) {
     ]);
   }
 
-  return { paint, setMode, measureBtn, drawBtn, tradeBtn, whaleBtn, trendBtn, liqBtn, openGoto: () => openGoto({ grid: app.grid, toast: app.toast }) };
+  return { paint, setMode, measureBtn, drawBtn, tradeBtn, whaleBtn, trendBtn, liqBtn, moodBtn, openGoto: () => openGoto({ grid: app.grid, toast: app.toast }) };
 }

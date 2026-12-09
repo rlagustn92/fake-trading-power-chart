@@ -432,6 +432,7 @@ const toolbar = createToolbar($("#toolbar"), {
   toggleWhales: () => toggleWhales(),
   toggleTrend: () => toggleTrend(),
   toggleLiqmap: () => toggleLiqmap(),
+  toggleMood: () => toggleMood(),
   toggleDrawBar: () => drawbar.toggle(),
   startReplay: () => (mode !== "chart" && setMode("chart"), replay.start()),
   toggleTrade: () => (mode !== "chart" && setMode("chart"), trading?.toggle()),
@@ -521,6 +522,31 @@ async function toggleLiqmap() {
     liqmapLoading = false;
   }
 }
+// 🌡 분위기 카드 (0.62.0): 고래 · 큰 흐름과 같이 버튼을 처음 누를 때만 mood/ 폴더를 불러온다. 못 불러와도 차트는 그대로
+let mood = null;
+let moodLoading = false;
+async function toggleMood() {
+  if (mood) return mood.toggle();
+  if (moodLoading) return;
+  moodLoading = true;
+  try {
+    const { createMood } = await import("./mood/panel.js");
+    mood = createMood({
+      grid,
+      cfg,
+      data,
+      replayT: () => (replay.active ? replay.endT : null),
+      onState: (on) => toolbar.moodBtn.classList.toggle("on", on),
+    });
+    mood.toggle();
+  } catch (e) {
+    console.warn("[mood] 불러오기 실패", e);
+    toast("🌡 분위기 카드를 불러오지 못했어요 (차트는 그대로예요)", 4000);
+  } finally {
+    moodLoading = false;
+  }
+}
+
 // 실제 청산 기록 (기본 켬, 🎯 ⚙에서 끔): 앱이 켜지고 10초 뒤 기록 담당만 불러온다 (연결 2개 · 차트와 따로)
 setTimeout(() => {
   if (cfg.liqmap?.record === false) return;

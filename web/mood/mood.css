@@ -1,0 +1,64 @@
+/* 🌡 분위기 카드 (0.62.0) — panel.js가 처음 열릴 때만 불러온다. styles.css는 건드리지 않는다 */
+.md-panel {
+  position: absolute;
+  left: 8px;
+  top: 64px;
+  z-index: 5;
+  width: 360px;
+  max-width: calc(100% - 80px);
+  max-height: calc(100% - 16px);
+  display: flex;
+  flex-direction: column;
+  background: rgba(16, 19, 24, 0.95);
+  border: 1px solid #343b45;
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow: hidden;
+}
+.md-panel[hidden], .md-panel [hidden] { display: none !important; }
+.md-panel.moving { border-color: #5b6573; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65); }
+.md-panel button.md-icon { min-height: 22px; min-width: 22px; padding: 0 4px; border-radius: 6px; background: transparent; border: 1px solid transparent; color: #a7adb5; font-size: 13px; line-height: 20px; cursor: pointer; }
+.md-panel button.md-icon:hover { border-color: #3a414b; }
+.md-panel button.md-icon.on { border-color: #f5c542; background: rgba(245, 197, 66, 0.12); }
+.md-top { display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 10px; border-bottom: 1px solid #262c35; flex: 0 0 auto; cursor: grab; touch-action: none; }
+.md-panel.moving .md-top { cursor: grabbing; }
+.md-top .grow { flex: 1 1 auto; }
+.md-title { font-size: 14px; color: #f5c542; white-space: nowrap; }
+.md-day { color: #b18cff; font-size: 12px; white-space: nowrap; }
+.md-body { overflow-y: auto; min-height: 0; padding: 6px 10px 8px; display: flex; flex-direction: column; gap: 3px; }
+.md-dim { color: #8e99a6; }
+.md-panel .up { color: var(--up); }
+.md-panel .down { color: var(--down); }
+.md-panel .flat { color: #c8ccd2; }
+.md-panel .warn { color: #ffb020; }
+
+/* 맨 위 한 단어: 겁 쪽 파랑, 들뜸 쪽 빨강 (봉 색과 같은 느낌) */
+.md-word { display: flex; align-items: baseline; gap: 10px; padding: 2px 0 6px; border-bottom: 1px solid #262c35; margin-bottom: 3px; }
+.md-big { font-size: 30px; font-weight: 800; line-height: 1.1; }
+.md-big.w0 { color: #6ea8ff; text-shadow: 0 0 10px rgba(61, 139, 255, 0.6); }
+.md-big.w1 { color: var(--down); }
+.md-big.w2 { color: #c8ccd2; }
+.md-big.w3 { color: var(--up); }
+.md-big.w4 { color: #ff7a7c; text-shadow: 0 0 10px rgba(255, 77, 79, 0.6); }
+.md-big.wx { color: #8e99a6; }
+.md-basis { color: #a7adb5; font-size: 12px; }
+
+.md-row { display: grid; grid-template-columns: 92px 1fr; gap: 6px; align-items: baseline; }
+.md-lab { color: #8e99a6; white-space: nowrap; }
+.md-val { min-width: 0; }
+
+.md-evs { display: flex; flex-direction: column; gap: 2px; margin-top: 5px; padding-top: 4px; border-top: 1px solid #262c35; }
+.md-sec { color: #c9ced6; font-weight: 700; }
+.md-ev, .md-band { display: grid; grid-template-columns: 74px 66px 1fr; gap: 6px; align-items: baseline; }
+.md-band { grid-template-columns: 66px 1fr; }
+.md-evd { color: #a7adb5; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.md-ev.on .md-evd { color: #ffb020; }
+.md-evk { color: #b18cff; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.md-evt { min-width: 0; }
+.md-ev.q .md-evt { color: #a7adb5; }
+.md-band.on .md-evt { color: #f2f4f7; }
+.md-band:not(.on) .md-evt { color: #a7adb5; }
+.md-foot { color: #6f7883; font-size: 11px; margin-top: 4px; }
+.md-hidden { display: flex; flex-direction: column; gap: 4px; padding: 10px 2px; font-size: 14px; }
