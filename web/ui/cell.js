@@ -517,6 +517,8 @@ export function createCell(env, cc) {
     htfKeyOf: (t) => (isDailyTf(t) && !daily() ? (x) => periodOf(t, localDay(info.dayTz, x)) : (x) => x),
     /** 💰 모의매매 수수료·미끄러짐 설정 (0.54.0 자동 박스 손익비가 같은 값으로 본전 승률을 잰다) */
     tradeCfg: () => cfg.trade ?? {},
+    /** 💰 모의매매 기록 중 이름표가 prefix로 시작하는 거래의 성적 (0.61.0 순환매 표 '내 기록') → {n, win, avg, need} | null */
+    tradeStats: (prefix) => env.tradeStats?.(prefix) ?? null,
     /** 주식·원자재 24h 선물인가 (0.60.0 RVOL 봉 하나: 평일 봉끼리). 거래소 목록을 본 뒤에 true가 되고 그때 지표를 다시 그린다 */
     get tradfi() {
       return tradfi;

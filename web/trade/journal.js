@@ -44,10 +44,12 @@ export function sessionsOf(trades) {
   return [...m.values()];
 }
 
-/** 걸러 보기: {sym, side(1|-1|0), ses} */
-export function filterTrades(trades, { sym = "", side = 0, ses = "" } = {}) {
-  return trades.filter((tr) => (!sym || tr.sym === sym) && (!side || tr.side === side) && (!ses || String(tr.ses ?? OLD) === String(ses)));
+/** 걸러 보기: {sym, side(1|-1|0), ses, tag(이름표 앞부분, 0.61.0 "순)" = 순환매 세트 신호로 깐 거래만)} */
+export function filterTrades(trades, { sym = "", side = 0, ses = "", tag = "" } = {}) {
+  return trades.filter((tr) => (!sym || tr.sym === sym) && (!side || tr.side === side) && (!ses || String(tr.ses ?? OLD) === String(ses)) && (!tag || !!tr.tag?.startsWith(tag)));
 }
+/** 일지 이름표 거르기 (0.61.0): 매매 방식 지표 신호의 📝로 깐 거래는 기록에 이름표(tag)가 남는다 */
+const TAG_FILTERS = [["", "모든 거래"], ["순)", "순) 순환매만"]];
 
 /** 누적 손익 (매매한 차례대로 — 리플레이 속 날짜는 판마다 뒤섞이므로). trades는 새것부터 → [0, …, 합계] */
 export function curve(trades) {
@@ -137,6 +139,7 @@ export function tradeRow(tr, { onclick } = {}) {
       "div.jr-top",
       h("span.jr-side", `${tr.side > 0 ? "▲ 롱" : "▼ 숏"} ${levText(tr.lev)}`),
       h("b.jr-sym", short(tr)),
+      tr.tag ? h("span.jr-tag", tr.tag) : null,
       h(`span.jr-pill.${rcls}`, rname),
       h(`b.jr-pnl.${cls(tr.net)}`, usd(tr.net))
     ),
@@ -151,7 +154,7 @@ export function tradeRow(tr, { onclick } = {}) {
 
 /** 큰 일지 창 (차트 위). onReview(tr) = 그 시점으로 가서 다시 보기, onChange() = 메모를 고쳤다 (저장) */
 export function createJournal(root, { getTrades, getTitle = () => "", onReview, onChange, toast }) {
-  let f = { sym: "", side: 0, ses: "" };
+  let f = { sym: "", side: 0, ses: "", tag: "" };
   let shownTitle = null; // 프로필(📡 실시간 · ⏪ 리플레이, 0.35.0)이 바뀌면 거르기를 처음으로
   root.addEventListener("pointerdown", (e) => e.target === root && close());
   const body = h("div.jr-body");
@@ -161,7 +164,7 @@ export function createJournal(root, { getTrades, getTitle = () => "", onReview, 
     const title = getTitle();
     if (title !== shownTitle) {
       shownTitle = title;
-      f = { sym: "", side: 0, ses: "" };
+      f = { sym: "", side: 0, ses: "", tag: "" };
     }
     const all = getTrades();
     const list = filterTrades(all, f);
@@ -191,7 +194,8 @@ export function createJournal(root, { getTrades, getTitle = () => "", onReview, 
           "div.jr-filters",
           sel([["", "모든 종목"], ...syms], f.sym, (v) => ((f.sym = v), render())),
           segment([[0, "롱·숏"], [1, "롱만"], [-1, "숏만"]], () => f.side, (v) => ((f.side = v), render())),
-          sel([["", "모든 연습 판"], ...sessions.map((s) => [String(s.id), `${s.label} · ${s.n}번 · ${usd(s.net)}`])], f.ses, (v) => ((f.ses = v), render()))
+          sel([["", "모든 연습 판"], ...sessions.map((s) => [String(s.id), `${s.label} · ${s.n}번 · ${usd(s.net)}`])], f.ses, (v) => ((f.ses = v), render())),
+          sel(TAG_FILTERS, f.tag, (v) => ((f.tag = v), render()))
         ),
         h(
           "div.jr-summary",
@@ -210,7 +214,7 @@ export function createJournal(root, { getTrades, getTitle = () => "", onReview, 
                   "div.jr-tr",
                   { onclick: () => onReview?.(tr), "data-tip-text": "누르면 그 시점 차트로 가서 다시 봐요 (복기)" },
                   h("span", whenText(tr, tr.t0)),
-                  h("b", short(tr)),
+                  h("b", short(tr), tr.tag ? h("span.jr-tag", ` ${tr.tag}`) : null),
                   h("span.jr-side", `${tr.side > 0 ? "▲ 롱" : "▼ 숏"} ${levText(tr.lev)}`),
                   h("span", `${num(tr.entry, d)} → ${num(tr.exit, d)}`),
                   h("span", h(`span.jr-pill.${rcls}`, rname), tpLoss(tr) ? h("span.jr-warn", { "data-tip-text": "익절선에 닿았지만 수수료가 더 커서 손해였어요\n분할 매수로 평단이 익절선에 가까워졌을 때 생겨요" }, " ⚠") : null),
@@ -272,7 +276,7 @@ export function createJournal(root, { getTrades, getTitle = () => "", onReview, 
   }
 
   function open(filter = {}) {
-    f = { sym: "", side: 0, ses: "", ...filter };
+    f = { sym: "", side: 0, ses: "", tag: "", ...filter };
     render();
     root.hidden = false;
   }

@@ -7,6 +7,7 @@ import * as S from "./setups.js";
 import * as CB from "./cloudboard.js";
 import * as W from "./wonyotti.js";
 import * as WB from "./wanbro.js";
+import * as CY from "./cycle.js";
 import { Levels, Bands, Boxes, BandFill, Segments } from "../ui/primitives.js";
 import { upColor, downColor, tpColor, rgba } from "../core/colors.js";
 import { isDailyTf, TF_SEC } from "../core/bars.js";
@@ -218,6 +219,23 @@ const NYT_TIP = {
   zone: "② 위치 — 15분봉이 한동안 모여 움직였던 가격 상자 (최근 약 2일)\n앞 5봉 범위 안에 다음 봉들이 머문 구간이에요\n개수 = 아직 살아 있는 상자 (4개까지)\n가격이 상자 밖으로 완전히 나간 뒤 약 3시간(15분봉 11개)이 지나야 보여요\n영역 아래 = 가격이 그 아래 → 올라가다 막힐 수 있어요\n영역 위 = 내려가다 받쳐 줄 수 있어요",
   near: "② 위치 — 가장 가까운 매물영역의 가격 범위\n차트 상자는 만들어진 자리에만 그려요 (안 보이면 왼쪽으로)\n분홍 = 가격 위, 초록 = 가격 아래",
 };
+
+// ── 🔁 순환매 세트 (0.61.0) 설정 글자 ──
+// 성적 = 3분할(① 지금 · ② −1 ATR · ③ −2 ATR · 손절 −3.5 · 익절 평단 + 0.5 · 100봉)을 같은 장세 '아무 때나'와 비교한 평균 차이 (ATR, 수수료 빼기 전).
+// 숫자는 docs/실험기록.md §4 (채점 스크립트: tools/research/2026-12-cycle-set/)
+const CY_SCORE = {
+  src: "바이낸스 BTC·ETH 15분봉 2024-09 ~ 2026-12 · 장세는 BTC 일봉",
+  inL: "강세 BTC +0.25 · ETH +0.13 / 약세(흐리게) BTC −0.09 · ETH −0.06",
+  inS: "강세 BTC +0.14 · ETH +0.07 / 약세 BTC −0.15 · ETH −0.05",
+  pull: "강세 BTC +0.08 · ETH +0.22 / 약세(흐리게) BTC +0.03 · ETH −0.02",
+  pop: "약세 BTC −0.04 · ETH +0.01 / 강세(흐리게) BTC +0.05 · ETH +0.00",
+  big: "우리가 고른 숫자예요. 채점: 큰 준비 뒤 진입 평균 BTC +0.24 · ETH +0.07 ATR, 보통 진입 −0.05 · −0.11 (큰 것은 137 · 159번뿐이라 적어요)",
+  stairs: "채점: 그날 처음 닿은 ±5·8 선에서 중심 쪽으로 1 ATR 먼저 갈 확률 BTC 49% · ETH 51% = 아무 때나(50%)와 같아서 기본은 꺼 뒀어요",
+  fee: "수수료(지정가 0.02% · 시장가 0.05%)를 빼면 칸마다 왕복 약 0.1~0.4 ATR 손해 → 대부분 마이너스",
+};
+const CY_MODES = [["auto", "자동 (장세 따라)"], ["on", "늘 켜기"], ["off", "끄기"]];
+const CY_MODE_TIP = "\n자동 = 장세에 맞으면 진하게(계획선 · ⏩ 멈춤 · 📝), 안 맞으면 흐리게(표시만)\n늘 켜기 = 장세와 상관없이 진하게 · 끄기 = 안 그림";
+const cyTip = (what, auto, kind) => `${what}\n자동일 때: ${auto}\n성적 (같은 장세 아무 때나보다, ATR): ${CY_SCORE[kind]}\n${CY_SCORE.src}${CY_MODE_TIP}\n${CY_SCORE.fee}`;
 
 export function guideIndicators(T) {
   const { paintLine, paintHist, paintSessionLine, hexA, mapHtf, mapHtfLive, htfOpt, tfMode } = T;
@@ -1310,6 +1328,371 @@ export function guideIndicators(T) {
       },
     },
 
+    // ── 🔁 순환매 세트 (0.61.0, 사용자: "3단계까지 한방에" · "장세는 표시만, 제약은 없게" · "기본은 자동, 꺼짐 버튼도") ──
+    // 계산은 cycle.js (순수 · 시험 있음), 규칙은 docs/회의/2026-12-09_0204_순환매세트.md. 끝난 봉만 쓴다. 주문은 내지 않는다.
+    // 돈 버는 신호가 아니라 순환매 연습판 (수수료 빼면 대부분 마이너스). 표는 오른쪽 위 (cell.js가 첫 지표의 panel(i)만 그린다)
+    cycleset: {
+      short: "순환매 세트",
+      pane: "price",
+      noColor: true,
+      params: [
+        { key: "m_inL", label: "▲ 롱 진입", def: "auto", type: "select", options: CY_MODES, tip: cyTip("롱 준비(아래 동그라미) 뒤 6봉 안의 첫 양봉 (준비 한 번에 한 번)", "강세 켜짐 · 약세 흐리게 · 전환 켜짐", "inL") },
+        { key: "m_inS", label: "▼ 숏 진입", def: "auto", type: "select", options: CY_MODES, tip: cyTip("숏 준비(위 동그라미) 뒤 6봉 안의 첫 음봉 (준비 한 번에 한 번)", "늘 켜짐 (강세에선 짧게)", "inS") },
+        { key: "m_pull", label: "▲ 눌림 롱", def: "auto", type: "select", options: CY_MODES, tip: cyTip("정배열(EMA 7>20>60>100>200)일 때 저가가 EMA20에 처음 닿은 봉", "강세 켜짐 · 약세 흐리게 · 전환 켜짐", "pull") },
+        { key: "m_pop", label: "▼ 반등 숏", def: "auto", type: "select", options: CY_MODES, tip: cyTip("역배열일 때 고가가 EMA20에 처음 닿은 봉 (약세장은 숏 쪽이 롱보다 나았어요)", "약세 켜짐 · 강세 흐리게 · 전환 켜짐", "pop") },
+        { key: "m_prep", label: "준비 표시", def: true, type: "bool", tip: "롱 준비 (아래 작은 동그라미): RSI 30 아래 + 거래량 평소(앞 20봉)의 2배 넘게 + 24봉 동안 3 ATR 넘게 내림\n숏 준비 (위): RSI 70 위 + 거래량 2배 넘게 + 24봉 동안 3 ATR 넘게 오름\n준비는 진입이 아니에요: 과열됐으니 따라가지 말고 반대색 봉을 기다리세요\n롱 준비: 약세장에서 이 봉에 바로 사면 가장 나빴어요\n숏 준비: 이 봉에 바로 팔면 거의 늘 나빴어요 → 음봉을 기다리세요" },
+        { key: "m_big", label: "큰 표시", def: true, type: "bool", tip: `큰 롱 준비 (큰 동그라미): 준비 + 저가가 100봉 신저가 + RSI 25 아래 + 거래량 3배 넘게 + 5 ATR 넘게 내림\n큰 숏 준비: 준비 + 고가가 100봉 신고가 + RSI 80 위 + 거래량 2.5배 넘게 + 5 ATR 넘게 오름\n${CY_SCORE.big}\n끄면 보통 준비처럼 작게 보여요` },
+        { key: "cloud", label: "구름 선", def: true, type: "bool", tip: "EMA 7·20·60·100·200 다섯 선 (얇게) + 20~60 사이 회색 띠\n정배열·역배열·꼬임은 오른쪽 위 표에 나와요\n먼 선이 봉을 눌러 보이게 하지 않아요 (화면 밖이면 안 보여요)" },
+        { key: "plan", label: "계획선", def: "last", type: "select", options: [["last", "최근 신호만"], ["all", "전부 (지난 신호도)"], ["off", "끄기 (표시만)"]], tip: "켜진 진입 신호마다 ①②③ 칸(흰 선)·익절(점선)·손절(주황 점선)\n아직 안 찬 칸은 점선, 찬 칸은 실선 · 익절선은 칸이 찰 때마다 새 평단 쪽으로 한 계단씩\n선은 끝난 봉에서 멈춰요: ○ 익절 · ✕ 손절 · ⏱ 시간 정리\n흐린 신호에는 계획선이 없어요" },
+        { key: "stairs", label: "계단 목표선", def: false, type: "bool", tip: `매일 한국 시각 09:00(UTC 0시)에 새로 잡아요\n중심 = 그 전 24시간 고가·저가의 가운데 · 단위 = 1시간봉 ATR의 1/5\n선 = 중심 ± 단위 × 5·8·13·21·34 · 지금 가격 바로 위아래 두 선만 밝아요\n1시간봉 이하 차트에서만 그려요\n${CY_SCORE.stairs}` },
+        { key: "add1", label: "② 자리 (ATR)", def: 1, min: 0.1, max: 5, step: 0.1, tip: "①에서 이만큼(ATR 배수) 더 불리한 곳에 ② (①과 같은 크기)\n채점은 기본값(1)으로만 했어요" },
+        { key: "add2", label: "③ 자리 (ATR)", def: 2, min: 0.2, max: 8, step: 0.1, tip: "①에서 이만큼 더 불리한 곳에 ③ (①과 같은 크기)\n채점은 기본값(2)으로만 했어요" },
+        { key: "sl", label: "손절 (ATR)", def: 3.5, min: 0.5, max: 10, step: 0.1, tip: "①에서 이만큼 불리하면 전부 정리\n채점은 기본값(3.5)으로만 했어요" },
+        { key: "tp", label: "익절 (평단 + ATR)", def: 0.5, min: 0.1, max: 5, step: 0.1, tip: "찬 칸들의 평단에서 이만큼 이익이면 전부 정리\n칸이 찰수록 평단이 좋아져서 익절선이 따라 움직여요\n채점은 기본값(0.5)으로만 했어요" },
+        { key: "hold", label: "시간 정리 (봉)", def: 100, min: 10, max: 500, step: 10, tip: "신호 뒤 이만큼의 봉 안에 익절·손절이 안 나면 그 봉 종가에 정리\n채점은 기본값(100)으로만 했어요" },
+        { key: "pick", type: "hidden", def: null }, // {종목 id: {t} 또는 {d}} — 범례 📍 단추로 찍는다 (매물대 앵커와 같은 모양)
+        detailParam,
+      ],
+      color: "#5ec8d8",
+      make(ctx, inst) {
+        const p = inst.params;
+        const TAG = "순)";
+        const D = CY.CY_DEF;
+        const span = () => TF_SEC[ctx.tf] ?? 60;
+        const usable = () => !isDailyTf(ctx.tf) && span() <= 14400; // 신호는 4시간봉 이하에서만
+        const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
+        const opt = () => ({ add1: num(p.add1, D.add1), add2: num(p.add2, D.add2), sl: num(p.sl, D.sl), tp: num(p.tp, D.tp), hold: Math.max(1, Math.round(num(p.hold, D.hold))) });
+        const MODE_KEY = { inL: "m_inL", inS: "m_inS", pull: "m_pull", pop: "m_pop" };
+        const isPrep = (kind) => kind === "prepL" || kind === "prepS";
+        const modeOf = (kind) => (isPrep(kind) ? ((p.m_prep ?? true) ? "auto" : "off") : (p[MODE_KEY[kind]] ?? "auto"));
+        const NUM = ["①", "②", "③"];
+        const CLOUD_COL = ["#f5c542", "#5ec8d8", "#b18cff", "#4cd5a0", "#e8eaed"]; // EMA 7 · 20 · 60 · 100 · 200
+        const STAIR = "#9fb4c8";
+        const PICK = "#ffd166";
+        const cloudOn = p.cloud ?? true;
+        const cLines = cloudOn ? CLOUD_COL.map((c) => ctx.addLine(0, { color: hexA(c, 0.6), lineWidth: 1, autoscaleInfoProvider: () => null })) : [];
+        const fill = cloudOn ? new BandFill(hexA("#a0a6ae", 0.1)) : null;
+        if (fill) ctx.attach(fill);
+        const lv = new Levels(); // 3분할 계획선
+        const tg = new Levels(); // 계단 · 찍은 캔들 목표선
+        ctx.attach(lv);
+        ctx.attach(tg);
+        let last = [];
+        let key = "";
+        let cloud = null;
+        let all = []; // 찾은 신호 전부 (끄기 포함)
+        let sigs = []; // 그리는 신호 (+ regime, st)
+        let plans = []; // 켜짐 진입의 계획 [{sig, plan, run}]
+        let planned = []; // signals() — ⏩ 멈춤 · 📝
+        let daily = null;
+        let dKey = CY.utcDay;
+        let regs = [];
+        let rIdx = null;
+        let stairs = [];
+        let h1Wait = false;
+        let vol = true;
+        let pickNote = "";
+        const nowT = () => (ctx.replaying ? ctx.replayEnd : Date.now() / 1000);
+        /** 마감 기준: 맨 끝 봉이 아직 안 끝났으면 그 앞 봉까지만 (워뇨띠와 같다) */
+        const closedIdx = (i) => {
+          if (i < 0 || !last[i]) return -1;
+          if (i < last.length - 1) return i;
+          const now = nowT();
+          return now != null && last[i].t + span() <= now ? i : i - 1;
+        };
+        const longTf = () => isDailyTf(ctx.tf) && ctx.tf !== "1D"; // 주봉 이상
+        /** 봉 i에 쓸 장세 → {regime, count(그때까지 일봉 수), wait(일봉 읽는 중)}. 전날까지 끝난 일봉만 (주봉 이상은 그 봉이 끝난 때, 맨 끝 봉은 지금) */
+        const regAt = (i) => {
+          if (!daily) return { regime: null, count: 0, wait: true };
+          if (longTf()) {
+            const asOf = i >= last.length - 1 ? nowT() : last[i + 1].t;
+            return CY.regimeAt(asOf, daily, regs, CY.utcDay);
+          }
+          const j = rIdx?.[i] ?? -1;
+          return { regime: j >= 0 ? (regs[j] ?? null) : null, count: j + 1 };
+        };
+        const regText = (rg) => (rg.wait ? "일봉 읽는 중" : rg.regime == null ? `모름 · 일봉 ${rg.count}개뿐 (200개 필요)` : `${CY.regimeName(rg.regime)} (일봉 EMA50·200)`);
+        const regColor = (r) => (r === "bull" ? upColor() : r === "bear" ? downColor() : r === "turn" ? "#f5c542" : MUTE);
+        const cloudText = (i) => {
+          const o = cloud?.order?.[i];
+          return o ? CY.CLOUD_NAME[o] : "— (EMA200이 아직 없어요)";
+        };
+        const tfNote = () => (ctx.tf === "15m" ? "" : " (15분봉에서 채점함)");
+        const offText = (price, base) => pctText((price / base - 1) * 100, 2);
+        const runAt = (x, i) => (i >= closedIdx(last.length - 1) ? x.run : CY.runCycle(last, x.plan, i));
+
+        function recompute(bars, ck) {
+          const n = bars.length;
+          regs = daily ? CY.regimeSeries(daily) : [];
+          rIdx = daily && !longTf() ? CY.dailyIdx(bars, daily, dKey) : null;
+          all = [];
+          sigs = [];
+          plans = [];
+          planned = [];
+          vol = CY.hasVolume(bars);
+          if (!usable() || ck < 1) {
+            ctx.setMarkers(inst.uid, []);
+            lv.setData([]);
+            return;
+          }
+          const atr = C.atr(bars, 14);
+          const rsi = C.rsi(bars, 14);
+          const o = opt();
+          all = CY.findCycleSignals(bars, { atr, rsi, cloud, from: Math.max(0, n - LIM), upto: ck, opt: o });
+          for (const s of all) {
+            const regime = regAt(s.i).regime;
+            const st = CY.stateOf(s.kind, regime, modeOf(s.kind));
+            if (st !== "off") sigs.push({ ...s, regime, st });
+          }
+          plans = CY.cyclePlans(bars, sigs.filter((s) => s.st === "on" && CY.ENTRY_KINDS.includes(s.kind)), atr, { upto: ck, opt: o });
+          planned = plans.map(({ sig, plan }) => ({ i: sig.i, short: sig.side < 0, entry: plan.e0, stop: plan.stop, targets: [{ label: "익절", price: plan.tp0 }], adds: plan.adds, tpDist: plan.tpDist, tag: `${TAG} ${CY.CY_NAME[sig.kind]}` }));
+          paintMarks(bars);
+          paintPlans(o);
+        }
+        /** 표시: 준비 = 작은 동그라미 (연속이면 첫 봉에만 '준비'), 큰 준비 = 큰 동그라미, 진입 = ▲▼, 눌림·반등 = 옅은 ▲▼, 흐리게 = 알파 0.35 · 글자 없음 */
+        function paintMarks(bars) {
+          const marks = [];
+          const up = upColor();
+          const dn = downColor();
+          const prevPrep = { prepL: -2, prepS: -2 };
+          for (const s of sigs) {
+            const long = s.side > 0;
+            const col = long ? up : dn;
+            if (isPrep(s.kind)) {
+              const big = s.big && (p.m_big ?? true);
+              const first = prevPrep[s.kind] !== s.i - 1;
+              prevPrep[s.kind] = s.i;
+              marks.push({ time: ctx.time(bars[s.i].t), position: long ? "belowBar" : "aboveBar", shape: "circle", size: big ? 1.6 : 0.6, color: big ? col : rgba(col, 0.85), text: big ? "큰 준비" : first ? "준비" : "" });
+              continue;
+            }
+            const dim = s.st === "dim";
+            const soft = s.kind === "pull" || s.kind === "pop";
+            marks.push(mark(ctx, bars, s.i, long, dim ? "" : CY.CY_NAME[s.kind], dim ? rgba(col, 0.35) : soft ? rgba(col, 0.7) : col));
+          }
+          for (const { sig, run } of plans) {
+            const long = sig.side > 0;
+            run.at.slice(1).forEach((j, q) => marks.push({ time: ctx.time(bars[j].t), position: long ? "belowBar" : "aboveBar", shape: "circle", size: 0.5, color: long ? up : dn, text: NUM[q + 1] }));
+            if (run.end != null) {
+              const good = run.res > 0;
+              marks.push({ time: ctx.time(bars[run.end].t), position: long === good ? "aboveBar" : "belowBar", shape: "circle", size: 0.5, color: run.why === "sl" ? STOP : good ? tpColor() : MUTE, text: run.why === "tp" ? "○" : run.why === "sl" ? "✕" : "⏱" });
+            }
+          }
+          ctx.setMarkers(inst.uid, marks);
+        }
+        /** 3분할 선 하나: ①②③ (찬 칸 실선) · 익절 (칸이 찰 때마다 새 평단 + tp·ATR로 한 계단씩) · 손절. 끝난 것은 ①②③·익절·손절만 */
+        function planSegs({ sig, plan, run }, o) {
+          const f = ctx.fmt;
+          const done = run.end != null;
+          const to = done ? run.end : null;
+          const segs = [];
+          [plan.e0, ...plan.adds].forEach((px, q) => {
+            segs.push({ from: sig.i, to, price: px, color: ENTRY, width: q === 0 ? 2 : 1, dash: q >= run.stage, nudge: true, label: done ? NUM[q] : `${NUM[q]} ${f(px)}${q ? ` (${offText(px, plan.e0)})` : ""}` });
+          });
+          let sum = 0;
+          run.at.forEach((a, q) => {
+            sum += run.fills[q];
+            const tpx = sum / (q + 1) + plan.d * plan.tpDist;
+            const lastStep = q === run.at.length - 1;
+            segs.push({ from: a, to: lastStep ? to : run.at[q + 1], price: tpx, color: tpColor(), dash: true, nudge: true, label: !lastStep ? "" : done ? "익절" : `익절 ${f(tpx)} (평단 + ${o.tp} ATR)` });
+          });
+          segs.push({ from: sig.i, to, price: plan.stop, color: STOP, dash: true, nudge: true, label: done ? "손절" : `손절 ${f(plan.stop)} (${offText(plan.stop, plan.e0)})` });
+          return segs;
+        }
+        function paintPlans(o) {
+          const show = p.plan === "off" ? 0 : p.plan === "all" ? plans.length : 1;
+          const segs = [];
+          for (let k = Math.max(0, plans.length - show); k < plans.length; k++) segs.push(...planSegs(plans[k], o));
+          lv.setData(segs);
+        }
+        /** 계단 목표선 · 찍은 캔들 목표선 (지금 가격에 따라 밝은 두 선이 바뀌어서 그릴 때마다) */
+        function paintTargets() {
+          const segs = [];
+          const n = last.length;
+          stairs.forEach((s, k) => {
+            const isLast = k === stairs.length - 1;
+            const ref = isLast ? last[n - 1]?.c : last[(s.to ?? n) - 1]?.c;
+            const above = ref == null ? null : s.lines.filter((x) => x.price >= ref).sort((a, b) => a.price - b.price)[0];
+            const below = ref == null ? null : s.lines.filter((x) => x.price < ref).sort((a, b) => b.price - a.price)[0];
+            segs.push({ from: s.from, to: s.to, price: s.center, color: hexA(STAIR, 0.3), dash: true, label: "" });
+            for (const x of s.lines) {
+              const bright = x === above || x === below;
+              segs.push({ from: s.from, to: s.to, price: x.price, color: hexA(STAIR, bright ? 0.95 : 0.25), width: 1, label: isLast ? `${x.k > 0 ? "+" : "−"}${Math.abs(x.k)}` : "" });
+            }
+          });
+          pickNote = "";
+          const pt = p.pick?.[ctx.info?.id];
+          if (pt && n) {
+            const L = ctx.barOf(pt);
+            if (L != null && L > n - 1 + 1e-6) pickNote = "시작봉이 지금 시각보다 뒤예요"; // 리플레이가 찍은 캔들보다 앞 (미래 막기)
+            else if (L != null && L < -1e-6) pickNote = "찍은 캔들이 지금 받아 둔 봉보다 앞이에요";
+            else if (L != null) {
+              const i0 = Math.floor(L + 1e-6);
+              const pl = CY.pickLevels(last[i0]);
+              if (!pl) pickNote = "찍은 캔들의 고가와 저가가 같아서 목표선을 못 그어요";
+              else pl.levels.forEach((px, q) => segs.push({ from: i0, to: null, price: px, color: PICK, width: q === 3 ? 2 : 1, dash: q < 3, label: `${q + 1}차 ${ctx.fmt(px)}` }));
+            }
+          }
+          tg.setData(segs);
+        }
+        const pickId = () => ctx.info?.id;
+        const doPick = () => ctx.pickBar((pt) => ctx.setParam(inst, "pick", { ...(p.pick ?? {}), [pickId()]: pt }), "📍 목표선을 그을 캔들을 누르세요 · Esc = 취소");
+        const clearPick = () => {
+          const o = { ...(p.pick ?? {}) };
+          delete o[pickId()];
+          ctx.setParam(inst, "pick", o);
+        };
+        /** 봉 i에서 본 상태 (표 · 딱지 · 범례가 같이 쓴다) */
+        function stateAt(i) {
+          const f = ctx.fmt;
+          const k = closedIdx(i);
+          const rg = regAt(Math.max(0, i));
+          const st = { k, rg, cand: null, run: null, lastSig: null, prepWait: null, dim: null, todo: "신호 기다림" };
+          if (!usable()) return st;
+          // 가장 최근 켜짐 계획 (둘 다면 더 최근 것)
+          let e = null;
+          for (const x of plans) if (x.sig.i <= k) e = x;
+          for (const s of sigs) if (s.i <= k && !isPrep(s.kind)) st.lastSig = s;
+          for (const s of sigs) if (s.i <= k && s.st === "dim" && k - s.i <= FRESH) st.dim = s;
+          // 준비 뒤 반대색 봉 기다리는 중 (마지막 준비 · 6봉 안 · 아직 진입이 안 나옴)
+          const lp = {}; // 쪽마다 마지막 준비
+          for (const s of all) if (s.i <= k && isPrep(s.kind)) lp[s.side] = s;
+          for (const s of Object.values(lp)) {
+            const used = all.some((x) => x.prep === s.i && x.side === s.side && x.i <= k);
+            if (!used && k - s.i < D.wait && (!st.prepWait || s.i > st.prepWait.i)) st.prepWait = s;
+          }
+          if (e) {
+            const r = runAt(e, k);
+            st.run = r;
+            st.plan = e;
+            if (k - e.sig.i <= FRESH && r.why !== "sl") st.cand = e;
+            if (r.end == null) {
+              const nx = e.plan.adds[r.stage - 1];
+              const head = r.stage === 1 ? "① 들어감" : r.stage === 2 ? "② 참" : "③까지 참";
+              st.todo = `${head}${nx != null ? ` · ${NUM[r.stage]} 대기 ${f(nx)}` : ""}${r.stage > 1 ? ` · 평단 ${f(r.avg)}` : ""} · 손절 ${f(e.plan.stop)} · 익절 ${f(r.tp)}`;
+            } else if (k - r.end <= FRESH) st.todo = `${r.why === "tp" ? "○ 익절로 끝" : r.why === "sl" ? "✕ 손절로 끝" : "⏱ 시간 정리로 끝"} (${r.res >= 0 ? "+" : "−"}${Math.abs(r.res).toFixed(2)} ATR) · 다음 신호 기다림`;
+          }
+          return st;
+        }
+        const sigName = (s) => `${s.side > 0 ? "▲" : "▼"} ${CY.CY_NAME[s.kind]}`;
+        const dimText = (s) => `흐린 ${sigName(s)} (${s.regime === "bear" ? "약세장" : "강세장"}이라 자동은 흐리게 · 들어가려면 설정에서 '늘 켜기')`;
+        const prepText = (s, k) => `${CY.CY_NAME[s.kind]}${s.big ? " (큰)" : ""} · ${k - s.i}봉 전 · ${s.side > 0 ? "양봉" : "음봉"} 기다림 (${D.wait - (k - s.i)}봉 남음)`;
+        function lastSigText(st) {
+          const s = st.lastSig;
+          const k = st.k;
+          const parts = [];
+          if (s) parts.push(`${sigName(s)} · ${k - s.i}봉 전 (${s.st === "on" ? "켜짐" : "흐리게"})`);
+          if (st.prepWait) parts.push(prepText(st.prepWait, k));
+          return parts.length ? parts.join(" · ") : "아직 없음";
+        }
+        function statText2(k) {
+          const s = CY.cycleStats(plans.filter((x) => x.run.end != null && x.run.end <= k).map((x) => x.run));
+          return s.n ? ` · 지난 ${s.n}번: 이김 ${Math.round(s.win)}% · 평균 ${s.avg >= 0 ? "+" : "−"}${Math.abs(s.avg).toFixed(2)} ATR (수수료 빼기 전)${s.n < 20 ? " (표본 적음)" : ""}` : "";
+        }
+        function mineText() {
+          const ts = ctx.tradeStats?.(TAG);
+          if (!ts) return "—";
+          if (!ts.n) return "아직 없음 · 리플레이에서 📝로 연습하면 쌓여요";
+          return `${ts.n}번 · 이김 ${Math.round(ts.win * 100)}% · 평균 ${ts.avg >= 0 ? "+" : ""}${money(ts.avg)}${ts.need != null ? ` · 본전 승률 ${Math.round(ts.need * 100)}%` : ""}`;
+        }
+        return {
+          series: cLines,
+          prims: [fill, lv, tg].filter(Boolean),
+          tag: TAG,
+          signals: () => planned,
+          render(bars, from) {
+            last = bars;
+            const n = bars.length;
+            cloud = CY.cloudSeries(bars);
+            if (cloudOn) {
+              [cloud.e7, cloud.e20, cloud.e60, cloud.e100, cloud.e200].forEach((v, k) => paintLine(cLines[k], bars, v, ctx.time, from));
+              fill.setData(cloud.e20.map((a, i) => (a == null || cloud.e60[i] == null ? {} : { up: Math.max(a, cloud.e60[i]), dn: Math.min(a, cloud.e60[i]) })));
+            }
+            // 장세용 일봉: 일봉 차트는 자기 봉 (봉 i에 i−1), 그 밖은 ctx.htf("1D") (처음엔 null → 읽은 뒤 다시 그린다)
+            const d = ctx.tf === "1D" ? bars : ctx.htf("1D");
+            daily = d?.length ? d : null;
+            dKey = ctx.tf === "1D" ? (x) => x : ctx.htfKeyOf("1D");
+            // 계단: 1시간봉 이하만. 1시간봉 차트는 자기 봉
+            const stairOn = (p.stairs ?? false) && !isDailyTf(ctx.tf) && span() <= 3600; // 기본 꺼짐 (0.61.0 채점)
+            const h1 = !stairOn ? null : span() === 3600 ? bars : ctx.htf("1h");
+            h1Wait = stairOn && !h1;
+            const ck = closedIdx(n - 1);
+            const dk = daily ? `${daily.length}|${daily[0].t}|${daily[daily.length - 1].t}` : "-";
+            const hk = h1 ? `${h1.length}|${h1[0]?.t}|${h1[h1.length - 1]?.t}` : "-";
+            const k2 = [n, bars[0]?.t, ck, bars[ck]?.t, dk, hk, upColor()].join("|");
+            if (k2 !== key) {
+              key = k2;
+              stairs = h1 ? CY.stairLevels(bars, h1).filter((s) => s.to == null || s.to > n - LIM) : [];
+              recompute(bars, ck);
+            }
+            paintTargets();
+          },
+          legend(i) {
+            const out = [];
+            if (!last[i]) out.push({ label: "순환매 세트", value: "—", color: MUTE });
+            else {
+              const st = stateAt(i);
+              const o = opt();
+              const rg = st.rg;
+              const items = [
+                { label: "장세", value: regText(rg), color: regColor(rg.regime) },
+                { label: "구름", value: cloudText(i), color: "#c9ced6" },
+                { label: "3분할", value: `① 지금 · ② ${o.add1} ATR · ③ ${o.add2} ATR 더 불리한 곳 (같은 크기) · 손절 ${o.sl} ATR · 익절 평단 + ${o.tp} ATR · ${o.hold}봉이면 정리 · 수수료 빼기 전`, color: "#c9ced6" },
+              ];
+              if (usable()) items.push({ label: "마지막 신호", value: lastSigText(st), color: "#c9ced6" }, { label: "지금 할 일", value: st.todo, color: ENTRY });
+              if (h1Wait) items.push({ label: "계단", value: "1시간봉 읽는 중", color: MUTE });
+              let v;
+              if (!usable()) v = { kind: "rest", why: `신호는 4시간봉 이하에서만 · 장세 ${regText(rg)} · 구름 ${cloudText(i)}` };
+              else {
+                if (st.cand) {
+                  const s = st.cand.sig;
+                  v = { kind: s.side > 0 ? "long" : "short", text: `${s.side > 0 ? "▲ 롱" : "▼ 숏"} 후보 · ${CY.CY_NAME[s.kind]}`, why: `${st.k === s.i ? "방금" : `${st.k - s.i}봉 전`} · ${st.todo}` };
+                  if (rg.regime === "turn" || rg.regime == null) v.why += " · 장세 전환 — 물량 반만";
+                } else {
+                  const s = st.plan?.sig;
+                  let why = st.prepWait ? prepText(st.prepWait, st.k) : st.run?.why === "sl" && s && st.k - s.i <= FRESH ? "방금 신호는 손절선에 닿았어요" : st.todo !== "신호 기다림" ? st.todo : "신호 기다림";
+                  if (!vol) why += " · 거래량이 없는 종목이라 준비·진입은 안 세요 (눌림·반등만)";
+                  v = { kind: "rest", why };
+                }
+                if (st.dim) v.why += ` · ${dimText(st.dim)}`;
+              }
+              v.why += tfNote();
+              out.push(...withBadge(p, TAG, v, items, usable() ? statText2(st.k) : ""));
+            }
+            if (pickNote) out.push({ label: "📍", value: pickNote, color: STOP });
+            out.push({ action: { text: p.pick?.[pickId()] ? "📍 다시 찍기" : "📍 캔들 찍기", tip: "누른 다음 차트에서 캔들 하나를 누르면 그 캔들 길이만큼씩 목표선 4칸을 그어요\n양봉은 아래로, 음봉은 위로 (마지막 칸만 1.625배) · 종목마다 따로 기억해요", onclick: doPick } });
+            if (p.pick?.[pickId()]) out.push({ action: { text: "지우기", tip: "이 종목의 찍은 캔들 목표선을 지워요", onclick: clearPick } });
+            return out;
+          },
+          // 오른쪽 위 표 (cell.js가 첫 번째로 표를 주는 지표 하나만 그린다): 장세 · 구름 · 마지막 신호 · 지금 할 일 · 내 기록
+          panel(i) {
+            if (!last[i]) return null;
+            const st = stateAt(i);
+            const rg = st.rg;
+            const cl = cloud?.order?.[i];
+            const rows = [
+              { label: "장세", value: regText(rg), color: regColor(rg.regime), bold: true, tip: "일봉 EMA50·200, 전날까지 끝난 일봉으로 (오늘 일봉은 안 써요)\n강세 = 종가와 EMA50이 둘 다 EMA200 위 · 약세 = 둘 다 아래 · 그 밖 = 전환\n보여 주기만 해요 (아무것도 막지 않아요)\n📈 큰 흐름 창은 SMA 50·200이라 경계에서 말이 다를 수 있어요" },
+              { label: "구름", value: cloudText(i), color: cl === "up" ? upColor() : cl === "down" ? downColor() : "#c9ced6", tip: "이 차트 봉의 EMA 7·20·60·100·200\n정배열 = 7>20>60>100>200 · 역배열 = 반대 순서 · 그 밖 = 꼬임" },
+            ];
+            let summary;
+            if (!usable()) {
+              rows.push({ label: "신호", value: "4시간봉 이하에서만", color: MUTE });
+              summary = `${rg.regime ? CY.regimeName(rg.regime) : "장세 모름"} · ${cl ? CY.CLOUD_NAME[cl] : "구름 —"} · 신호는 4시간봉 이하에서만`;
+            } else {
+              rows.push(
+                { label: "마지막 신호", value: lastSigText(st), color: st.lastSig ? (st.lastSig.side > 0 ? upColor() : downColor()) : MUTE, tip: "켜짐 = 진하게 (계획선 · ⏩ 멈춤 · 📝) · 흐리게 = 표시만\n준비 뒤 6봉 안에 반대색 봉이 나오면 진입이에요" },
+                { label: "지금 할 일", value: st.todo, color: ENTRY, bold: true, tip: "켜진 진입 신호의 3분할 계획\n① 지금 → ② → ③ (같은 크기) · 손절 = 전부 정리 · 익절 = 찬 칸 평단 + 0.5 ATR" },
+                { label: "내 기록", value: mineText(), color: "#c9ced6", tip: "💰 모의매매에서 이름표 '순)'이 붙은 거래 (📝로 깐 주문)\n지금 💰 창이 보여 주는 프로필 (📡 실시간 / ⏪ 리플레이) 기준" }
+              );
+              const s = st.lastSig && st.k - st.lastSig.i <= FRESH ? st.lastSig : null;
+              const going = st.run && st.run.end == null ? st.todo.split(" · ")[0] : null; // 계획 진행 중이면 "② 참" 같은 머리말
+              summary = `${rg.regime ? CY.regimeName(rg.regime) : "장세 모름"} · ${cl ? CY.CLOUD_NAME[cl] : "구름 —"} · ${s ? `${CY.CY_NAME[s.kind]} ${s.st === "on" ? "켜짐" : "흐리게"}` : going ?? (st.prepWait ? `${CY.CY_NAME[st.prepWait.kind]} · 반대색 봉 기다림` : "신호 기다림")}`;
+            }
+            return { title: "순환매 세트", sub: "연습판", rows, summary, sumTip: "장세 · 구름 · 최근 신호 한 줄 (사라·팔아라가 아니에요)\n수수료를 빼면 대부분 마이너스예요 · 연습용", foot: "15분봉에서 채점 · 끝난 봉만" };
+          },
+        };
+      },
+    },
+
     // ── 공통 1. 손익 계획선 ──
     rplan: {
       short: "계획선",
@@ -1992,4 +2375,4 @@ export function guideIndicators(T) {
 }
 
 /** 지표 창 순서 (맨 위에 모아서 보여 준다) */
-export const GUIDE_ORDER = ["rplan", "regime", "sixma", "pull20", "setup50", "pistol", "lshape", "vwapswing", "barread", "autofib", "hlpct", "nanyotti", "wonyotti", "wanbro"];
+export const GUIDE_ORDER = ["rplan", "regime", "sixma", "pull20", "setup50", "pistol", "lshape", "vwapswing", "barread", "autofib", "hlpct", "nanyotti", "wonyotti", "wanbro", "cycleset"];

@@ -3,7 +3,7 @@
 // 0.40.0 (사용자 2026-12-03 "둘 다 만들어줘"): 시장 둘, 조건 넷.
 // - 본장 주식: 관심·내 목록·코스피/코스닥 시총 30·미국 시총 30~100 (core/ranks.js). 일·주·월봉 = 저장된 정규장 일봉(Yahoo)을 묶는다.
 //   장중이면 오늘 봉의 종가를 지금 가격(토스 실시간 → 네이버 순위 가격 → Yahoo spark)으로 고쳐서 본다. 정규장 밖 가격은 안 섞는다.
-// - 24시간 선물·코인: 관심·내 목록·바이낸스 주식·원자재 선물/코인 선물 거래대금 30. 4시간·일·주·월봉, 안 끝난 봉도 지금 가격으로 넣는다.
+// - 24시간 선물·코인: 관심·내 목록·바이낸스 주식·원자재 선물/코인 선물 거래대금 30·60 (0.61.0: 목록마다 30위·60위 고르기). 4시간·일·주·월봉, 안 끝난 봉도 지금 가격으로 넣는다.
 //   바이낸스는 종목마다 최근 499봉(0.58.0 전 300봉)만 한 번 받는다 (저장 안 함). 다른 거래소 선물은 차트처럼 저장소에서.
 // - 조건: 종가가 이평선 돌파·이탈, 골든·데드크로스 (짧은 이평이 긴 이평을 넘음). 계산은 순수 함수라 시험한다.
 // 0.58.0 (사용자 2026-12-07 "오토박스 검색기 만들자"): 조건 📦 박스 = 차트 Auto Box와 같은 계산(scanBoxes, 지표 기본값)으로
@@ -11,9 +11,11 @@
 // 0.59.0 (사용자 2026-12-07 "워뇨띠 롱숏 뜬 거 검색"): 조건 🎢 워뇨띠 = 차트 워뇨띠 지표와 같은 계산 (wonyState). 24시간 쪽만, 5·15분봉 여러 개 같이
 // 0.60.0 (사용자 2026-12-08 "조합 검색"): 조건 🧩 조합 = 🧭 4시간 방향 · 📦 박스 자리(15분, 없으면 5분) · 📊 띠 봉 거래량 · ⚖ 델타 · 🛡 반대 힘 빼기.
 //   판정은 core/combo.js (순수), 여기서는 봉을 받아 넘긴다 (comboOne). 4시간 꼭짓점·이평은 trend/calc.js를 찾을 때만 불러온다 (📈 창 폴더를 따로 두려고)
+// 0.61.0 (회의 2026-12-09 순환매 세트): 조건 🔁 순환매 = 차트 순환매 세트 지표와 같은 계산 (cycleState). 24시간 쪽만, 5·15분·4시간봉 여러 개 같이
 import * as C from "../indicators/calc.js";
 import { scanBoxes, PRIOR_NAME, boxRR } from "../indicators/box.js";
 import * as W from "../indicators/wonyotti.js";
+import * as CY from "../indicators/cycle.js";
 import { dirState, boxSpot, comboJudge, comboText, thinKindOf, thinTime, VOL_N, VOL_MIN } from "./combo.js";
 import { resolveFlow } from "../flow/flow.js";
 import { describe } from "./symbols.js";
@@ -74,6 +76,7 @@ export const SCAN_CONDS = [
   ["box", "박스 (차트 Auto Box와 같은 계산)"],
   ["wony", "워뇨띠 (차트 워뇨띠 지표와 같은 계산)"],
   ["combo", "조합 (4시간 방향 · 박스 자리 · 거래량 · 델타)"],
+  ["cycle", "순환매 세트 신호 (준비 · 진입)"],
 ];
 export const SCAN_LENS = [5, 10, 20, 60, 120, 200];
 export const SCAN_FAST = [5, 10, 20, 60]; // 골크·데크 짧은 선
@@ -316,6 +319,89 @@ export function wonyMerge(byTf) {
   return { hit: sigs.length > 0, sigs, byTf, best };
 }
 
+// ── 🔁 순환매 (0.61.0) ──
+// 차트 순환매 세트 지표(guides.js cycleset)와 같은 계산 (cycle.js cycleSignalsFor · cyclePlan · runCycle · regimeSeries).
+// 본장 주식은 안 넣는다 (15분봉 자료가 없고, 채점도 코인 15분봉으로만 했다)
+/** 고를 수 있는 봉 */
+export const CYC_TFS = ["5m", "15m", "4h"];
+/** 고를 수 있는 신호 (큰 표시는 준비에 들어 있다) */
+export const CYC_KINDS = ["inL", "inS", "prepL", "prepS"];
+/** 몇 봉 안까지 (끝난 봉 기준, 1 = 방금 끝난 봉) */
+export const CYC_WITHIN = [1, 3, 5];
+/** 장세 거르기: 전체 · 강세 · 약세 · 전환 (전환에는 모름도 넣는다 — 자동 표의 '전환·모름' 칸) */
+export const CYC_REGIMES = ["all", "bull", "bear", "turn"];
+/** 받는 봉 수: 고른 봉 499개 · 일봉 499개 (EMA200, 무게 2) */
+export const CYC_BARS = 499;
+/** 장세가 고른 것과 맞나 */
+export const regimeOk = (want, regime) => !want || want === "all" || (want === "turn" ? regime === "turn" || regime == null : regime === want);
+
+/**
+ * 순환매 세트 신호 (0.61.0, 순수). 차트처럼 끝난 봉으로만 찾는다: 마지막 봉은 t + span <= now면 끝난 봉, 아니면 만드는 중 (ck = 마지막 끝난 봉).
+ * ck − i < within이고 고른 kinds인 신호만 낸다. 진입 신호는 계획을 ck까지 돌려 상태를 붙인다 (진행 중 찬 칸 · 평단 · 익절 · 손절 / ○ / ✕ / ⏱).
+ * 준비는 계획이 없다 (그 뒤 진입이 떴나 · 진입을 몇 봉 더 기다리나만).
+ * regime = ck 봉 시각의 전날까지 일봉 장세. want와 다르면 hit = false, out = true (장세가 달라 뺀 것)
+ * @param bars 5·15분·4시간봉 (마지막 = 만드는 중일 수 있음), daily = 일봉, opt {span(봉 초), kinds, within, want(장세), now(초)}
+ * @returns null(봉 100개 미만) | {hit, out, sigs:[{kind, i, t, ago, side, big, e0, stop, adds, stage, avg, tp, why, endAgo, nowPct, avgPct, entered, left}], regime, dcount, last, close, ck}
+ */
+export function cycleState(bars, daily, { span = 900, kinds = ["inL", "inS"], within = 3, want = "all", now = Date.now() / 1000 } = {}) {
+  const n = bars.length;
+  if (n < 100) return null;
+  const ck = bars[n - 1].t + span <= now ? n - 1 : n - 2;
+  const { atr, sigs } = CY.cycleSignalsFor(bars, { upto: ck });
+  const regs = daily?.length ? CY.regimeSeries(daily) : [];
+  const ra = CY.regimeAt(bars[ck].t, daily ?? [], regs);
+  const close = bars[n - 1].c;
+  const wait = CY.CY_DEF.wait;
+  const one = (s) => {
+    const e0 = bars[s.i].c;
+    const o = { kind: s.kind, i: s.i, t: s.t, ago: ck - s.i, side: s.side, big: !!s.big, e0, nowPct: (close / e0 - 1) * 100 };
+    if (CY.ENTRY_KINDS.includes(s.kind)) {
+      const plan = CY.cyclePlan(bars, s, atr);
+      if (!plan) return o;
+      const run = CY.runCycle(bars, plan, ck);
+      return { ...o, stop: plan.stop, adds: plan.adds, stage: run.stage, avg: run.avg, tp: run.tp, why: run.why, res: run.res, endAgo: run.end != null ? ck - run.end : null, avgPct: (close / run.avg - 1) * 100 };
+    }
+    // 준비: 그 뒤 진입이 떴나 (준비 봉 번호로 이어진 진입), 아니면 몇 봉 더 기다리나
+    const ent = sigs.find((x) => x.prep === s.i && x.kind === (s.side > 0 ? "inL" : "inS"));
+    return { ...o, entered: ent ? ck - ent.i : null, left: ent ? 0 : Math.max(0, wait - (ck - s.i)) };
+  };
+  const picked = sigs.filter((s) => kinds.includes(s.kind));
+  const inWin = picked.filter((s) => ck - s.i < within).map(one);
+  inWin.sort((a, b) => b.i - a.i || CYC_KINDS.indexOf(a.kind) - CYC_KINDS.indexOf(b.kind));
+  const before = picked.filter((s) => ck - s.i >= within).pop();
+  const ok = regimeOk(want, ra.regime);
+  return {
+    hit: inWin.length > 0 && ok,
+    out: inWin.length > 0 && !ok,
+    sigs: inWin,
+    regime: ra.regime,
+    dcount: ra.count,
+    last: before ? { kind: before.kind, ago: ck - before.i, big: !!before.big } : null,
+    close,
+    ck,
+  };
+}
+
+/** 봉 여러 개 결과 합치기 (순수): {tf: cycleState} → {hit, out, sigs(봉 tf를 붙여 신호 봉이 끝난 시각 순), regime, dcount, last(가장 가까운 지난 신호), byTf} */
+export function cycleMerge(byTf) {
+  const sigs = [];
+  let regime;
+  let dcount = 0;
+  let last = null;
+  let out = false;
+  for (const [tf, r] of Object.entries(byTf)) {
+    if (!r) continue;
+    if (regime === undefined) regime = r.regime;
+    dcount = Math.max(dcount, r.dcount ?? 0);
+    if (r.out) out = true;
+    if (r.hit || r.out) for (const s of r.sigs) sigs.push({ ...s, tf, endT: s.t + (TF_SEC[tf] ?? 900) });
+    // 가장 가까운 지난 신호: 봉 길이가 달라서 봉 수 × 봉 길이(초)로 비교
+    if (r.last && (!last || (TF_SEC[tf] ?? 900) * r.last.ago < (TF_SEC[last.tf] ?? 900) * last.ago)) last = { ...r.last, tf };
+  }
+  sigs.sort((a, b) => b.endT - a.endT || (TF_SEC[b.tf] ?? 0) - (TF_SEC[a.tf] ?? 0));
+  return { hit: sigs.length > 0 && !out, out: sigs.length > 0 && out, sigs, regime: regime ?? null, dcount, last, byTf };
+}
+
 /** 조건 하나 계산: gc·dc → maPair, ma_up·ma_down → maCross, box → boxState */
 export function scanCalc(bars, o) {
   if (o.cond === "box") return boxState(bars, { minBars: o.boxMin ?? 20, within: o.boxWithin ?? 3 });
@@ -393,9 +479,21 @@ const WONY_TF_NAME = { "5m": "5분", "15m": "15분" };
 /** "5·15분봉" · "5분봉" */
 export const wonyTfText = (tfs) => `${tfs.map((x) => WONY_TF_NAME[x] ?? x).join("·").replace(/분·/g, "·")}봉`;
 
+const CYC_TF_NAME = { "5m": "5분", "15m": "15분", "4h": "4시간" };
+export const CYC_REGIME_TEXT = { all: "", bull: "강세만", bear: "약세만", turn: "전환만" };
+/** "15분봉 · 🔁 순환매 롱 진입·숏 진입 · 최근 3봉 안 · 강세만" */
+export function cycText(o) {
+  const tfs = CYC_TFS.filter((x) => (o.cycTfs ?? ["15m"]).includes(x));
+  const kinds = CYC_KINDS.filter((x) => (o.cycKinds ?? ["inL", "inS"]).includes(x));
+  const tfT = `${tfs.map((x) => CYC_TF_NAME[x]).join("·")}봉`;
+  const reg = CYC_REGIME_TEXT[o.cycRegime ?? "all"];
+  return [tfT, `🔁 순환매 ${kinds.map((k) => CY.CY_NAME[k]).join("·")}`, boxWithinText(o.cycWithin ?? 3), reg].filter(Boolean).join(" · ");
+}
+
 /** 조건 한 줄 설명: "일봉 · 종가가 20일선 위로 돌파 · 최근 3일 안", "4시간봉 · 골든크로스 5·20선(4시간) · 지금 봉", "15분봉 · 📦 박스 (최소 폭 20봉) · 최근 3봉 안", "5·15분봉 · 🎢 워뇨띠 (급변 기준 1·4시간) · 최근 5봉 안" */
 export function condText(o) {
   if (o.cond === "combo") return `🧩 조합 · ${o.combo ? comboText(o.combo) : ""}`;
+  if (o.cond === "cycle") return cycText(o);
   if (o.cond === "wony") return `${wonyTfText(o.wonyTfs ?? ["5m"])} · 🎢 워뇨띠 (급변 기준 ${(o.wonyWins ?? [1]).join("·")}시간) · ${wonyWithinText(o.wonyWithin ?? 5)}`;
   const tf = o.tf ?? "1D";
   if (o.cond === "box") return `${TF_NAME[tf]} · 📦 박스 (최소 폭 ${o.boxMin ?? 20}봉) · ${boxWithinText(o.boxWithin ?? 3)}`;
@@ -409,18 +507,31 @@ export function condText(o) {
   return `${TF_NAME[tf]} · ${what} · ${withinText(o.within, tf, o.market)}`;
 }
 
-/** 시장의 순위 목록을 받는다 (여러 개 같이). @returns {ranks: {key: rows}, info: [{key, n, src, at, errs, err}]} */
-async function loadRanks(market, lists, usN) {
+/** 24시간 순위 목록에서 고를 수 있는 개수 (0.61.0, 사용자 "코인 선물 탑 60까지") */
+export const RANK_NS = [30, 60];
+/**
+ * 목록 하나에서 몇 위까지 볼지 (0.61.0, 순수): 미국 = usN, 주식·원자재 선물 = tradN, 코인 선물 = coinN (30 또는 60, 그 밖 값은 30), 코스피·코스닥 = 30
+ */
+export function rankN(key, { usN = 100, tradN = 30, coinN = 30 } = {}) {
+  const pick = (x) => (RANK_NS.includes(x) ? x : 30);
+  if (key === "us") return usN ?? 100;
+  if (key === "tradfi") return pick(tradN);
+  if (key === "coin") return pick(coinN);
+  return 30;
+}
+
+/** 시장의 순위 목록을 받는다 (여러 개 같이). @returns {ranks: {key: rows}, info: [{key, n, got(받은 줄 수), src, at, errs, err}]} */
+async function loadRanks(market, lists, ns) {
   const ranks = {};
   const info = [];
   const keys = lists.filter((k) => RANK_LISTS[k]?.market === market);
   await Promise.all(
     keys.map(async (key) => {
-      const n = key === "us" ? usN : 30;
+      const n = rankN(key, ns);
       try {
         const r = await rankList(key, n);
         ranks[key] = r.rows;
-        info.push({ key, n, src: r.src, at: r.at, errs: r.errs });
+        info.push({ key, n, got: r.rows.length, src: r.src, at: r.at, errs: r.errs });
       } catch (e) {
         info.push({ key, n, err: String(e?.message ?? e) });
       }
@@ -470,22 +581,25 @@ async function inBatches(list, size, fn) {
 
 /**
  * 훑기.
- * @param o   {market: "stock"|"perp", tf, cond, len, fast, slow, within, lists: ["watch","mine","kospi",…], usN}
+ * @param o   {market: "stock"|"perp", tf, cond, len, fast, slow, within, lists: ["watch","mine","kospi",…], usN, tradN, coinN}
  * @param env {data, watch(관심종목 id), mine(내 목록 id), onProgress(i, n, text)}
  * @returns {rows: [{id, from, tags, name, info, r, live, err}], skipped, ranks: 순위 목록 받은 결과}
  */
 export async function runScan(o, { data, watch = [], mine = [], onProgress } = {}) {
   const wony = o.cond === "wony"; // 🎢 워뇨띠는 24시간 쪽만 (분봉)
   const combo = o.cond === "combo"; // 🧩 조합도 24시간 쪽만 (본장은 4시간·15분 자료가 없다)
+  const cyc = o.cond === "cycle"; // 🔁 순환매도 24시간 쪽만 (0.61.0)
   const T = combo ? await import("../trend/calc.js") : null;
-  const market = wony || combo || o.market === "perp" ? "perp" : "stock";
+  const market = wony || combo || cyc || o.market === "perp" ? "perp" : "stock";
   const tf = SCAN_TFS[market].includes(o.tf) ? o.tf : SCAN_TFS[market][0];
   const wTfs = WONY_TFS.filter((x) => (o.wonyTfs ?? ["5m"]).includes(x));
   const wWins = WONY_WINS.filter((x) => (o.wonyWins ?? [1]).includes(x));
+  const cTfs = CYC_TFS.filter((x) => (o.cycTfs ?? ["15m"]).includes(x));
+  const cKinds = CYC_KINDS.filter((x) => (o.cycKinds ?? ["inL", "inS"]).includes(x));
   const use = new Set(o.lists ?? ["watch"]);
   const bn = await BN.symbols().catch(() => new Map());
   onProgress?.(0, 0, "순위 목록 받는 중…");
-  const { ranks, info: rankInfo } = await loadRanks(market, [...use], o.usN ?? 100);
+  const { ranks, info: rankInfo } = await loadRanks(market, [...use], { usN: o.usN ?? 100, tradN: o.tradN, coinN: o.coinN });
   const { targets, skipped } = buildTargets(market, { watch: use.has("watch") ? watch : [], mine: use.has("mine") ? mine : [], ranks }, bn);
   // 순위 목록의 이름 (미국 종목 한글 이름 등)
   const names = new Map();
@@ -521,6 +635,9 @@ export async function runScan(o, { data, watch = [], mine = [], onProgress } = {
       } else if (combo) {
         row.live = true;
         row.r = await comboOne(info, data, o, T);
+      } else if (cyc) {
+        row.live = true;
+        row.r = await cycOne(info, data, { tfs: cTfs.length ? cTfs : ["15m"], kinds: cKinds.length ? cKinds : ["inL", "inS"], within: o.cycWithin ?? 3, want: o.cycRegime ?? "all" }, row);
       } else {
         let bars;
         // 바이낸스는 거래소 봉을 바로 받는다 → 차트처럼 주식 분할을 맞춘다 (0.43.0: 안 맞추면 SNDK 8:1 절벽이 가짜 이탈·돌파로 잡혔다)
@@ -544,7 +661,7 @@ export async function runScan(o, { data, watch = [], mine = [], onProgress } = {
   await inBatches(targets, market === "stock" ? 3 : 4, one);
   const order = new Map(targets.map((x, i) => [x.id, i]));
   rows.sort((a, b) => order.get(a.id) - order.get(b.id));
-  return { rows, skipped, ranks: rankInfo, market, tf, tfs: wony ? wTfs : null };
+  return { rows, skipped, ranks: rankInfo, market, tf, tfs: wony ? wTfs : cyc ? cTfs : null };
 }
 
 // ── 🧩 조합 (0.60.0) ──
@@ -628,6 +745,26 @@ async function perpBars(info, data, tf, need) {
   if (info.id.startsWith("bn:")) return data.adjustPerpBars(info, tf, await bnBars(info.id.slice(3), tf, need));
   await data.ensure(info, tf).catch(() => {});
   return (await loadSeries(info, tf)).bars;
+}
+
+/**
+ * 🔁 순환매 한 종목 (0.61.0): 일봉 499개(장세 EMA200) 한 번 + 고른 봉마다 499개 → cycleState → cycleMerge.
+ * 일봉을 못 받으면 장세는 모름 (row.warn). 바이낸스는 bnBars (워뇨띠·조합과 같은 캐시 · 분할 맞춤), 다른 거래소는 차트처럼 저장소에서
+ */
+async function cycOne(info, data, { tfs, kinds, within, want }, row) {
+  let daily = [];
+  try {
+    daily = await perpBars(info, data, "1D", CYC_BARS);
+  } catch (e) {
+    row.warn = `일봉 못 받음 (${String(e?.message ?? e)}) · 장세는 모름`;
+  }
+  const byTf = {};
+  for (const tf of tfs) {
+    const bars = await perpBars(info, data, tf, CYC_BARS);
+    byTf[tf] = bars.length ? cycleState(bars, daily, { span: TF_SEC[tf], kinds, within, want, now: Date.now() / 1000 }) : null;
+  }
+  if (!Object.values(byTf).some(Boolean)) throw new Error("봉이 모자라요 (100개 넘게 필요)");
+  return cycleMerge(byTf);
 }
 
 /** 🎢 워뇨띠 한 종목: 1시간봉(4·24시간 '평소' · 따라 숏 ATR) 한 번 + 고른 봉마다 wonyState → wonyMerge. 1시간봉을 못 받으면 1시간 기준만 (row.warn) */

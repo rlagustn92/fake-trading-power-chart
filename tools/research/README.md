@@ -16,6 +16,10 @@
 - `node wanbro.mjs _data/spot _data/wanbro.txt` — 설계서 방식(주봉 이평 프레임)
 - `wanbro2.mjs` · `wanbro2b.mjs` — 영상 방식 주봉 다이버 프레임 비교, `wanbro3.mjs` — 다이버 목록 · 연도별, `wanbro4.mjs` — 영상 순서 그대로 (0.56.0이 따른 규칙). 인자는 `wanbro.mjs`와 같다
 
+## 2026-12-cycle-set — 순환매 세트 (실험기록 §4, 회의 메모 2026-12-09 순환매 세트 §7)
+- `python fetch.py` — 바이낸스 무기한선물 BTC·ETH 15분봉 · 1시간봉 (2024-08~) · 일봉 (2022-01~) · BTC 5분봉 → `_data/cycle/` (이미 받은 파일은 건너뜀, 약 3분)
+- `score.html` + `score.mjs` — 앱의 `web/indicators/cycle.js`를 그대로 import해서 채점한다 (Node 없이 브라우저에서). 저장소 루트를 정적 서버로 열고 (`python -m http.server 5291 --bind 127.0.0.1`) `http://localhost:5291/tools/research/2026-12-cycle-set/score.html`을 열면 표 · 판정이 나온다 (`window.RESULT`에 숫자). 결과 글은 `_data/cycle/result.txt`에 옮겨 둔다
+
 ## 2026-12-kis — 한투 재기 (실험기록 §3, CLAUDE.md 0.57.0 · 0.57.1)
 - `kiscred.py` · `probe2.py` — 자격 증명 관리자에서 키 읽기 · 토큰(메모리만) · 1분봉 조회 공통 함수
 - `minute_probe.py` · `today_probe.py` — 1분봉 조회 모양 · 깊이 · 한도

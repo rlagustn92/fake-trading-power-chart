@@ -698,6 +698,7 @@ button.tr-part { min-width: 0; min-height: 40px; padding: 0 10px; font-size: 15p
 .jr-side { font-size: 13px; padding: 1px 6px; border: 1px solid #3a414b; border-radius: 6px; color: #c9ced6; white-space: nowrap; justify-self: start; }
 .jr-sym { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .jr-pill { font-size: 13px; padding: 1px 8px; border-radius: 999px; white-space: nowrap; font-weight: 700; }
+.jr-tag { font-size: 12px; color: #c9ced6; white-space: nowrap; } /* 0.61.0 신호 이름표 (순) 롱 진입) */
 .jr-pill.tp { background: #123526; color: #4fd69c; }
 .jr-pill.sl { background: #3a2412; color: #ffa463; }
 .jr-pill.liq { background: #35163a; color: #ef7cff; }

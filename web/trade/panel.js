@@ -767,6 +767,8 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     const k = tick();
     const price = E.roundTick(pl.entry, k);
     pend = { side, price, type: E.pendingType(side, price, c), add: false, tpOn: true, slOn: true, sl: E.roundTick(pl.stop, k), tp: pl.tp != null ? E.roundTick(pl.tp, k) : null, tag: pl.tag };
+    // 🔁 순환매 세트 (0.61.0): ① 다음 칸(②③) 가격과 익절 거리(0.5 ATR) → ①이 차면 ② 대기선을 이어 깐다 (fillPend)
+    if (pl.adds?.length && pl.tpDist > 0) pend.cyc = { adds: pl.adds.map((x) => E.roundTick(x, k)), tpDist: pl.tpDist };
     if (pend.tp == null) {
       // 신호에 익절가가 없으면 보통 대기선처럼 깔고 꺼 둔다
       pend.tp = E.roundTick(price * (1 + side * R().tp), k);
@@ -778,6 +780,8 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
 
   function cancelPending() {
     if (!pend) return;
+    // 순환매 이어 깐 대기선을 취소하면 이어 깔기도 멈춘다 (0.61.0)
+    if (pend.cycAdd && pos?.cyc) pos.cyc.stop = true;
     pend = null;
     paint();
   }
@@ -798,14 +802,36 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
       if (!q) return;
       ses.marks.push({ t: b.t, kind: "add", side: pos.side });
       say(`${name} 추가 체결 ${px(f.price)} · ${q}주 · 평단 ${px(pos.entry)}`, 3500);
+      // 순환매 (0.61.0): 익절선을 새 평단 + 0.5 ATR로 옮기고, 남은 칸(③)이 있으면 이어 깐다
+      if (o.cycAdd && pos.cyc) {
+        pos.tp = E.roundTick(pos.entry + pos.side * pos.cyc.tpDist, tick());
+        pos.cyc.next = (pos.cyc.next ?? 0) + 1;
+        if (cycNext()) say("익절선을 새 평단 쪽으로 옮기고 ③ 대기선을 이어 깔았어요", 4000);
+      }
     } else {
       pos = E.open({ side: o.side, price: f.price, exact: true, maker: f.maker, margin, lev, t: b.t, tick: tick(), r, tp: o.tp, sl: o.sl });
       if (!pos) return;
       pos.tpOn = o.tpOn; // 대기선에서 켜 둔 것은 켜진 채로
       pos.slOn = o.slOn;
+      if (o.tag) pos.tag = o.tag; // 신호 이름표는 기록에도 남긴다 (exit → tr.tag, 0.61.0)
       ses.marks.push({ t: b.t, kind: "in", side: o.side });
       say(`${name} ${o.side > 0 ? "롱" : "숏"} 체결 ${px(f.price)} · ${pos.qty}주`, 3500);
+      if (o.cyc) {
+        pos.cyc = { adds: o.cyc.adds, tpDist: o.cyc.tpDist, next: 0, stop: false };
+        if (cycNext()) say("② 대기선을 이어 깔았어요 · 취소하면 이어 깔기도 멈춰요", 4500);
+      }
     }
+  }
+
+  /** 순환매 이어 깔기 (0.61.0): 들고 있는 포지션의 다음 칸 대기선 (대기선은 한 번에 하나). 깔았으면 true */
+  function cycNext() {
+    const cy = pos?.cyc;
+    if (!cy || cy.stop || pend) return false;
+    const price = cy.adds[cy.next];
+    if (price == null) return false;
+    const c = cur() ?? price;
+    pend = { side: pos.side, price, type: E.pendingType(pos.side, price, c), add: true, tpOn: pos.tpOn, slOn: pos.slOn, tag: pos.tag, cycAdd: true };
+    return true;
   }
 
   /** 원하는 양만 정리 (수량. 남는 게 없으면 전부 종료) */
@@ -839,6 +865,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     if (ses.live) tr.live = true;
     tr.at = Date.now();
    if (pos.memo) tr.memo = pos.memo; // 들고 있는 동안 적은 메모 (왜 들어갔나)
+    if (pos.tag) tr.tag = pos.tag; // 신호 이름표 (순) 롱 진입 …): 📒 일지 이름표 · 거르기 · 순환매 표 '내 기록' (0.61.0)
     acct.trades.unshift(tr);
     if (acct.trades.length > 3000) acct.trades.length = 3000;
     ses.marks.push({ t: markT, kind: "out", side: pos.side, why });
@@ -1623,6 +1650,13 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     closeNow,
     setLevel,
     placePlan,
+    /** 이름표가 prefix로 시작하는 거래의 성적 (0.61.0 순환매 표 '내 기록'): 지금 💰 창이 보여 주는 프로필 → {n, win(0~1), avg, need} */
+    statsByTag(prefix) {
+      const list = (acct?.trades ?? []).filter((tr) => tr.tag?.startsWith(prefix));
+      if (!list.length) return { n: 0, win: null, avg: null, need: null };
+      const st = E.stats(list);
+      return { n: st.n, win: st.winRate, avg: st.net / st.n, need: st.need };
+    },
     lines,
   };
 }

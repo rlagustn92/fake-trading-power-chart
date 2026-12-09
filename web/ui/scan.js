@@ -4,7 +4,8 @@ import { h, segment } from "./dom.js";
 import { displayName, describe } from "../core/symbols.js";
 import { localDay } from "../core/tz.js";
 import { upColor, downColor } from "../core/colors.js";
-import { runScan, condText, withinText, lenName, buildTargets, boxWithinText, wonyWithinText, SCAN_LENS, SCAN_FAST, SCAN_SLOW, SCAN_TFS, TF_NAME, BOX_MINS, BOX_WITHIN, BOX_OPT, BOX_NARROW, WONY_TFS, WONY_WINS, WONY_WITHIN } from "../core/scan.js";
+import { runScan, condText, withinText, lenName, buildTargets, boxWithinText, wonyWithinText, RANK_NS, SCAN_LENS, SCAN_FAST, SCAN_SLOW, SCAN_TFS, TF_NAME, BOX_MINS, BOX_WITHIN, BOX_OPT, BOX_NARROW, WONY_TFS, WONY_WINS, WONY_WITHIN, CYC_TFS, CYC_KINDS, CYC_WITHIN, CYC_REGIMES } from "../core/scan.js";
+import { CY_NAME, regimeName } from "../indicators/cycle.js";
 import { fillCombo, applyRecipe, isRecipe, currentRecipe, recipeOf, RECIPES, DIRS, DIR_NAME, DIR_TREND, BANDS, VOL_XS, DELTA_SIDES, VOL_N } from "../core/combo.js";
 import { rules as tradeRules } from "../trade/engine.js";
 import { W_DEF, F_DEF } from "../indicators/wonyotti.js";
@@ -39,11 +40,17 @@ const DEF = {
   slow: 20,
   within: 1,
   usN: 100,
+  tradN: 30, // 24시간 순위 목록 몇 위까지 (0.61.0: 30 또는 60, 기본 30 = 예전과 같음)
+  coinN: 30,
   boxMin: 20, // 📦 박스 최소 폭 (0.58.0, 20 = 차트 Auto Box 기본값)
   boxWithin: 3,
   wonyTfs: ["5m", "15m"], // 🎢 워뇨띠 (0.59.0): 봉 여러 개 · 급변 기준 (지표 기본 = 1시간만) · 최근 몇 봉
   wonyWins: [1],
   wonyWithin: 5,
+  cycTfs: ["15m"], // 🔁 순환매 (0.61.0): 봉 여러 개 · 신호 (기본 = 진입 둘) · 최근 몇 봉 · 장세
+  cycKinds: ["inL", "inS"],
+  cycWithin: 3,
+  cycRegime: "all",
   mine: [],
   tf: { stock: "1D", perp: "4h" },
   lists: { stock: ["watch", "mine", "kospi", "kosdaq", "us"], perp: ["watch", "mine", "tradfi", "coin"] },
@@ -61,9 +68,18 @@ const CONDS = [
   ["box", "📦 박스"],
   ["wony", "🎢 워뇨띠"],
   ["combo", "🧩 조합"],
+  ["cycle", "🔁 순환매"],
 ];
-/** 분봉만 보는 조건 → 24시간 쪽만 (워뇨띠 0.59.0 · 조합 0.60.0) */
-const PERP_ONLY = new Set(["wony", "combo"]);
+/** 분봉만 보는 조건 → 24시간 쪽만 (워뇨띠 0.59.0 · 조합 0.60.0 · 순환매 0.61.0) */
+const PERP_ONLY = new Set(["wony", "combo", "cycle"]);
+// 🔁 순환매 결과 (0.61.0): 신호 하나가 한 줄 · 칩 전부 / 롱 / 숏 / 진행 중
+const CYC_FILTERS = [
+  ["all", "전부"],
+  ["long", "▲ 롱"],
+  ["short", "▼ 숏"],
+  ["run", "⏳ 진행 중"],
+];
+const CYC_NUM = ["①", "②", "③"];
 // 🧩 조합 결과 (0.60.0): 📈 창 '큰 흐름 (이평)'과 같은 말
 const MA_WORD = { up: "▲ 롱 쪽", down: "▼ 숏 쪽", mixed: "애매" };
 // 🎢 워뇨띠 결과 (0.59.0): 신호 하나가 한 줄 (같은 종목이라도 봉·신호가 다르면 따로)
@@ -115,8 +131,9 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
   const opt = () => {
     if (!cfg.scan || typeof cfg.scan !== "object") cfg.scan = {};
     const s = cfg.scan;
-    for (const k of ["market", "cond", "len", "fast", "slow", "within", "usN", "boxMin", "boxWithin", "wonyWithin"]) if (s[k] === undefined) s[k] = DEF[k];
-    for (const k of ["wonyTfs", "wonyWins"]) if (!Array.isArray(s[k])) s[k] = [...DEF[k]];
+    for (const k of ["market", "cond", "len", "fast", "slow", "within", "usN", "boxMin", "boxWithin", "wonyWithin", "cycWithin", "cycRegime"]) if (s[k] === undefined) s[k] = DEF[k];
+    for (const k of ["tradN", "coinN"]) if (!RANK_NS.includes(s[k])) s[k] = DEF[k]; // 30 또는 60만 (0.61.0)
+    for (const k of ["wonyTfs", "wonyWins", "cycTfs", "cycKinds"]) if (!Array.isArray(s[k])) s[k] = [...DEF[k]];
     fillCombo(s); // 🧩 조합 블록 (0.60.0, 마지막으로 쓴 조합)
     if (PERP_ONLY.has(s.cond)) s.market = "perp"; // 워뇨띠 · 조합은 24시간 쪽만
     if (!s.tf || typeof s.tf !== "object") s.tf = {};
@@ -132,6 +149,7 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
   let busy = false;
   let boxFilter = "all"; // 📦 박스 결과 거르기 칩 (새로 찾으면 전부로)
   let wonyFilter = "all"; // 🎢 워뇨띠 결과 거르기 칩
+  let cycFilter = "all"; // 🔁 순환매 결과 거르기 칩
   let bn = null; // 바이낸스 종목표 (24h 주식 선물 → 본장 주식)
   root.addEventListener("pointerdown", (e) => e.target === root && close());
 
@@ -166,11 +184,17 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
       slow: o.slow,
       within: o.within,
       usN: o.usN,
+      tradN: o.tradN,
+      coinN: o.coinN,
       boxMin: o.boxMin,
       boxWithin: o.boxWithin,
       wonyTfs: [...o.wonyTfs],
       wonyWins: [...o.wonyWins],
       wonyWithin: o.wonyWithin,
+      cycTfs: [...o.cycTfs],
+      cycKinds: [...o.cycKinds],
+      cycWithin: o.cycWithin,
+      cycRegime: o.cycRegime,
       combo: JSON.parse(JSON.stringify(o.combo)),
       fees: tradeRules(cfg.trade ?? {}), // 박스 손익비 · 본전 승률 (💰 모의매매 수수료 설정, 차트 Auto Box와 같음)
       lists: [...lists()],
@@ -214,7 +238,7 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
     const listOpts =
       m === "stock"
         ? [["watch", "관심종목"], ["mine", "내 목록"], ["kospi", "코스피 30"], ["kosdaq", "코스닥 30"], ["us", `미국 ${o.usN}`]]
-        : [["watch", "관심종목"], ["mine", "내 목록"], ["tradfi", "주식·원자재 선물 30"], ["coin", "코인 선물 30"]];
+        : [["watch", "관심종목"], ["mine", "내 목록"], ["tradfi", `주식·원자재 선물 ${o.tradN}`], ["coin", `코인 선물 ${o.coinN}`]];
     const flip = (v) => {
       const s = lists();
       s.has(v) ? s.delete(v) : s.add(v);
@@ -236,7 +260,8 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
     const lineBtn = (n) => (t === "4h" || t === "15m" ? `${n}선` : lenName(n, t)); // 버튼은 짧게 (봉 줄에 4시간·15분이 보인다)
     const wony = o.cond === "wony";
     const combo = o.cond === "combo";
-    findBtn.disabled = busy || badPair || !use.size || (wony && (!o.wonyTfs.length || !o.wonyWins.length)) || (combo && !!comboProblem(o.combo));
+    const cyc = o.cond === "cycle";
+    findBtn.disabled = busy || badPair || !use.size || (wony && (!o.wonyTfs.length || !o.wonyWins.length)) || (combo && !!comboProblem(o.combo)) || (cyc && (!o.cycTfs.length || !o.cycKinds.length));
     const box = o.cond === "box";
     // 이평선 조건 줄 (선 · 언제)
     const maRows = () => [
@@ -345,20 +370,61 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
         problem ? h("div.set-row", h("span.set-label", ""), h("span.hint.scan-flag", `⚠ ${problem}`)) : null,
       ];
     };
+    // 🔁 순환매 줄 (0.61.0): 봉 (5·15분·4시간, 여러 개) · 신호 (여러 개) · 언제 · 장세. 나머지는 지표 기본값 그대로
+    const cycRows = () => [
+      h(
+        "div.set-row",
+        h("span.set-label", "봉"),
+        toggles(CYC_TFS.map((x) => [x, TF_SHORT[x]]), (v) => o.cycTfs.includes(v), (v) => flipIn("cycTfs", v, CYC_TFS)),
+        h("span.hint", o.cycTfs.length ? "여러 개 고르면 다 봐요 · 채점은 15분봉으로 했어요" : "⚠ 봉을 하나 넘게 골라 주세요")
+      ),
+      h(
+        "div.set-row",
+        h("span.set-label", "신호"),
+        toggles(CYC_KINDS.map((k) => [k, `${k === "inL" || k === "prepL" ? "▲" : "▼"} ${CY_NAME[k]}`]), (v) => o.cycKinds.includes(v), (v) => flipIn("cycKinds", v, CYC_KINDS)),
+        h("span.hint", o.cycKinds.length ? "큰 준비는 준비에 들어가요 (줄에 '큰')" : "⚠ 하나 넘게 골라 주세요")
+      ),
+      h(
+        "div.set-row",
+        h("span.set-label", "언제"),
+        segment(CYC_WITHIN.map((n) => [n, boxWithinText(n).replace(/ 안$/, "")]), () => o.cycWithin, (v) => set("cycWithin", v)),
+        h("span.hint", "신호는 끝난 봉에서만 떠요 (지금 만드는 봉은 안 봐요)")
+      ),
+      h(
+        "div.set-row",
+        h("span.set-label", "장세"),
+        segment(CYC_REGIMES.map((k) => [k, k === "all" ? "전체" : `${regimeName(k)}만`]), () => o.cycRegime, (v) => set("cycRegime", v)),
+        h("span.hint", "일봉 EMA50·200 · 전날까지 끝난 일봉 · 다른 장세는 접어서 따로 보여요")
+      ),
+    ];
+    // 24시간 순위 목록 30위 · 60위 (0.61.0): 켠 목록만 단추. 60위 + 워뇨띠·조합이면 첫 검색이 길다는 안내
+    const perpRankRow = () => {
+      if (m !== "perp" || !(use.has("tradfi") || use.has("coin"))) return null;
+      const seg = (k) => segment(RANK_NS.map((n) => [n, `${n}위`]), () => o[k], (v) => set(k, v));
+      const slow = (wony || combo) && ((use.has("tradfi") && o.tradN === 60) || (use.has("coin") && o.coinN === 60));
+      return h(
+        "div.set-row",
+        h("span.set-label", ""),
+        ...(use.has("tradfi") ? [h("span.hint", "주식·원자재 선물은"), seg("tradN"), h("span.hint", "까지")] : []),
+        ...(use.has("coin") ? [h("span.hint", "코인 선물은"), seg("coinN"), h("span.hint", "까지")] : []),
+        slow ? h("span.hint.scan-flag", "처음 찾기는 2~3분 걸릴 수 있어요 (바이낸스 한도의 절반을 지켜요) · 1시간 안에 다시 찾으면 빨라요") : null
+      );
+    };
     return h(
       "div.al-form.scan-form",
       h(
         "div.set-row",
         h("span.set-label", "시장"),
         segment(MARKETS, () => o.market, (v) => setMarket(v)),
-        h("span.hint", wony ? "워뇨띠는 분봉이라 24시간 선물·코인에서만 찾아요" : combo ? "조합은 4시간·15분·5분봉이라 24시간 선물·코인에서만 찾아요" : m === "stock" ? "정규장 봉 · 장중이면 오늘 봉은 토스 실시간 가격" : "바이낸스 기준 · 안 끝난 봉도 지금 가격으로")
+        h("span.hint", wony ? "워뇨띠는 분봉이라 24시간 선물·코인에서만 찾아요" : cyc ? "순환매는 분봉이라 24시간 선물·코인에서만 찾아요" : combo ? "조합은 4시간·15분·5분봉이라 24시간 선물·코인에서만 찾아요" : m === "stock" ? "정규장 봉 · 장중이면 오늘 봉은 토스 실시간 가격" : "바이낸스 기준 · 안 끝난 봉도 지금 가격으로")
       ),
       h("div.set-row", h("span.set-label", "대상"), toggles(listOpts, (v) => use.has(v), flip)),
       m === "stock" && use.has("us") ? h("div.set-row", h("span.set-label", ""), h("span.hint", "미국은"), segment([[30, "30위"], [50, "50위"], [100, "100위"]], () => o.usN, (v) => set("usN", v)), h("span.hint", "까지")) : null,
+      perpRankRow(),
       ownNote ? h("div.set-row", h("span.set-label", ""), h("span.hint", ownNote)) : null,
-      wony || combo ? null : h("div.set-row", h("span.set-label", "봉"), segment(SCAN_TFS[m].map((x) => [x, TF_SHORT[x]]), () => t, (v) => ((o.tf[m] = v), save(), render()))),
+      wony || combo || cyc ? null : h("div.set-row", h("span.set-label", "봉"), segment(SCAN_TFS[m].map((x) => [x, TF_SHORT[x]]), () => t, (v) => ((o.tf[m] = v), save(), render()))),
       h("div.set-row", h("span.set-label", "조건"), segment(CONDS, () => o.cond, (v) => setCond(v))),
-      wony ? wonyRows() : combo ? comboRows() : box ? boxRows() : maRows(),
+      wony ? wonyRows() : combo ? comboRows() : cyc ? cycRows() : box ? boxRows() : maRows(),
       h(
         "div.set-row.scan-mine",
         h("span.set-label", "내 목록"),
@@ -388,6 +454,7 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
       last = { o, ...res, at: new Date() };
       boxFilter = "all";
       wonyFilter = "all";
+      cycFilter = "all";
       prog.textContent = "";
     } catch (e) {
       prog.textContent = `찾기 실패 · ${String(e?.message ?? e)}`;
@@ -466,7 +533,9 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
       if (x.err) return `${name} · 못 받음 (${x.err})`;
       if (x.src === "saved") {
         const d = new Date(x.at * 1000);
-        return `${name} · 저장된 목록 (${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())})`;
+        // 저장된 목록이 고른 개수보다 짧으면 (예전에 30위로 받아 둔 것) 그만큼만 본다 (0.61.0)
+        const short = x.got != null && x.got < x.n ? ` · 저장된 목록 ${x.got}개뿐` : "";
+        return `${name} · 저장된 목록 (${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())})${short}`;
       }
       return `${name} · ${srcName(x.src)}${x.errs?.length ? " (네이버 막힘)" : ""}`;
     });
@@ -669,6 +738,88 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
     ];
   }
 
+  // ── 🔁 순환매 결과 (0.61.0) ──
+  const isPrepKind = (k) => k === "prepL" || k === "prepS";
+  const regColor = (r) => (r === "bull" ? upColor() : r === "bear" ? downColor() : r === "turn" ? "#f5c542" : "#a0a6ae");
+  /** "▲ 롱 진입 · 15분 · 2봉 전" (· 큰) */
+  const cycBadge = (s) => `${s.side > 0 ? "▲" : "▼"} ${CY_NAME[s.kind]} · ${TF_SHORT[s.tf]} · ${agoText(s.ago)}${s.big ? " · 큰" : ""}`;
+  /** 상태 [글자, class]: "① 들어감 · 평단 대비 +0.3%" · "○ 익절" · 준비면 "양봉 기다림 (4봉 남음)" */
+  function cycStatus(s) {
+    if (isPrepKind(s.kind)) {
+      if (s.entered != null) return [`→ 진입 떴음 (${agoText(s.entered)})`, "done"];
+      return s.left > 0 ? [`⏳ ${s.side > 0 ? "양봉" : "음봉"} 기다림 · ${s.left}봉 남음`, "run"] : ["진입 없이 지나감", "done"];
+    }
+    if (s.stage == null) return ["계획 없음 (ATR 모름)", "done"];
+    if (s.why == null) return [`⏳ ${s.stage === 1 ? "① 들어감" : `${CYC_NUM[s.stage - 1]} 참`} · 평단 대비 ${pctText(s.avgPct, 2)}`, "run"];
+    const where = s.endAgo === 0 ? "" : ` (${agoText(s.endAgo)})`;
+    if (s.why === "tp") return [`○ 익절${where}`, "done"];
+    if (s.why === "sl") return [`✕ 손절${where}`, "done"];
+    return [`⏱ 시간 정리${where}`, "done"];
+  }
+  const cycRunning = (s) => (isPrepKind(s.kind) ? s.entered == null && s.left > 0 : s.stage != null && s.why == null);
+  function cycTip(s) {
+    const when = `${barTime(s.t, s.tf)} 봉(한국 시각)이 끝날 때 신호`;
+    if (isPrepKind(s.kind)) return `${when}\n준비는 진입이 아니에요: 과열됐으니 따라가지 말고 ${s.side > 0 ? "양봉" : "음봉"}을 기다리세요 (6봉 안)`;
+    if (s.stage == null) return when;
+    return `${when}\n① ${px(s.e0)} · ② ${px(s.adds[0])} · ③ ${px(s.adds[1])} (같은 크기) · 손절 ${px(s.stop)} · 익절 ${px(s.tp)} (평단 + 0.5 ATR)`;
+  }
+  function cycRow({ row, s }) {
+    const col = s.side > 0 ? upColor() : downColor();
+    const rc = regColor(row.r.regime);
+    const [state, cls] = cycStatus(s);
+    const base = isPrepKind(s.kind) ? "준비" : "①";
+    return h(
+      "div.scan-row.box",
+      { onclick: () => (close(), onPick(row.id, s.tf, { cycle: true })), "data-tip-text": `${cycTip(s)}\n누르면 ${describe(row.id).label} ${TF_NAME[s.tf] ?? s.tf} 차트로` },
+      nameCell(row),
+      h("span.scan-badge", { style: `color:${col};border-color:${col}` }, cycBadge(s)),
+      h("span.scan-badge", { style: `color:${rc};border-color:${rc}`, "data-tip-text": "장세 (일봉 EMA50·200 · 전날까지 끝난 일봉)" }, regimeName(row.r.regime)),
+      h("span.scan-wstate." + cls, state),
+      row.warn ? h("span.scan-boxinfo", h("span.scan-flag", `⚠ ${row.warn}`)) : null,
+      h("span.scan-price", { "data-tip-text": `지금 가격 · ${base} 가격 대비` }, `${px(row.r.byTf[s.tf]?.close ?? s.e0)} (${base}${pctText(s.nowPct, 2)})`)
+    );
+  }
+  /** 신호 없는 종목: "장세 강세 · 마지막 신호 ▲ 롱 진입 15분 12봉 전" */
+  function cycMissRow(row) {
+    const o = last.o;
+    const r = row.r;
+    let text;
+    if (!r) text = row.err ? `못 읽음 · ${row.err}` : "봉이 모자라요";
+    else {
+      const ls = r.last;
+      text = `장세 ${regimeName(r.regime)}${r.regime == null && r.dcount < 200 ? ` (일봉 ${r.dcount}개뿐)` : ""} · ${ls ? `마지막 신호 ${CY_NAME[ls.kind]}${ls.big ? " (큰)" : ""} ${TF_SHORT[ls.tf]} ${agoText(ls.ago)}` : "받은 봉 안에 고른 신호 없음"}`;
+    }
+    if (row.warn) text += ` · ⚠ ${row.warn}`;
+    const tf0 = r?.last?.tf ?? o.cycTfs[0] ?? "15m";
+    return h("div.scan-row.miss", { onclick: () => (close(), onPick(row.id, tf0, { cycle: true })) }, nameCell(row), h("span.hint", text));
+  }
+  function cycResults(sum) {
+    const sigs = [];
+    const outs = [];
+    for (const row of last.rows) for (const s of row.r?.sigs ?? []) (row.r.hit ? sigs : outs).push({ row, s });
+    const byNew = (a, b) => b.s.endT - a.s.endT;
+    sigs.sort(byNew);
+    outs.sort(byNew);
+    const pick = (k) => (k === "all" ? sigs : k === "run" ? sigs.filter((x) => cycRunning(x.s)) : sigs.filter((x) => (k === "long" ? x.s.side > 0 : x.s.side < 0)));
+    const shown = pick(cycFilter);
+    const nSym = last.rows.filter((x) => x.r?.hit).length;
+    const nOut = last.rows.filter((x) => x.r?.out).length;
+    const miss = last.rows.filter((x) => !x.r?.hit && !x.r?.out);
+    return [
+      sum(nSym, sigs.length),
+      rankLine(),
+      h(
+        "p.hint",
+        "차트 순환매 세트 지표와 같은 계산이에요 (끝난 봉만 · 장세는 전날까지 끝난 일봉 EMA50·200 · 3분할 ① 지금 · ② −1 ATR · ③ −2 ATR · 손절 −3.5 ATR · 익절 평단 + 0.5 ATR · 100봉). " +
+          "위에서부터 최근 신호예요. 수수료를 빼면 대부분 마이너스인 연습판이에요 — 표시일 뿐, 판단은 직접."
+      ),
+      sigs.length ? h("div.set-row.scan-filter", segment(CYC_FILTERS.map(([k, label]) => [k, `${label} ${pick(k).length}`]), () => cycFilter, (v) => ((cycFilter = v), render()))) : null,
+      ...shown.map(cycRow),
+      nOut ? h("details.scan-miss", h("summary", `장세가 달라 뺀 ${nOut}개`), ...outs.map(cycRow)) : null,
+      miss.length ? h("details.scan-miss", h("summary", `신호 없음 · 못 읽음 ${miss.length}개`), ...miss.map(cycMissRow)) : null,
+    ];
+  }
+
   // ── 🧩 조합 결과 (0.60.0) ──
   const TF_KO = { "5m": "5분", "15m": "15분" };
   /** 띠 끝까지 (0 = 끝). 자리가 아니면 뒤로 */
@@ -809,6 +960,10 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
     if (last.o.cond === "combo") {
       const t = `${pad(last.at.getHours())}:${pad(last.at.getMinutes())}`;
       return comboResults((n) => h("div.scan-sum", h("b", n ? `${n}개 걸림` : "걸린 종목 없음"), h("span.hint", ` · ${last.rows.length}개 중 · ${condText(last.o)} · ${t}에 찾음`))).filter(Boolean);
+    }
+    if (last.o.cond === "cycle") {
+      const t = `${pad(last.at.getHours())}:${pad(last.at.getMinutes())}`;
+      return cycResults((nSym, nSig) => h("div.scan-sum", h("b", nSym ? `${nSym}개 걸림 · 신호 ${nSig}개` : "걸린 종목 없음"), h("span.hint", ` · ${last.rows.length}개 중 · ${condText(last.o)} · ${t}에 찾음`))).filter(Boolean);
     }
     if (last.o.cond === "wony") {
       const t = `${pad(last.at.getHours())}:${pad(last.at.getMinutes())}`;

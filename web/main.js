@@ -185,6 +185,7 @@ const grid = createGrid($("#grid"), {
   beforeReplayLoad,
   followReplay: (cell) => !!replay?.follows(cell),
   joinReplay: (cell) => !!replay?.join(cell), // 칸을 늘리면 새 칸도 같은 리플레이 시각으로 (0.13.0)
+  tradeStats: (prefix) => trading?.statsByTag(prefix) ?? null, // 🔁 순환매 표 '내 기록' (0.61.0): 💰 창이 보여 주는 프로필의 이름표 거래 성적
   // 리플레이가 저장된 1분봉의 빈 곳에 닿았다 → Binance에서 그 사이 1분봉을 받는다 (0.11.1, 옛날 구간은 시작 앞뒤만 받아 둠)
   fillMinutes: async (info, from, to) => {
     if (!canBackfill(info)) return 0;
@@ -564,7 +565,9 @@ const replay = createReplay($("#replaybar"), {
         if (!plan && e?.entry != null && e?.stop != null) {
           const side = e.entry > e.stop ? 1 : -1;
           const tps = (e.targets ?? []).map((x) => x?.price).filter((v) => v != null && Number.isFinite(v) && side * (v - e.entry) > 0);
-          plan = { side, entry: e.entry, stop: e.stop, tp: tps.length ? (side > 0 ? Math.min(...tps) : Math.max(...tps)) : null, tag: s.tag };
+          plan = { side, entry: e.entry, stop: e.stop, tp: tps.length ? (side > 0 ? Math.min(...tps) : Math.max(...tps)) : null, tag: e.tag ?? s.tag };
+          // 🔁 순환매 (0.61.0): ②③ 가격과 익절 거리 → ①이 차면 💰 창이 다음 칸을 이어 깐다
+          if (e.adds?.length && e.tpDist > 0) Object.assign(plan, { adds: e.adds, tpDist: e.tpDist });
         }
       }
     if (cfg.chart.replay_stop_alert ?? true) {
@@ -674,6 +677,14 @@ function scanComboNote(c, minBars) {
   } else if ((rv.params?.days ?? 10) !== 10) lines.push(`이 칸 RVOL은 ${rv.params.days}일과 비교해요 (검색은 10일)`);
   if (lines.length) toast(lines.join("\n"), 10000, acts);
 }
+/**
+ * 🔁 순환매 검색에서 연 칸 (0.61.0): 순환매 세트가 없으면 켜기 버튼 (누를 때만 더한다). 지표 설정은 자동으로 바꾸지 않는다
+ */
+function scanCycleNote(c) {
+  if (c.insts?.some((x) => x.id === "cycleset")) return;
+  const list = () => c.insts.map(({ uid, ...x }) => x);
+  toast("이 칸에는 순환매 세트가 꺼져 있어요", 7000, { label: "순환매 세트 켜기", onclick: () => grid.setIndicators([...list(), { id: "cycleset" }]) });
+}
 const scanPanel = createScanPanel($("#scan"), {
   cfg,
   data,
@@ -694,6 +705,7 @@ const scanPanel = createScanPanel($("#scan"), {
           if (extra?.box) scanBoxNote(c, extra.box.minBars ?? 20);
           if (extra?.wony) scanWonyNote(c, extra.wony.wins ?? [1]);
           if (extra?.combo) scanComboNote(c, extra.combo.minBars ?? 20);
+          if (extra?.cycle) scanCycleNote(c);
         })
       )
     );
