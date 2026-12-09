@@ -2159,6 +2159,12 @@ section("🔁 순환매 세트 (0.61.0)");
     const J = await import("../trade/journal.js");
     const tl = [{ sym: "a", side: 1, tag: "순) 롱 진입" }, { sym: "a", side: -1, tag: "순) 숏 진입" }, { sym: "a", side: 1, tag: "워) 급변 끝" }, { sym: "a", side: 1 }];
     check("일지 거르기: 순) 순환매만 = 2개 · 숏만 + 순) = 1개", [J.filterTrades(tl, { tag: "순)" }).length, J.filterTrades(tl, { tag: "순)", side: -1 }).length, J.filterTrades(tl, {}).length], [2, 1, 4]);
+    // 0.61.1 표 바꾸기: 표를 주는 지표가 여럿이면 ⇄로 고른 것 (칸마다 cc.panel_pick), 고른 것이 없으면 첫 번째
+    const { panelPick } = await import("../ui/cell.js");
+    const ids = ["nanyotti", "cycleset"];
+    check("오른쪽 위 표 고르기: 안 고름 · 순환매 · 나뇨띠 · 꺼진 지표 · 표 하나", [panelPick(ids, undefined), panelPick(ids, "cycleset"), panelPick(ids, "nanyotti"), panelPick(ids, "wanbro"), panelPick(["cycleset"], "nanyotti")], [0, 1, 0, 0, 0]);
+    const cellTxt = await (await fetch("../ui/cell.js")).text();
+    check("표 바꾸기 단추: pointerdown으로 (라이브 봉마다 다시 그려도 눌림) · 칸에 기억", [/span\.ip-swap[\s\S]{0,400}onpointerdown/.test(cellTxt) ? 1 : 0, cellTxt.includes("cc.panel_pick = next.id") ? 1 : 0], [1, 1]);
   }
 }
 

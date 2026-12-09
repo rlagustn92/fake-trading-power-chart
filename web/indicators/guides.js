@@ -1330,7 +1330,7 @@ export function guideIndicators(T) {
 
     // ── 🔁 순환매 세트 (0.61.0, 사용자: "3단계까지 한방에" · "장세는 표시만, 제약은 없게" · "기본은 자동, 꺼짐 버튼도") ──
     // 계산은 cycle.js (순수 · 시험 있음), 규칙은 docs/회의/2026-12-09_0204_순환매세트.md. 끝난 봉만 쓴다. 주문은 내지 않는다.
-    // 돈 버는 신호가 아니라 순환매 연습판 (수수료 빼면 대부분 마이너스). 표는 오른쪽 위 (cell.js가 첫 지표의 panel(i)만 그린다)
+    // 돈 버는 신호가 아니라 순환매 연습판 (수수료 빼면 대부분 마이너스). 표는 오른쪽 위 (cell.js가 panel(i) 하나씩, 여럿이면 ⇄로 바꿔 봄)
     cycleset: {
       short: "순환매 세트",
       pane: "price",
@@ -1663,7 +1663,7 @@ export function guideIndicators(T) {
             if (p.pick?.[pickId()]) out.push({ action: { text: "지우기", tip: "이 종목의 찍은 캔들 목표선을 지워요", onclick: clearPick } });
             return out;
           },
-          // 오른쪽 위 표 (cell.js가 첫 번째로 표를 주는 지표 하나만 그린다): 장세 · 구름 · 마지막 신호 · 지금 할 일 · 내 기록
+          // 오른쪽 위 표 (cell.js가 하나씩 그린다, 여럿이면 ⇄로 바꿔 봄): 장세 · 구름 · 마지막 신호 · 지금 할 일 · 내 기록
           panel(i) {
             if (!last[i]) return null;
             const st = stateAt(i);

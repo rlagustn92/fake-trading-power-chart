@@ -37,6 +37,15 @@ const M1_LIMIT = 20000; // 리플레이: 1분봉을 한 번에 읽는 수 (24시
 
 const BASIS_NAME = { split: "수정주가", total: "배당 포함", raw: "실제 거래가" };
 
+/**
+ * 오른쪽 위 표 고르기 (0.61.1, 순수): 표를 준 지표 id 목록에서 고른 것(want, cc.panel_pick)의 자리.
+ * 고른 지표가 꺼졌거나 지금 표가 없으면 0 (첫 번째 표). 고른 값은 지워지지 않아서 다시 켜면 그 표로 돌아간다
+ */
+export function panelPick(ids, want) {
+  const k = want == null ? -1 : ids.indexOf(want);
+  return k < 0 ? 0 : k;
+}
+
 export function createCell(env, cc) {
   const { cfg, data } = env;
   const LC = window.LightweightCharts;
@@ -79,6 +88,7 @@ export function createCell(env, cc) {
   const head = h("div.cell-head", nameEl, subEl, priceEl, chgEl, tfEl, clockEl, scaleEl, badgeEl, holeEl, jumpEl, bellEl, closeEl, clockBar);
   const legend = h("div.legend");
   // 지표 표 (0.28.0 나뇨띠 지표): handle.panel(i)가 주는 표를 차트 오른쪽 위에. 제목을 누르면 접힘 (칸마다 기억, cc.panel_fold)
+  // 표를 주는 지표가 여럿이면 제목 줄의 ⇄ 단추로 바꿔 본다 (0.61.1, 칸마다 기억, cc.panel_pick = 지표 id)
   const panelEl = h("div.ind-panel", { hidden: true });
   const msg = h("div.cell-msg", { hidden: true });
   // 빈 칸: 종목을 고르면 채워진다 (분할 화면을 내 마음대로 꾸밀 때)
@@ -1298,22 +1308,48 @@ export function createCell(env, cc) {
     paintPanel(i);
   }
 
-  /** 오른쪽 위 지표 표 (0.28.0): 첫 번째로 표를 주는 지표 하나만. 마우스로 옛 봉을 가리키면 그때의 표 */
+  /** 오른쪽 위 지표 표 (0.28.0): 한 번에 표 하나. 여럿이면 ⇄로 바꿔 본다 (0.61.1). 마우스로 옛 봉을 가리키면 그때의 표 */
   function paintPanel(i) {
-    let pn = null;
+    const got = [];
     for (const hd of handles) {
       if (!hd.panel) continue;
+      let p = null;
       try {
-        pn = hd.panel(i);
+        p = hd.panel(i);
       } catch {
-        pn = null;
+        p = null;
       }
-      if (pn) break;
+      if (p) got.push({ id: hd.inst.id, pn: p });
     }
-    if (!pn) {
+    if (!got.length) {
       panelEl.hidden = true;
       return panelEl.replaceChildren();
     }
+    const k = panelPick(
+      got.map((x) => x.id),
+      cc.panel_pick
+    );
+    const pn = got[k].pn;
+    const next = got.length > 1 ? got[(k + 1) % got.length] : null;
+    // 라이브 봉마다 표를 다시 그려서 click이 안 올 수 있다 → pointerdown (0.36.0 범례 단추와 같음)
+    const swap = next
+      ? h(
+          "span.ip-swap",
+          {
+            "data-tip-text": `다른 지표의 표 보기 (${k + 1}/${got.length})\n지금 ${pn.title} → 누르면 ${next.pn.title}\n차트의 신호 · 선은 다 그대로 보여요 · 칸마다 기억해요`,
+            onpointerdown: (e) => {
+              if (e.button !== 0) return;
+              e.preventDefault();
+              e.stopPropagation();
+              cc.panel_pick = next.id;
+              env.onChange?.();
+              paintLegend();
+            },
+            onclick: (e) => e.stopPropagation(),
+          },
+          `⇄ ${next.pn.title}`
+        )
+      : null;
     panelEl.hidden = false;
     let w = 60;
     try {
@@ -1334,7 +1370,8 @@ export function createCell(env, cc) {
       },
       h("b", pn.title),
       h("span.ip-sub", pn.sub ? ` · ${pn.sub}` : ""),
-      h("span.ip-fold", fold ? "  ▸ 접힘" : "  ▾")
+      h("span.ip-fold", fold ? "  ▸ 접힘" : "  ▾"),
+      swap
     );
     if (fold) return panelEl.replaceChildren(head);
     const rows = pn.rows.map((r) => h("div.ip-row", { "data-tip-text": r.tip ?? "" }, h("span.ip-l", r.label), h(`span.ip-v${r.bold ? ".b" : ""}`, { style: `color:${r.color ?? "#e8eaed"}` }, r.value)));
