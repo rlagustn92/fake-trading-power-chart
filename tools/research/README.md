@@ -25,6 +25,13 @@
 - `python screen.py` — 큰 날 뽑기 (기본 4종목 고정 % · 추가 종목 평소의 3배) → 붙은 날 묶기 → `_data/mood/episodes.txt` · `episodes.json`
 - `python label.py <출력.csv>` — 묶음 이름 · 손으로 넣는 사건 · 배경 띠 → [docs/회의/2026-12-09_1623_분위기카드_사건.csv](../../docs/회의/2026-12-09_1623_분위기카드_사건.csv). 이름은 이 파일 안에 있다 (사실만, 기사 문장 없음)
 
+## 2026-12-shakeout — 개미 털기 지표: 하락장 바닥과 주봉선, 털고 복귀 (실험기록 §5)
+- `RULES.md` — 결과 보기 전에 정한 규칙
+- `python fetch.py` — 야후 일봉 QQQ · 나스닥100 지수(^NDX) · 3개월 국채(^IRX) · 10년 국채(^TNX) → `_data/shakeout/` (이름을 밝힌 User-Agent)
+- `python score.py` — 채점 1 (하락장 바닥 vs 주봉 50·100·150·200선 + 금리 · 경기침체, 큰 하락장 묶음 보기) · 채점 2 (털고 복귀 롱 · 숏 vs 선 근처 아무 날) → 화면 + `_data/shakeout/result.txt`
+- `python export_db.py <market.db 복사본>` — 앱 저장소에서 QQQ 5분봉(프리 · 애프터 포함)을 꺼냄 → `_data/shakeout/QQQ_5m.json` (켜진 앱의 원본 말고 `-wal` · `-shm`까지 복사한 것을 준다, 읽기만)
+- `python inflect.py` — 채점 3 (15분 · 5분 전날 매물대 닿음 롱 · 숏, 지정가 · 되튐 확인 vs 같은 시각 아무 봉) · 채점 4 (정규장 vs 23시간 매물대) → 화면 + `_data/shakeout/inflect.txt` (실험기록 §6)
+
 ## 2026-12-kis — 한투 재기 (실험기록 §3, CLAUDE.md 0.57.0 · 0.57.1)
 - `kiscred.py` · `probe2.py` — 자격 증명 관리자에서 키 읽기 · 토큰(메모리만) · 1분봉 조회 공통 함수
 - `minute_probe.py` · `today_probe.py` — 1분봉 조회 모양 · 깊이 · 한도
