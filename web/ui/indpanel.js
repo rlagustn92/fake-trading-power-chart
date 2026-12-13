@@ -5,6 +5,7 @@ import { INDICATORS, ORDER, PALETTE, SWATCHES, withDefaults } from "../indicator
 import { EXPLAIN } from "../indicators/explain.js";
 import { TF_NAME } from "../core/data.js";
 import { TF_SEC, isDailyTf } from "../core/bars.js";
+import { upColor, downColor } from "../core/colors.js";
 import { ask } from "./dialog.js";
 
 const TFS = ["", "5m", "15m", "30m", "1h", "4h", "1D", "1W", "1M"];
@@ -77,6 +78,20 @@ export function createIndicatorPanel(root, { getCell, apply, cfg }) {
             h("select.set-sel", { onchange: (ev) => setP(p.key, ev.target.value) }, p.options.map(([v, l]) => h("option", { value: v, selected: (inst.params[p.key] ?? p.def) === v }, l)))
           );
         }
+        // 색 하나 (0.64.0 일목: 선마다 색). auto = "up" · "down"이면 빈 값 = 캔들 색을 따름 (그릴 때 읽기)
+        if (p.type === "color") {
+          const v = inst.params[p.key] ?? p.def ?? "";
+          const shown = v || (p.auto === "up" ? upColor() : p.auto === "down" ? downColor() : "#ffffff");
+          const pick = colorPick(shown, (c) => setP(p.key, c));
+          pick.style.background = shown; // 무지개 대신 지금 색 (누르면 색 고르기)
+          return h(
+            "span.ind-param",
+            { "data-tip-text": p.tip ?? "" },
+            p.label,
+            pick,
+            p.auto && v ? h("button", { onclick: () => setP(p.key, ""), "data-tip-text": "캔들 색을 따라가게 되돌려요" }, "캔들 색") : null
+          );
+        }
         if (p.type === "tf") {
           return h(
             "label.ind-param",
@@ -119,7 +134,7 @@ export function createIndicatorPanel(root, { getCell, apply, cfg }) {
           h(`button${inst.hidden ? "" : ".on"}`, { onclick: () => set({ hidden: !inst.hidden }) }, inst.hidden ? "숨김" : "보임"),
           h("button", { onclick: () => commit(list.filter((_, k) => k !== i)) }, "빼기")
         ),
-        h("div.ind-params", paramEls, (d.pane === "price" && !d.noColor) || inst.id === "rsi" || inst.id === "rsi_div" ? colors : null, h("span.ind-param", "두께", stepper(() => inst.width ?? 1, (v) => set({ width: v }), { step: 1, min: 1, max: 4 })))
+        h("div.ind-params", paramEls, (d.pane === "price" && !d.noColor) || inst.id === "rsi" || inst.id === "rsi_div" ? colors : null, d.noWidth ? null : h("span.ind-param", "두께", stepper(() => inst.width ?? 1, (v) => set({ width: v }), { step: 1, min: 1, max: 4 })))
       );
     });
 

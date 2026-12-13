@@ -280,7 +280,7 @@ check("XIRR: 1년 뒤 10% → 10%", xirr([[0, -1000], [365 * day, 1100]]), 0.1, 
       check("봉 뒤집기 두 번 = 원래 봉", [f2[5].h, f2[5].l, f2[5].o, f2[5].c], [rw[5].h, rw[5].l, rw[5].o, rw[5].c]);
       // 그리기: 지표 9개가 가짜 차트 칸에서 오류 없이 그려지고 범례가 나오는지 (분봉·일봉 둘 다)
       const mkCtx = (tf) => {
-        const mk = () => ({ data: [], setData(d) { this.data = d; }, update(pt) { this.data.push(pt); }, createPriceLine() {} });
+        const mk = () => ({ data: [], setData(d) { this.data = d; }, update(pt) { this.data.push(pt); }, createPriceLine() {}, applyOptions() {} });
         return { tf, decimals: 2, replaying: false, replayEnd: null, info: { volume: true, rth: tf === "5m" ? [0, 86400] : null }, time: (t) => t, tfName: (t) => `${t}봉`, fmt: (v) => (v == null ? "—" : v.toFixed(2)), addLine: mk, addHist: mk, newPane: () => 1, attach() {}, setMarkers() {}, htf: () => null, htfKeyOf: () => (x) => x, dayKey: (t) => Math.floor(t / 86400), isRegular: () => true };
       };
       const bad = [];
@@ -300,7 +300,7 @@ check("XIRR: 1년 뒤 10% → 10%", xirr([[0, -1000], [365 * day, 1100]]), 0.1, 
       }
       if (bad.length) console.warn("[시험] 매매 방식 지표", bad);
       check(`매매 방식 지표 9개: 5분봉·일봉에서 오류 없이 그려지고 범례가 나온다${bad.length ? ` — ${bad.join(" / ")}` : ""}`, bad.length, 0);
-      check("매매 방식 지표 16개 (0.28.0 나뇨띠 지표 · 0.32.0 고점·저점 % · 0.41.0 워뇨띠 지표 · 0.56.0 완브로 지표 · 0.61.0 순환매 세트 · 0.63.0 거가중 순환매 포함): 설명서(쓰는 봉·보는 법)가 있고 지표 창 맨 위에 나온다", [GUIDE_ORDER.length, GUIDE_ORDER.filter((id) => EXPLAIN[id]?.one && /\[/.test(EXPLAIN[id].read)).length, yes(ORDER.slice(0, GUIDE_ORDER.length).join() === GUIDE_ORDER.join())], [16, 16, 1]);
+      check("매매 방식 지표 17개 (0.28.0 나뇨띠 지표 · 0.32.0 고점·저점 % · 0.41.0 워뇨띠 지표 · 0.56.0 완브로 지표 · 0.61.0 순환매 세트 · 0.63.0 거가중 순환매 · 0.64.0 일목균형표 포함): 설명서(쓰는 봉·보는 법)가 있고 지표 창 맨 위에 나온다", [GUIDE_ORDER.length, GUIDE_ORDER.filter((id) => EXPLAIN[id]?.one && /\[/.test(EXPLAIN[id].read)).length, yes(ORDER.slice(0, GUIDE_ORDER.length).join() === GUIDE_ORDER.join())], [17, 17, 1]);
       // 0.22.0 딱지: 신호를 내는 지표는 범례가 '롱 후보·숏 후보·쉼' 한 줄로 시작하고, 기본은 그 한 줄뿐 (자세한 글자는 설정에서)
       const SIG = ["regime", "sixma", "pull20", "setup50", "pistol", "lshape", "vwapswing", "barread"];
       const badgeOf = (id, detail) => {
@@ -2302,6 +2302,114 @@ section("거가중 순환매 (0.63.0)");
   }
 }
 
+section("일목균형표 (0.64.0)");
+{
+  const IC = await import("../indicators/ichimoku.js");
+  const CB = await import("../indicators/cloudboard.js");
+  const B = (t, o, h, l, c) => ({ t: t * 3600, o, h, l, c, v: 1 });
+  const same = (name, got, want) => check(name, [JSON.stringify(got) === JSON.stringify(want) ? 1 : 0], [1]);
+  // 손으로 푼 선 (짧은 길이: 전환 2 · 기준 3 · 선행 B 4 · 밀기 3 → 2봉 뒤 자리)
+  const o = { ...IC.ICHI_DEF, conv: 2, base: 3, spanB: 4, disp: 3, atr: 2, look: 2 };
+  const HL = [[10, 8, 9], [12, 9, 11], [11, 7, 8], [14, 10, 13], [13, 11, 12], [15, 12, 14.5], [16, 13, 15.5], [17, 15, 16.8]];
+  const hb = HL.map(([h, l, c], i) => B(i, c, h, l, c));
+  const L = IC.ichiLines(hb, o);
+  check("선 (손으로): 전환 = 2봉 (최고 + 최저) ÷ 2", L.conv, [null, 10, 9.5, 10.5, 12, 13, 14, 15]);
+  check("선 (손으로): 기준 = 3봉 · 선행 B 재료 = 4봉", [...L.base, ...L.b], [null, null, 9.5, 10.5, 10.5, 12.5, 13.5, 14.5, null, null, null, 10.5, 10.5, 11, 13, 14]);
+  check("선 (손으로): 봉 i 자리 구름 = 봉 i − 2에서 계산한 A · B (트레이딩뷰 offset = 밀기 − 1)", [...L.ca, ...L.cb], [null, null, null, null, 9.5, 10.5, 11.25, 12.75, null, null, null, null, null, 10.5, 10.5, 11]);
+  check("미래 구름 2칸 = 마지막 두 봉에서 계산한 A · B", [...L.fa, ...L.fb], [13.75, 14.75, 13, 14]);
+  const atr = C.atr(hb, 2);
+  const st = IC.stateAt(hb, L, atr, 7, o);
+  same("상태 (손으로, 봉 7): 호전 · 구름 위 · 양운 · 후행스팬 위로 열림 (16.8 > 봉 5~6 최고 16, 그 자리 구름 10.5) · 그 자리 캔들 위 · 좁아짐 아님", [st.tk, st.pos, st.color, st.lag, st.lagC, st.narrow, atr[7] < 5], ["up", "above", "yang", "up", "up", false, true]);
+  check("상태: 그 자리(i − 2) 구름 A나 B가 없으면 null (봉 5 = A 없음, 봉 6 = B 없음)", [IC.stateAt(hb, L, atr, 5, o) === null ? 1 : 0, IC.stateAt(hb, L, atr, 6, o) === null ? 1 : 0], [1, 1]);
+
+  // 랜덤 봉: 나뇨띠 구름과 같고, 끝부분만 다시 계산해도 같고, 앞 봉만 본다
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const rb = [];
+  let px = 100;
+  for (let i = 0; i < 700; i++) {
+    const o0 = px;
+    px *= 1 + (rnd() - 0.5) * 0.04;
+    rb.push(B(i, o0, Math.max(o0, px) * (1 + rnd() * 0.01), Math.min(o0, px) * (1 - rnd() * 0.01), px));
+  }
+  const all = IC.ichiAll(rb);
+  const cc = CB.ichimokuCloud(rb);
+  check("기본 길이 9 · 26 · 52 · 26의 구름 = 나뇨띠 지표 구름 (cloudboard ichimokuCloud)", [...all.L.ca, ...all.L.cb].map((x) => x ?? -1), [...cc.a, ...cc.b].map((x) => x ?? -1), 1e-12);
+  const Lt = IC.ichiLines(rb.slice(0, 650));
+  const t1 = rb.map((b) => ({ ...b }));
+  t1[699] = { ...t1[699], h: t1[699].h * 1.05, c: t1[699].c * 1.03 };
+  IC.ichiLinesTail(t1, Lt, 649);
+  const full1 = IC.ichiLines(t1);
+  check("끝부분만 다시 (봉 50개 늘고 마지막 봉 바뀜) = 처음부터 계산", [...Lt.conv, ...Lt.base, ...Lt.ca, ...Lt.cb, ...Lt.fa, ...Lt.fb].map((x) => x ?? -1), [...full1.conv, ...full1.base, ...full1.ca, ...full1.cb, ...full1.fa, ...full1.fb].map((x) => x ?? -1), 1e-12);
+  const cut = 450;
+  const part = IC.ichiAll(rb.slice(0, cut));
+  same("앞 봉만: 450봉으로 잘라도 그 앞 상태가 같다", part.sts, all.sts.slice(0, cut));
+  for (const mode of ["mid", "short"]) {
+    const sA = IC.findSignals(all.sts, { mode, upto: cut - 1 });
+    const sB = IC.findSignals(part.sts, { mode });
+    const rA = sA.map((s) => IC.runTrade(rb, all.L, s.i, s.d, mode, { upto: cut - 1 }));
+    const rB = sB.map((s) => IC.runTrade(rb.slice(0, cut), part.L, s.i, s.d, mode));
+    same(`앞 봉만 (${mode === "mid" ? "중장기" : "단타"}): 신호 ${sA.length}개와 그때까지의 정리가 같다`, [sA, rA.map((r) => [r.end, r.exits, r.net])], [sB, rB.map((r) => [r.end, r.exits, r.net])]);
+  }
+  check("랜덤 봉에서 신호가 있다 (중장기 · 단타)", [IC.findSignals(all.sts, { mode: "mid" }).length > 3 ? 1 : 0, IC.findSignals(all.sts, { mode: "short" }).length > 10 ? 1 : 0], [1, 1]);
+
+  // 신호: 이 봉에서 처음 함께 성립 (앞 봉 상태 없음도 '아님')
+  {
+    const up = { tk: "up", pos: "above", lag: "up", lagC: "wall" };
+    const dn = { tk: "down", pos: "below", lag: "down", lagC: "down" };
+    const sts = [null, up, up, { ...up, tk: "flat" }, up, dn, { ...dn, pos: "in" }, { ...up, lagC: "up" }];
+    same("중장기 신호: 봉 1 (앞 봉 없음) · 4 (앞 봉 붙음) · 7 (앞 봉 구름 안) 롱 · 5 숏", IC.findSignals(sts, { mode: "mid" }).map((s) => [s.i, s.d]), [[1, 1], [4, 1], [5, -1], [7, 1]]);
+    same("단타 신호: 호전 + 후행 > 그 자리 고가 / 역전 + 후행 < 그 자리 저가", IC.findSignals(sts, { mode: "short" }).map((s) => [s.i, s.d]), [[5, -1], [7, 1]]);
+    same("비교 (B) 그냥 추세대로: 중장기 = 구름 위로 올라선 첫 봉", IC.findSignals(sts, { mode: "mid", cond: IC.trendCondOf, sides: [1] }).map((s) => s.i), [1, 7]);
+    same("방식 자동: 1시간봉 이상 중장기 · 미만 단타", [IC.modeOf("auto", 3600), IC.modeOf("auto", 900), IC.modeOf("auto", 86400), IC.modeOf("short", 14400)], ["mid", "short", "mid", "short"]);
+  }
+
+  // 정리 (손으로): 선은 직접 넣는다
+  {
+    const E = [B(0, 99, 100.5, 98.5, 100), B(1, 100, 103, 99.5, 102), B(2, 102, 108, 101.8, 102.5), B(3, 102, 102.2, 99, 100), B(4, 100, 101, 97, 97.5), B(5, 97.5, 98, 95, 96)];
+    const LL = { conv: [95, 97, 99, 101, 103, 104], base: [90, 92, 94, 95, 96, 97] };
+    const r = IC.runTrade(E, LL, 0, 1, "mid");
+    same("중장기 롱: 봉 2 윗꼬리 1/3 (102.5) → 봉 3 전환선 아래 마감 1/3 (100) → 봉 5 기준선 아래 마감 나머지 (96)", r.exits.map((x) => [x.j, +x.w.toFixed(6), x.px, x.why]), [[2, 0.333333, 102.5, "윗꼬리"], [3, 0.333333, 100, "전환선"], [5, 0.333333, 96, "기준선"]]);
+    check("중장기 롱: 수수료 전 −0.5 % · 수수료 0.05 % × (1 + 1.025/3 + 1/3 + 0.96/3) → −0.59975 %", [r.end, r.gross, r.net], [5, -0.5, -0.59975], 1e-9);
+    const E2 = E.map((b) => ({ ...b }));
+    E2[2] = B(2, 102, 103, 101.5, 102.8);
+    E2[3] = B(3, 103, 103.2, 99, 99.5);
+    const r2 = IC.runTrade(E2, LL, 0, 1, "mid");
+    same("한 봉에 둘: 장악형 음봉 + 전환선 아래 마감 → 2/3를 그 종가에", r2.exits.map((x) => [x.j, +x.w.toFixed(6), x.px, x.why]), [[3, 0.666667, 99.5, "장악형 음봉 · 전환선"], [5, 0.333333, 96, "기준선"]]);
+    const r3 = IC.runTrade(E, LL, 0, 1, "short");
+    check("단타 롱: 전환선 아래 첫 마감(봉 3)에 전부 · −0.1 % (수수료만)", [r3.exits.length, r3.end, r3.exits[0].px, r3.net], [1, 3, 100, -0.1], 1e-9);
+    const r4 = IC.runTrade(E, LL, 0, 1, "mid", { upto: 3 });
+    check("봉 3까지만 보면 진행 중 (end null) · 남은 1/3", [r4.end === null ? 1 : 0, r4.left], [1, 1 / 3], 1e-9);
+    const M = (b) => ({ t: b.t, o: 200 - b.o, h: 200 - b.l, l: 200 - b.h, c: 200 - b.c, v: 1 });
+    const rs = IC.runTrade(E.map(M), { conv: LL.conv.map((x) => 200 - x), base: LL.base.map((x) => 200 - x) }, 0, -1, "mid");
+    same("숏은 거울: 아랫꼬리 · 전환선 위 마감 · 기준선 위 마감, 수익 % 같음", [rs.exits.map((x) => [x.j, x.why]), +rs.gross.toFixed(9)], [[[2, "아랫꼬리"], [3, "전환선"], [5, "기준선"]], -0.5]);
+    same("경고 캔들: 도지 (몸통 ≤ 봉 길이 10 %)", IC.warnCandle([B(0, 100, 105, 95, 100.5)], 0, 1), "도지");
+  }
+
+  // N파 목표 (표시만): 저점 2 (10) → 고점 5 (20) → 저점 8 (14) → 14 + 10 = 24
+  {
+    const NH = [[15, 13], [14, 12], [13, 10], [14, 11], [17, 12], [20, 16], [18, 15], [17, 15.5], [16, 14], [16.5, 14.5], [17, 15], [18, 16]];
+    const nb = NH.map(([h, l], i) => B(i, l, h, l, h));
+    const nw = IC.nWave(nb, 11, 1);
+    same("N파 롱: 저점 → 고점 → 저점 = [2, 5, 8], 목표 24", [nw?.pts, nw?.target], [[2, 5, 8], 24]);
+    const nwS = IC.nWave(nb.map((b) => ({ ...b, h: 100 - b.l, l: 100 - b.h })), 11, -1);
+    same("N파 숏 (거울): 목표 76", [nwS?.pts, nwS?.target], [[2, 5, 8], 76]);
+    same("확정 안 된 피벗(오른쪽 2봉 전)은 안 씀: 봉 9에서는 롱 목표 없음", IC.nWave(nb, 9, 1), null);
+  }
+
+  // 지표 · 설명 · 채점 결과
+  {
+    const { INDICATORS: IND, ORDER: ORD } = await import("../indicators/index.js");
+    const { GUIDE_ORDER, ICHI_PASS } = await import("../indicators/guides.js");
+    const { EXPLAIN: EXP } = await import("../indicators/explain.js");
+    const P = (k) => IND.ichimoku?.params.find((x) => x.key === k);
+    same("일목균형표 지표: 가격 창 · 거가중 순환매 뒤 · 설명 있음 · 선 6개 기본 켜짐 · 길이 9 · 26 · 52 · 26 · 신호 자동 · N파 꺼짐 · 표 켜짐", [IND.ichimoku?.pane === "price" ? 1 : 0, GUIDE_ORDER.indexOf("ichimoku") === GUIDE_ORDER.indexOf("vwrot") + 1 ? 1 : 0, ORD.includes("ichimoku") ? 1 : 0, EXP.ichimoku?.name === "일목균형표" ? 1 : 0, ["l_conv", "l_base", "l_a", "l_b", "l_lag", "l_cloud"].every((k) => P(k)?.def === true) ? 1 : 0, ["conv", "base", "spanB", "disp"].map((k) => P(k)?.def).join(), P("sig")?.def, P("s_long")?.def, P("nwave")?.def === false ? 1 : 0, P("table")?.def === true ? 1 : 0].map(String), ["1", "1", "1", "1", "1", "9,26,52,26", "auto", "auto", "1", "1"]);
+    same("채점 결과 (자동에서 켜짐): 4시간봉 중장기 롱만 합격", Object.keys(ICHI_PASS).filter((k) => ICHI_PASS[k]), ["4h|mid|1"]);
+    const txt = JSON.stringify(EXP.ichimoku) + JSON.stringify(IND.ichimoku?.params);
+    check("설명에 성적이 있고 영상 주소는 없음", [/377판/.test(txt) ? 1 : 0, /youtu|https?:/i.test(txt) ? 1 : 0], [1, 0]);
+  }
+}
+
 // ── 주식 분할 (0.43.0): 24h 선물은 거래소에서 실제로 끊긴 시각에 맞춰 나누고, 그 시각이 든 봉은 쪼갠 봉으로 다시 만든다 ──
 section("주식 분할 — 24h 선물 · 분할 기록 (0.43.0)");
 {
@@ -3419,7 +3527,7 @@ section("분위기 카드 (0.62.0)");
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {
-  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/combo", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "flow/kis", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/cycle", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/vwrot", "indicators/wanbro", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/kis", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse", "liqmap/calc", "liqmap/hl", "liqmap/hub", "liqmap/markets", "liqmap/panel", "liqmap/view", "mood/calc", "mood/events", "mood/panel"];
+  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/combo", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "flow/kis", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/cycle", "indicators/explain", "indicators/guides", "indicators/ichimoku", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/vwrot", "indicators/wanbro", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/kis", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse", "liqmap/calc", "liqmap/hl", "liqmap/hub", "liqmap/markets", "liqmap/panel", "liqmap/view", "mood/calc", "mood/events", "mood/panel"];
   const broken = [];
   for (const m of MODULES) {
     try {

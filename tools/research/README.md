@@ -39,6 +39,11 @@
 - `python dump.py` — 2 · 3 · 4차 판 목록을 `_data/vwrot/py_rounds.json`으로
 - `match.html` + `match.mjs` — 앱의 `web/indicators/vwrot.js`를 import해서 `py_rounds.json`과 판 단위로 비교. 저장소 루트를 정적 서버로 열고 (`python -m http.server 5291 --bind 127.0.0.1`) `http://localhost:5291/tools/research/2026-12-vwma-rotation/match.html` → 제목 "맞춤 ✔"
 
+## 2026-12-ichimoku — 일목균형표 (실험기록 §9, 회의 메모 2026-12-13 일목균형표)
+- `RULES.md` — 결과 보기 전에 정한 규칙과 판정 (메모 §4 · §5)
+- `python fetch.py` — 바이낸스 무기한선물 BTC · ETH · SOL 4시간 · 1시간 · 15분봉 (2019-10~) → `_data/ichimoku/`
+- `score.html` + `score.mjs` — 앱의 `web/indicators/ichimoku.js`를 import해서 채점 (신호 · 정리 = 앱과 같은 함수). 저장소 루트를 정적 서버로 열고 (`python -m http.server 5291 --bind 127.0.0.1`) `http://localhost:5291/tools/research/2026-12-ichimoku/score.html` → 표 · 판정 (`window.RESULT`). 결과 글은 `_data/ichimoku/result.txt`에 옮겨 둔다
+
 ## 2026-12-kis — 한투 재기 (실험기록 §3, CLAUDE.md 0.57.0 · 0.57.1)
 - `kiscred.py` · `probe2.py` — 자격 증명 관리자에서 키 읽기 · 토큰(메모리만) · 1분봉 조회 공통 함수
 - `minute_probe.py` · `today_probe.py` — 1분봉 조회 모양 · 깊이 · 한도

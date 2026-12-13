@@ -133,6 +133,113 @@ export class BandFill extends Base {
 }
 
 /**
+ * 일목 구름 (0.64.0): 선행스팬 A · B 사이를 양운(A ≥ B) · 음운 두 색으로 채운다. 두 선이 엇갈리는 봉 사이에서는 만나는 점을 계산해
+ * 색이 끊김 없이 바뀐다. src = {ca, cb (봉마다), fa, fb (마지막 봉 뒤 미래 칸), n (봉 수)} — 배열을 그대로 받아 그릴 때 읽는다 (실시간 틱마다 새로 만들지 않게).
+ * 미래 칸 k는 논리 번호 n + k 자리 (logicalToCoordinate는 마지막 봉 뒤도 좌표를 준다).
+ * opt: {yang, yin (채우기 색), fill (false면 채우기 없음), lineA · lineB: {color, width} — 미래 칸의 A · B 선 (지금 봉까지는 선 시리즈가 그린다)}
+ */
+export class IchiCloud extends Base {
+  constructor() {
+    super();
+    this.src = null;
+    this.opt = {};
+    this._views = [viewOf((t) => this.draw(t))];
+  }
+  setData(src, opt = {}) {
+    this.src = src;
+    this.opt = opt;
+    this.update();
+  }
+  paneViews() {
+    return this._views;
+  }
+  draw(target) {
+    const S = this.src;
+    if (!this.chart || !S || !S.n) return;
+    const ts = this.chart.timeScale();
+    const r = ts.getVisibleLogicalRange();
+    if (!r) return;
+    const n = S.n;
+    const total = n + (S.fa?.length ?? 0);
+    const from = Math.max(0, Math.floor(r.from) - 1);
+    const to = Math.min(total - 1, Math.ceil(r.to) + 1);
+    const pts = []; // 이어진 덩어리마다 [{i, x, ya, yb, up}]
+    let run = [];
+    for (let i = from; i <= to; i++) {
+      const a = i < n ? S.ca[i] : S.fa[i - n];
+      const b = i < n ? S.cb[i] : S.fb[i - n];
+      const x = a != null && b != null ? ts.logicalToCoordinate(i) : null;
+      const ya = x != null ? this.series.priceToCoordinate(a) : null;
+      const yb = x != null ? this.series.priceToCoordinate(b) : null;
+      if (x == null || ya == null || yb == null) {
+        if (run.length) pts.push(run);
+        run = [];
+        continue;
+      }
+      run.push({ i, x, ya, yb, up: a >= b });
+    }
+    if (run.length) pts.push(run);
+    const o = this.opt;
+    target.useBitmapCoordinateSpace(({ context: ctx, horizontalPixelRatio: hr, verticalPixelRatio: vr }) => {
+      const poly = (top, bot, color) => {
+        if (top.length < 2) return;
+        ctx.beginPath();
+        top.forEach(([x, y], k) => (k ? ctx.lineTo(x * hr, y * vr) : ctx.moveTo(x * hr, y * vr)));
+        for (let k = bot.length - 1; k >= 0; k--) ctx.lineTo(bot[k][0] * hr, bot[k][1] * vr);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.fill();
+      };
+      if (o.fill !== false) {
+        for (const seg of pts) {
+          let A = [];
+          let B = [];
+          let up = seg[0].up;
+          for (let k = 0; k < seg.length; k++) {
+            const p = seg[k];
+            if (k && p.up !== up) {
+              // 두 선이 만나는 점 (화면 좌표에서 A − B가 0인 곳)
+              const q = seg[k - 1];
+              const d0 = q.ya - q.yb;
+              const d1 = p.ya - p.yb;
+              const t = d0 === d1 ? 0.5 : d0 / (d0 - d1);
+              const x = q.x + t * (p.x - q.x);
+              const y = q.ya + t * (p.ya - q.ya);
+              A.push([x, y]);
+              B.push([x, y]);
+              poly(A, B, up ? o.yang : o.yin);
+              A = [[x, y]];
+              B = [[x, y]];
+              up = p.up;
+            }
+            A.push([p.x, p.ya]);
+            B.push([p.x, p.yb]);
+          }
+          poly(A, B, up ? o.yang : o.yin);
+        }
+      }
+      // 미래 칸의 A · B 선 (마지막 진짜 봉에서 이어서)
+      for (const [key, line] of [["ya", o.lineA], ["yb", o.lineB]]) {
+        if (!line) continue;
+        ctx.beginPath();
+        let k = 0;
+        for (const seg of pts) {
+          for (const p of seg) {
+            if (p.i < n - 1) continue;
+            k ? ctx.lineTo(p.x * hr, p[key] * vr) : ctx.moveTo(p.x * hr, p[key] * vr);
+            k++;
+          }
+        }
+        if (k < 2) continue;
+        ctx.strokeStyle = line.color;
+        ctx.lineWidth = Math.max(1, Math.round((line.width ?? 1) * hr));
+        ctx.stroke();
+      }
+    });
+  }
+}
+
+/**
  * 가로 구간선 (피벗·전일 고저·삼각수렴 꼭짓점 등).
  * segs: [{from: 봉 번호, to: 봉 번호(없으면 오른쪽 끝까지), price, color, label, dash, nudge}]
  * nudge (0.41.0 워뇨띠 사다리): 같은 끝(x)에 글자가 붙는 nudge 선끼리는 글자가 겹치지 않게 아래로 민다 (선은 제자리)

@@ -9,7 +9,8 @@ import * as W from "./wonyotti.js";
 import * as WB from "./wanbro.js";
 import * as CY from "./cycle.js";
 import * as VR from "./vwrot.js";
-import { Levels, Bands, Boxes, BandFill, Segments } from "../ui/primitives.js";
+import * as IC from "./ichimoku.js";
+import { Levels, Bands, Boxes, BandFill, Segments, IchiCloud } from "../ui/primitives.js";
 import { upColor, downColor, tpColor, rgba } from "../core/colors.js";
 import { isDailyTf, TF_SEC } from "../core/bars.js";
 
@@ -249,6 +250,17 @@ const VR_SCORE = {
 };
 const VR_START = [["20", "상위 20 % (채점 합격 · 기본)"], ["30", "상위 30 % (합격 · 질 낮음)"], ["40", "상위 40 % (채점 불합격)"]];
 const VR_Q = { 20: 0.8, 30: 0.7, 40: 0.6 };
+
+// 일목균형표 (0.64.0) 채점 (tools/research/2026-12-ichimoku, 실험기록 §9): 봉|방식|방향 → 합격이면 '자동'에서 켜짐, 아니면 흐리게.
+// 채점하지 않은 봉(1일봉 · 5분봉 등)도 자동에서는 흐리게. 판정 기준은 채점 전에 정했다 — 이 숫자를 보고 규칙을 바꾸지 않는다
+export const ICHI_PASS = { "4h|mid|1": true, "4h|mid|-1": false, "1h|mid|1": false, "1h|mid|-1": false, "15m|short|1": false, "15m|short|-1": false };
+const ICHI_SCORE = {
+  "4h|mid": "채점 (2020-01 → 2026-12, 수수료 뺀 한 판 평균 · A 아무 때나 · B 구름 위로 올라선 첫 봉)\n롱 합격: BTC +0.27% (377판, A +0.04 · B −0.12) · ETH +0.97% (359판, A +0.23 · B +0.52) · SOL 참고 +0.78%\n  이김 40 · 42% — 작게 여러 번 지고 크게 한 번 먹는 모양 · 2024년 뒤로는 BTC +0.06%로 거의 0\n숏 불합격: BTC −0.22% (328판, A −0.17) · ETH +0.07% · SOL +0.12%",
+  "1h|mid": "채점 (2020-01 → 2026-12, 수수료 뺀 한 판 평균)\n롱 불합격: BTC −0.04% (1,453판) · ETH +0.14% · SOL +0.26%\n숏 불합격: BTC −0.08% (1,284판) · ETH −0.13% · SOL −0.12%",
+  "15m|short": "채점 (2020-01 → 2026-12, 수수료 뺀 한 판 평균)\n롱 불합격: BTC −0.10% (8,898판) · ETH −0.08% · SOL −0.10% — 아무 때나 들어간 것과 같아요\n숏 불합격: BTC −0.12% (8,427판) · ETH −0.10% · SOL −0.11%",
+};
+const ICHI_MODE = { mid: "중장기", short: "단타" };
+const ICHI_TF = { "4h": "4시간봉", "1h": "1시간봉", "15m": "15분봉" };
 
 export function guideIndicators(T) {
   const { paintLine, paintHist, paintSessionLine, hexA, mapHtf, mapHtfLive, htfOpt, tfMode } = T;
@@ -2062,6 +2074,337 @@ export function guideIndicators(T) {
       },
     },
 
+    // ── 일목균형표 (0.64.0): 다섯 선 + 양운 · 음운 + 매매 규칙. 계산은 ichimoku.js, 규칙은 docs/회의/2026-12-13_2351_일목균형표.md ──
+    ichimoku: {
+      short: "일목균형표",
+      pane: "price",
+      noColor: true,
+      noWidth: true,
+      params: [
+        { key: "l_conv", label: "전환선", def: true, type: "bool", group: "ic_conv", tip: "최근 9봉 (최고가 + 최저가) ÷ 2" },
+        { key: "c_conv", label: "색", def: "#26c6da", type: "color", group: "ic_conv" },
+        { key: "w_conv", label: "굵기", def: 1, min: 1, max: 4, group: "ic_conv" },
+        { key: "l_base", label: "기준선", def: true, type: "bool", group: "ic_base", tip: "최근 26봉 (최고가 + 최저가) ÷ 2 · 중장기 신호의 손절선" },
+        { key: "c_base", label: "색", def: "#ffb74d", type: "color", group: "ic_base" },
+        { key: "w_base", label: "굵기", def: 1, min: 1, max: 4, group: "ic_base" },
+        { key: "l_a", label: "선행스팬 A", def: true, type: "bool", group: "ic_a", tip: "(전환선 + 기준선) ÷ 2를 26칸 앞(25봉 뒤 자리)에\n마지막 봉 뒤 25칸까지 미래 구름도 그려요 (차트를 오른쪽으로 밀면 보여요)" },
+        { key: "c_a", label: "색", def: "", type: "color", auto: "up", group: "ic_a" },
+        { key: "w_a", label: "굵기", def: 1, min: 1, max: 4, group: "ic_a" },
+        { key: "l_b", label: "선행스팬 B", def: true, type: "bool", group: "ic_b", tip: "최근 52봉 (최고가 + 최저가) ÷ 2를 26칸 앞에" },
+        { key: "c_b", label: "색", def: "", type: "color", auto: "down", group: "ic_b" },
+        { key: "w_b", label: "굵기", def: 1, min: 1, max: 4, group: "ic_b" },
+        { key: "l_lag", label: "후행스팬", def: true, type: "bool", group: "ic_lag", tip: "종가를 26칸 뒤(25봉 앞 자리)에" },
+        { key: "c_lag", label: "색", def: "#b18cff", type: "color", group: "ic_lag" },
+        { key: "w_lag", label: "굵기", def: 1, min: 1, max: 4, group: "ic_lag" },
+        { key: "l_cloud", label: "구름", def: true, type: "bool", group: "ic_cloud", tip: "선행스팬 A ≥ B = 양운, A < B = 음운\n기본색은 캔들 색 (한국식 빨강 · 파랑, 미국식 초록 · 빨강)" },
+        { key: "c_yang", label: "양운", def: "", type: "color", auto: "up", group: "ic_cloud" },
+        { key: "c_yin", label: "음운", def: "", type: "color", auto: "down", group: "ic_cloud" },
+        { key: "conv", label: "전환", def: 9, min: 2, max: 300, group: "ic_len", tip: "길이는 트레이딩뷰 기본 9 · 26 · 52 · 26\n바꾸면 신호도 바뀐 길이로 세요 (채점은 기본 길이로만 했어요)" },
+        { key: "base", label: "기준", def: 26, min: 2, max: 300, group: "ic_len" },
+        { key: "spanB", label: "선행 B", def: 52, min: 2, max: 300, group: "ic_len" },
+        { key: "disp", label: "밀기", def: 26, min: 2, max: 300, group: "ic_len" },
+        { key: "sig", label: "매매 신호", def: "auto", type: "select", options: [["auto", "자동 (1시간봉 이상 중장기 · 미만 단타)"], ["mid", "중장기"], ["short", "단타"], ["off", "끄기"]], tip: "중장기 = 호전 + 구름 위 + 후행스팬 위로 열림 (숏은 거울), 기준선 넘어 마감이면 정리\n  익절 1/3씩: 경고 캔들(윗꼬리 · 도지 · 장악형) → 전환선 넘어 마감 → 기준선 넘어 마감\n단타 = 호전 + 후행스팬이 그 자리 캔들 위 (숏은 거울), 전환선 넘어 마감이면 전부 정리\n모두 끝난 봉 종가로 정해요" },
+        { key: "s_long", label: "롱 신호", def: "auto", type: "select", options: [["auto", "자동 (채점 합격만 켜짐)"], ["on", "켜기"], ["dim", "흐리게 (표시만)"], ["off", "끄기"]], tip: "켜짐 = 화살표 · 계획선 · 리플레이 ⏩ 멈춤 · 📝 주문선\n흐리게 = 옅은 화살표만 (멈추지 않아요)\n자동 = 채점에서 합격한 봉 · 방식만 켜짐 (나머지는 흐리게)" },
+        { key: "s_short", label: "숏 신호", def: "auto", type: "select", options: [["auto", "자동 (채점 합격만 켜짐)"], ["on", "켜기"], ["dim", "흐리게 (표시만)"], ["off", "끄기"]], tip: "롱 신호와 같아요 (숏 쪽)" },
+        { key: "plan", label: "계획선", def: "all", type: "select", options: [["all", "전부 (지난 신호도)"], ["last", "최근 신호만"], ["off", "끄기 (화살표만)"]], tip: "켜진 신호마다 진입(흰 선) — 판이 끝난 봉에서 멈추고 ○(수수료 뺀 뒤 이익) · ✕(손해)\n1/3씩 판 자리에 ⅓ 점 · 진행 중이면 지금 정리선(기준선 · 단타는 전환선) 주황 점선" },
+        { key: "nwave", label: "N파 목표선", def: false, type: "bool", tip: "직전 저점 → 고점 폭을 이번 저점에 더한 가격 (숏은 거울)\n피벗 = 양옆 2봉 · 표시만 (신호 · 정리 규칙에는 안 넣어요)" },
+        { key: "table", label: "오른쪽 위 표", def: true, type: "bool", tip: "후행스팬 → 두 선 → 구름 → 할 일 순서로 한 줄씩\n다른 지표 표와 ⇄로 바꿔 봐요" },
+        detailParam,
+      ],
+      color: "#26c6da",
+      make(ctx, inst) {
+        const p = inst.params;
+        const TAG = "일)";
+        const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) >= 2 ? Math.round(Number(v)) : d);
+        const o = { ...IC.ICHI_DEF, conv: num(p.conv, 9), base: num(p.base, 26), spanB: num(p.spanB, 52), disp: num(p.disp, 26) };
+        const sh = o.disp - 1;
+        const on = (k) => p[k] ?? true;
+        const wid = (k) => Math.max(1, Math.min(4, Math.round(Number(p[k]) || 1)));
+        const span = () => TF_SEC[ctx.tf] ?? 60;
+        const quiet = { lastValueVisible: false, priceLineVisible: false };
+        const C_CONV = p.c_conv || "#26c6da";
+        const C_BASE = p.c_base || "#ffb74d";
+        const C_LAG = p.c_lag || "#b18cff";
+        const colA = () => p.c_a || hexA(upColor(), 0.8);
+        const colB = () => p.c_b || hexA(downColor(), 0.8);
+        const sConv = on("l_conv") ? ctx.addLine(0, { color: C_CONV, lineWidth: wid("w_conv"), ...quiet }) : null;
+        const sBase = on("l_base") ? ctx.addLine(0, { color: C_BASE, lineWidth: wid("w_base"), ...quiet }) : null;
+        const sA = on("l_a") ? ctx.addLine(0, { color: colA(), lineWidth: wid("w_a"), ...quiet }) : null;
+        const sB = on("l_b") ? ctx.addLine(0, { color: colB(), lineWidth: wid("w_b"), ...quiet }) : null;
+        const sLag = on("l_lag") ? ctx.addLine(0, { color: C_LAG, lineWidth: wid("w_lag"), ...quiet }) : null;
+        const cloudOn = on("l_cloud");
+        const cloud = new IchiCloud(); // 구름 채우기 + 미래 25칸의 A · B 선
+        const lv = new Levels(); // 계획선 · N파
+        ctx.attach(cloud);
+        ctx.attach(lv);
+        let last = [];
+        let L = null;
+        let lKey = "";
+        let colKey = "";
+        let atr = [];
+        let sts = [];
+        let key = "";
+        let ck = -1;
+        let mode = null;
+        let sigs = []; // [{i, d, mode, st: "on" | "dim"}]
+        let runs = []; // sigs[k]의 판 (끝난 봉 ck까지)
+        let planned = [];
+        let piv = null;
+        const nowT = () => (ctx.replaying ? ctx.replayEnd : Date.now() / 1000);
+        const closedIdx = (i) => {
+          if (i < 0 || !last[i]) return -1;
+          if (i < last.length - 1) return i;
+          const now = nowT();
+          return now != null && last[i].t + span() <= now ? i : i - 1;
+        };
+        const f = (x) => (x == null ? "—" : ctx.fmt(x));
+        const sideName = (d) => (d > 0 ? "롱" : "숏");
+        const auto = () => (p.sig ?? "auto") === "auto";
+        /** 이 봉 · 방식 · 방향의 신호: on · dim · off (자동이면 채점 결과) */
+        const sideOn = (d, m) => {
+          const v = p[d > 0 ? "s_long" : "s_short"] ?? "auto";
+          if (v !== "auto") return v;
+          return ICHI_PASS[`${ctx.tf}|${m}|${d}`] ? "on" : "dim";
+        };
+        const exitLine = (m) => (m === "short" ? L.conv : L.base);
+        const exitName = (m) => (m === "short" ? "전환선" : "기준선");
+        const lagVals = (bars) => bars.map((_, k) => (k + sh < bars.length ? bars[k + sh].c : null));
+
+        function recompute(bars) {
+          const n = bars.length;
+          atr = C.atr(bars, o.atr);
+          sts = IC.states(bars, L, atr, o);
+          mode = p.sig === "off" ? null : IC.modeOf(p.sig ?? "auto", span());
+          sigs = [];
+          runs = [];
+          if (mode && ck >= 1) {
+            const sides = [1, -1].filter((d) => sideOn(d, mode) !== "off");
+            sigs = IC.findSignals(sts, { mode, sides, from: Math.max(1, n - LIM), upto: ck }).map((s) => ({ ...s, st: sideOn(s.d, mode) }));
+            runs = sigs.map((s) => IC.runTrade(bars, L, s.i, s.d, mode, { upto: ck, o }));
+          }
+          planned = [];
+          sigs.forEach((s) => {
+            if (s.st !== "on") return;
+            const entry = bars[s.i].c;
+            const line = exitLine(mode)[s.i];
+            const ok = line != null && (s.d > 0 ? line < entry : line > entry); // 손절선이 반대쪽이면 📝는 안 깐다 (⏩ 멈춤만)
+            planned.push({ i: s.i, short: s.d < 0, entry, stop: ok ? line : null, targets: [], tag: TAG });
+          });
+          piv = p.nwave ? { hi: C.pivots(bars.map((b) => b.h), 2, 2).hi, lo: C.pivots(bars.map((b) => b.l), 2, 2).lo } : null;
+          paintMarks(bars);
+          paintPlans(bars);
+        }
+        /** 봉 k에서 본 마지막 켜진 신호와 그 판 (k까지의 정리만) */
+        function tradeAt(k) {
+          for (let x = sigs.length - 1; x >= 0; x--) {
+            const s = sigs[x];
+            if (s.i > k || s.st !== "on") continue;
+            const r = runs[x];
+            const exits = r.exits.filter((e) => e.j <= k);
+            const open = r.end == null || r.end > k;
+            return { s, r, exits, open };
+          }
+          return null;
+        }
+        const lastDim = (k) => {
+          for (let x = sigs.length - 1; x >= 0; x--) if (sigs[x].i <= k && sigs[x].st === "dim") return sigs[x];
+          return null;
+        };
+        function paintMarks(bars) {
+          const marks = [];
+          const res = [];
+          const cnt = planN(p);
+          const onIdx = sigs.map((_, k) => k).filter((k) => sigs[k].st === "on");
+          const shown = new Set(cnt === Infinity ? onIdx : onIdx.slice(-cnt));
+          sigs.forEach((s, k) => {
+            const long = s.d > 0;
+            const dim = s.st !== "on";
+            const col = long ? upColor() : downColor();
+            marks.push({ time: ctx.time(bars[s.i].t), position: long ? "belowBar" : "aboveBar", shape: long ? "arrowUp" : "arrowDown", color: dim ? hexA(col, 0.35) : col, text: dim ? "" : `일 ${sideName(s.d)}` });
+            if (dim || !shown.has(k)) return;
+            const r = runs[k];
+            for (const e of r.exits) if (e.j !== r.end) res.push({ time: ctx.time(bars[e.j].t), position: long ? "aboveBar" : "belowBar", shape: "circle", size: 0.5, color: tpColor(), text: "⅓" });
+            if (r.end != null) res.push({ time: ctx.time(bars[r.end].t), position: long ? "aboveBar" : "belowBar", shape: "circle", size: 0.5, color: r.net > 0 ? tpColor() : STOP, text: r.net > 0 ? "○" : "✕" });
+          });
+          ctx.setMarkers(inst.uid, marks);
+          ctx.setMarkers(`${inst.uid}:res`, res);
+        }
+        function nwaveAt(k) {
+          if (!piv || k < 0) return null;
+          const t = tradeAt(k);
+          const st = sts[k];
+          const d = t?.open ? t.s.d : st?.tk === "up" ? 1 : st?.tk === "down" ? -1 : 0;
+          if (!d) return null;
+          const nw = IC.nWave(last, k, d, piv);
+          return nw ? { ...nw, d } : null;
+        }
+        function paintPlans(bars) {
+          const segs = [];
+          const cnt = planN(p);
+          if (mode && cnt > 0) {
+            const onIdx = sigs.map((_, k) => k).filter((k) => sigs[k].st === "on");
+            for (const k of cnt === Infinity ? onIdx : onIdx.slice(-cnt)) {
+              const r = runs[k];
+              segs.push({ from: sigs[k].i, to: r.end, price: r.e, color: ENTRY, label: `진입 ${f(r.e)}` });
+              const line = exitLine(mode)[ck];
+              if (r.end == null && line != null) segs.push({ from: ck, to: null, price: line, color: STOP, dash: true, label: `정리선 (${exitName(mode)}) ${f(line)}` });
+            }
+          }
+          const nw = nwaveAt(ck);
+          if (nw) segs.push({ from: nw.from, to: null, price: nw.target, color: tpColor(), dash: true, label: `N파 목표 ${f(nw.target)}` });
+          lv.setData(segs);
+        }
+        function paintLines(bars, from) {
+          const t = ctx.time;
+          if (sConv) paintLine(sConv, bars, L.conv, t, from);
+          if (sBase) paintLine(sBase, bars, L.base, t, from);
+          if (sA) paintLine(sA, bars, L.ca, t, from);
+          if (sB) paintLine(sB, bars, L.cb, t, from);
+          if (sLag) paintLine(sLag, bars, lagVals(bars), t, from ? Math.max(0, from - sh) : from);
+          const fillA = cloudOn ? hexA(p.c_yang || upColor(), 0.16) : null;
+          const fillB = cloudOn ? hexA(p.c_yin || downColor(), 0.16) : null;
+          cloud.setData(
+            { ca: L.ca, cb: L.cb, fa: L.fa, fb: L.fb, n: bars.length },
+            { fill: cloudOn, yang: fillA, yin: fillB, lineA: sA ? { color: colA(), width: wid("w_a") } : null, lineB: sB ? { color: colB(), width: wid("w_b") } : null }
+          );
+        }
+
+        // 글자
+        const LAG_KO = { up: "위로 열림", down: "아래로 열림", wall: "벽에 막힘 (캔들 · 구름)" };
+        const LAGC_KO = { up: "그 자리 캔들 위", down: "그 자리 캔들 아래", wall: "그 자리 캔들 안 (벽)" };
+        const TK_KO = { up: "호전 (전환 > 기준)", down: "역전 (전환 < 기준)", flat: "붙음 (0.1 ATR 안 · 호전 · 역전 아님)" };
+        const POS_KO = { above: "구름 위", in: "구름 안", below: "구름 아래" };
+        const THICK_KO = { thin: "얇음", mid: "보통", thick: "두꺼움" };
+        const dirColor = (x) => (x === "up" || x === "above" ? upColor() : x === "down" || x === "below" ? downColor() : MUTE);
+        /** 롱 · 숏 조건 ✓✕ (지금 방식 기준) */
+        function checks(st, d) {
+          const up = d > 0;
+          const want = up ? "up" : "down";
+          const a = [[st.tk === want, up ? "호전" : "역전"]];
+          if (mode === "short") a.push([st.lagC === want, up ? "후행 > 그 자리 고가" : "후행 < 그 자리 저가"]);
+          else a.push([st.pos === (up ? "above" : "below"), up ? "구름 위" : "구름 아래"], [st.lag === want, up ? "후행 위로 열림" : "후행 아래로 열림"]);
+          const n = a.filter((x) => x[0]).length;
+          return { d, n, all: n === a.length, text: `${sideName(d)} 조건 ${a.map(([ok, t]) => `${ok ? "✓" : "✕"}${t}`).join(" ")}` };
+        }
+        /** 봉 k까지 그 방향의 마지막 신호 (켜짐 · 흐리게) */
+        const lastSide = (k, d) => {
+          for (let x = sigs.length - 1; x >= 0; x--) if (sigs[x].i <= k && sigs[x].d === d) return sigs[x];
+          return null;
+        };
+        const passText = (m, d) => {
+          const k = `${ctx.tf}|${m}|${d}`;
+          if (!(k in ICHI_PASS)) return "채점 안 한 봉";
+          return ICHI_PASS[k] ? "채점 합격" : "채점 불합격";
+        };
+        /** 봉 i에서 본 할 일: {kind, text?, why} */
+        function verdictAt(i) {
+          const k = closedIdx(i);
+          const st = k >= 0 ? sts[k] : null;
+          if (!st) return { kind: "rest", why: `봉이 모자라요 (선행 B ${o.spanB}봉 + ${sh}칸 + ATR)` };
+          if (!mode) return { kind: "rest", why: `매매 신호 꺼짐 · ${POS_KO[st.pos]} · ${TK_KO[st.tk].split(" (")[0]}` };
+          const t = tradeAt(k);
+          if (t && k - t.s.i <= FRESH && !t.exits.length) {
+            const line = exitLine(mode)[k];
+            return { kind: t.s.d > 0 ? "long" : "short", text: `${t.s.d > 0 ? "▲ 롱" : "▼ 숏"} 후보 · ${ICHI_MODE[mode]}`, why: `${k === t.s.i ? "방금 조건이 맞았어요" : `${k - t.s.i}봉 전에 조건이 맞았어요`} · 손절 = 종가가 ${exitName(mode)} ${t.s.d > 0 ? "아래" : "위"}로 마감 (지금 ${f(line)})` };
+          }
+          let why;
+          if (t?.open) why = `${sideName(t.s.d)} 진행 중 ${k - t.s.i}봉째${t.exits.length ? ` · 1/3 정리 ${t.exits.length}번` : ""} · 정리선 ${exitName(mode)} ${f(exitLine(mode)[k])}`;
+          else if (mode === "mid" && st.pos === "in") why = "구름 안 (중립)";
+          else if (st.narrow) why = "두 선 사이 · 간격이 3봉째 좁아져요";
+          else {
+            const a = checks(st, 1);
+            const b = checks(st, -1);
+            const c = b.n > a.n ? b : a;
+            why = c.text;
+            if (c.all) {
+              // 조건은 다 맞는데 쉼인 까닭: 신호가 흐리게 · 꺼짐이거나, 신호가 나온 지 오래됨
+              const s = lastSide(k, c.d);
+              const so = sideOn(c.d, mode);
+              if (so === "off") why = `${sideName(c.d)} 조건 다 맞음 · ${sideName(c.d)} 신호를 꺼 두었어요`;
+              else if (s && s.st !== "on") why = `${sideName(c.d)} 조건 다 맞음 · ${passText(mode, c.d)}이라 흐리게만 (설정 '${sideName(c.d)} 신호'에서 켜기)`;
+              else if (s) why = `${sideName(c.d)} 조건 이어짐 · 신호는 ${k - s.i}봉 전이라 늦었어요`;
+            }
+          }
+          const dm = lastDim(k);
+          if (dm && k - dm.i <= FRESH && !why.includes("흐리게")) why += ` · 흐린 ${dm.d > 0 ? "▲" : "▼"} 신호 (${passText(mode, dm.d)}, 표시만)`;
+          return { kind: "rest", why };
+        }
+        function statsText(k) {
+          const done = runs.filter((r, x) => sigs[x].st === "on" && r.end != null && r.end <= k);
+          if (!done.length) return "";
+          const w = done.filter((r) => r.net > 0).length;
+          const mean = done.reduce((s, r) => s + r.net, 0) / done.length;
+          return ` · 지난 신호 ○${w} ✕${done.length - w} · 평균 ${sgn(mean)} (수수료 뺀 뒤)${done.length < 20 ? " (표본 적음)" : ""}`;
+        }
+
+        return {
+          series: [sConv, sBase, sA, sB, sLag].filter(Boolean),
+          prims: [cloud, lv],
+          tag: TAG,
+          signals: () => planned,
+          render(bars, from) {
+            last = bars;
+            const n = bars.length;
+            if (!n) return;
+            const lk = `${bars[0].t}`;
+            if (!L || !from || lk !== lKey || L.conv.length > n) {
+              L = IC.ichiLines(bars, o);
+              lKey = lk;
+              from = 0;
+            } else IC.ichiLinesTail(bars, L, from, o);
+            const ck2 = [upColor(), downColor()].join("|");
+            if (ck2 !== colKey) {
+              colKey = ck2;
+              sA?.applyOptions({ color: colA() });
+              sB?.applyOptions({ color: colB() });
+            }
+            paintLines(bars, from);
+            ck = closedIdx(n - 1);
+            const k2 = [n, bars[0].t, ck, bars[ck]?.t, bars[ck]?.c, upColor()].join("|");
+            if (k2 !== key) {
+              key = k2;
+              recompute(bars);
+            }
+          },
+          legend(i) {
+            if (!last[i] || !L) return [{ label: "일목균형표", value: "—", color: MUTE }];
+            const k = closedIdx(i);
+            const st = k >= 0 ? sts[k] : null;
+            const items = [
+              { label: "전환", value: f(L.conv[i]), color: C_CONV },
+              { label: "기준", value: f(L.base[i]), color: C_BASE },
+              { label: "구름", value: `A ${f(L.ca[i])} · B ${f(L.cb[i])}${st ? ` · ${st.color === "yang" ? "양운" : "음운"}` : ""}`, color: st ? (st.color === "yang" ? upColor() : downColor()) : MUTE },
+              { label: "방식", value: mode ? `${ICHI_MODE[mode]}${auto() ? " (자동)" : ""}` : "신호 꺼짐", color: "#c9ced6" },
+            ];
+            if (st) items.push({ label: "후행스팬", value: mode === "short" ? LAGC_KO[st.lagC] : LAG_KO[st.lag], color: dirColor(mode === "short" ? st.lagC : st.lag) });
+            const nw = k === ck ? nwaveAt(k) : null;
+            if (nw) items.push({ label: "N파 목표", value: f(nw.target), color: tpColor() });
+            return withBadge(p, TAG, verdictAt(i), items, mode ? statsText(k) : "");
+          },
+          // 오른쪽 위 표 (메모 §3): 후행스팬 → 두 선 → 구름 → 할 일
+          panel(i) {
+            if (p.table === false || !last[i] || !L) return null;
+            const k = closedIdx(i);
+            const st = k >= 0 ? sts[k] : null;
+            const v = verdictAt(i);
+            const rows = [];
+            if (!st) rows.push({ label: "할 일", value: v.why, color: MUTE });
+            else {
+              const lagKey = mode === "short" ? st.lagC : st.lag;
+              rows.push(
+                { label: "후행스팬", value: mode === "short" ? LAGC_KO[st.lagC] : LAG_KO[st.lag], color: dirColor(lagKey), bold: true, tip: mode === "short" ? "단타: 지금 종가가 25봉 앞 자리 캔들의 고가보다 위 / 저가보다 아래 / 그 안" : "중장기: 지금 종가가 25봉 앞 자리부터 5봉의 최고가와 그 자리 구름 위 끝보다 위 = 위로 열림\n최저가와 구름 아래 끝보다 아래 = 아래로 열림 · 그 밖 = 벽에 막힘" },
+                { label: "두 선", value: TK_KO[st.tk], color: dirColor(st.tk), tip: "전환선(9) · 기준선(26) · 차이가 ATR14의 0.1배보다 작으면 붙음" },
+                { label: "구름", value: `${POS_KO[st.pos]} · ${st.color === "yang" ? "양운" : "음운"} · ${THICK_KO[st.thick]}${mode === "short" ? " (단타는 안 봐요)" : ""}`, color: dirColor(st.pos), tip: "지금 봉 자리 구름 (26칸 앞에서 그린 것)\n두께 = |A − B| ÷ ATR14: 0.5 미만 얇음 · 1.5 넘으면 두꺼움 (표시만)" },
+                { label: "할 일", value: v.text ?? (v.kind === "rest" ? "쉼" : ""), color: v.kind === "long" ? upColor() : v.kind === "short" ? downColor() : MUTE, bold: true, tip: v.why }
+              );
+              if (mode) rows.push({ label: "채점", value: `롱 ${passText(mode, 1).replace("채점 ", "")} · 숏 ${passText(mode, -1).replace("채점 ", "")}`, color: "#c9ced6", tip: ICHI_SCORE[`${ctx.tf}|${mode}`] ?? "이 봉 · 방식은 채점하지 않았어요 (4시간봉 · 1시간봉 중장기, 15분봉 단타만 채점)\n자동에서는 흐리게 보여요" });
+            }
+            return { title: "일목균형표", sub: mode ? ICHI_MODE[mode] : "신호 꺼짐", rows, summary: `${v.text ?? "쉼"} · ${v.why}`, sumTip: "끝난 봉 종가 기준 (사라 · 팔아라가 아니에요)", foot: "끝난 봉 · BTC · ETH로 채점 · 수수료 뺀 뒤" };
+          },
+        };
+      },
+    },
+
     // ── 공통 1. 손익 계획선 ──
     rplan: {
       short: "계획선",
@@ -2744,4 +3087,4 @@ export function guideIndicators(T) {
 }
 
 /** 지표 창 순서 (맨 위에 모아서 보여 준다) */
-export const GUIDE_ORDER = ["rplan", "regime", "sixma", "pull20", "setup50", "pistol", "lshape", "vwapswing", "barread", "autofib", "hlpct", "nanyotti", "wonyotti", "wanbro", "cycleset", "vwrot"];
+export const GUIDE_ORDER = ["rplan", "regime", "sixma", "pull20", "setup50", "pistol", "lshape", "vwapswing", "barread", "autofib", "hlpct", "nanyotti", "wonyotti", "wanbro", "cycleset", "vwrot", "ichimoku"];
