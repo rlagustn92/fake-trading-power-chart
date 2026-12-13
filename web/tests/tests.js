@@ -300,7 +300,7 @@ check("XIRR: 1년 뒤 10% → 10%", xirr([[0, -1000], [365 * day, 1100]]), 0.1, 
       }
       if (bad.length) console.warn("[시험] 매매 방식 지표", bad);
       check(`매매 방식 지표 9개: 5분봉·일봉에서 오류 없이 그려지고 범례가 나온다${bad.length ? ` — ${bad.join(" / ")}` : ""}`, bad.length, 0);
-      check("매매 방식 지표 15개 (0.28.0 나뇨띠 지표 · 0.32.0 고점·저점 % · 0.41.0 워뇨띠 지표 · 0.56.0 완브로 지표 · 0.61.0 순환매 세트 포함): 설명서(쓰는 봉·보는 법)가 있고 지표 창 맨 위에 나온다", [GUIDE_ORDER.length, GUIDE_ORDER.filter((id) => EXPLAIN[id]?.one && /\[/.test(EXPLAIN[id].read)).length, yes(ORDER.slice(0, GUIDE_ORDER.length).join() === GUIDE_ORDER.join())], [15, 15, 1]);
+      check("매매 방식 지표 16개 (0.28.0 나뇨띠 지표 · 0.32.0 고점·저점 % · 0.41.0 워뇨띠 지표 · 0.56.0 완브로 지표 · 0.61.0 순환매 세트 · 0.63.0 거가중 순환매 포함): 설명서(쓰는 봉·보는 법)가 있고 지표 창 맨 위에 나온다", [GUIDE_ORDER.length, GUIDE_ORDER.filter((id) => EXPLAIN[id]?.one && /\[/.test(EXPLAIN[id].read)).length, yes(ORDER.slice(0, GUIDE_ORDER.length).join() === GUIDE_ORDER.join())], [16, 16, 1]);
       // 0.22.0 딱지: 신호를 내는 지표는 범례가 '롱 후보·숏 후보·쉼' 한 줄로 시작하고, 기본은 그 한 줄뿐 (자세한 글자는 설정에서)
       const SIG = ["regime", "sixma", "pull20", "setup50", "pistol", "lshape", "vwapswing", "barread"];
       const badgeOf = (id, detail) => {
@@ -2154,7 +2154,7 @@ section("🔁 순환매 세트 (0.61.0)");
     const { GUIDE_ORDER } = await import("../indicators/guides.js");
     const { EXPLAIN: EXP } = await import("../indicators/explain.js");
     const P = (k) => IND.cycleset?.params.find((x) => x.key === k);
-    check("순환매 세트 지표: 가격 창 · 매매 방식 지표 맨 끝(완브로 뒤) · 설명 있음 · 신호 넷 기본 자동", [IND.cycleset?.pane === "price" ? 1 : 0, GUIDE_ORDER[GUIDE_ORDER.length - 1] === "cycleset" && GUIDE_ORDER.indexOf("cycleset") === GUIDE_ORDER.indexOf("wanbro") + 1 ? 1 : 0, ORD.includes("cycleset") ? 1 : 0, EXP.cycleset?.name === "순환매 세트" ? 1 : 0, ...["m_inL", "m_inS", "m_pull", "m_pop"].map((k) => (P(k)?.def === "auto" ? 1 : 0))], [1, 1, 1, 1, 1, 1, 1, 1]);
+    check("순환매 세트 지표: 가격 창 · 매매 방식 지표에서 완브로 바로 뒤 · 설명 있음 · 신호 넷 기본 자동", [IND.cycleset?.pane === "price" ? 1 : 0, GUIDE_ORDER.indexOf("cycleset") === GUIDE_ORDER.indexOf("wanbro") + 1 ? 1 : 0, ORD.includes("cycleset") ? 1 : 0, EXP.cycleset?.name === "순환매 세트" ? 1 : 0, ...["m_inL", "m_inS", "m_pull", "m_pop"].map((k) => (P(k)?.def === "auto" ? 1 : 0))], [1, 1, 1, 1, 1, 1, 1, 1]);
     check("순환매 세트 3분할 기본값 = 채점한 값 (1 · 2 · 3.5 · 0.5 · 100)", ["add1", "add2", "sl", "tp", "hold"].map((k) => P(k)?.def), [1, 2, 3.5, 0.5, 100]);
     const J = await import("../trade/journal.js");
     const tl = [{ sym: "a", side: 1, tag: "순) 롱 진입" }, { sym: "a", side: -1, tag: "순) 숏 진입" }, { sym: "a", side: 1, tag: "워) 급변 끝" }, { sym: "a", side: 1 }];
@@ -2165,6 +2165,140 @@ section("🔁 순환매 세트 (0.61.0)");
     check("오른쪽 위 표 고르기: 안 고름 · 순환매 · 나뇨띠 · 꺼진 지표 · 표 하나", [panelPick(ids, undefined), panelPick(ids, "cycleset"), panelPick(ids, "nanyotti"), panelPick(ids, "wanbro"), panelPick(["cycleset"], "nanyotti")], [0, 1, 0, 0, 0]);
     const cellTxt = await (await fetch("../ui/cell.js")).text();
     check("표 바꾸기 단추: pointerdown으로 (라이브 봉마다 다시 그려도 눌림) · 칸에 기억", [/span\.ip-swap[\s\S]{0,400}onpointerdown/.test(cellTxt) ? 1 : 0, cellTxt.includes("cc.panel_pick = next.id") ? 1 : 0], [1, 1]);
+  }
+}
+
+// ── 거가중 순환매 (0.63.0): 회의 메모 2026-12-13 거가중 순환매 §1~§3. 판 진행은 채점 score2.py run2를 옮긴 것 (판 단위 대조는 tools/research/2026-12-vwma-rotation/match.html) ──
+section("거가중 순환매 (0.63.0)");
+{
+  const VR = await import("../indicators/vwrot.js");
+  const CY = await import("../indicators/cycle.js");
+  const H4 = 14400;
+  const L = { s: 2, R: [2, 2.5, 3, 3.5, 4], TB: 6, TX: 8, T5: 4 };
+  const bar = (j, o, h, l, c) => ({ t: j * H4, o, h, l, c, v: 1 });
+  // 손으로 푼 예 (숏, 앵커 = 시작 봉 VWMA 100,000): 칸 102,000 · 102,500 · 103,000 · 103,500 · 104,000, 대응 106,000, 끝내기 108,000
+  const S0 = [bar(0, 101500, 102100, 101400, 102000), bar(1, 102200, 104000, 102100, 103900), bar(2, 104000, 106500, 103900, 106000), bar(3, 105500, 105600, 104700, 104900)];
+  const vwS = [100000, 100500, 100800, 101000, 101000];
+  const tpBars = [...S0, bar(4, 104000, 104100, 99000, 99500)];
+  const r1 = VR.runRound(tpBars, vwS, 0, -1, L);
+  check("손으로 푼 예 ① 가격: 칸 5개 · 대응 · 끝내기 = 앵커 100,000 × (1 + x/100)", [...r1.P, r1.PB, r1.PX], [102000, 102500, 103000, 103500, 104000, 106000, 108000], 1e-6);
+  check("손으로 푼 예 ①: 시작 봉 1칸 → 다음 봉 4칸 (평단 103,000) → 대응 5개 (새 평단 104,500, 빼기 104,800) → 빼기 (확정 −1,500) → 익절 VWMA[3] 101,000 → 확정 +16,000", [r1.fills.length, r1.trims.length, r1.trims[0]?.px, r1.why === "tp" ? 1 : 0, r1.end, r1.endPx, r1.real, r1.q], [6, 1, 104800, 1, 4, 101000, 16000, 0], 1e-6);
+  check("손으로 푼 예 ①: 수수료 전 +16,000 ÷ (10 × 102,000) · 수수료 445.4 (1칸 시장가 0.05 %, 나머지 지정가 0.02 %) · 가장 크게 물림 −20,239.6", [r1.gross, r1.fees, r1.net, r1.mae], [(16000 / 1020000) * 100, 445.4, ((16000 - 445.4) / 1020000) * 100, (-20239.6 / 1020000) * 100], 1e-6);
+  const at3 = VR.roundAt(tpBars, vwS, { i: 0, d: -1, L, rule: {}, run: r1, upto: 4 }, 3);
+  check("봉 3까지만 보면: 진행 중 · 남은 5개 · 평단 104,500 · 확정 −1,500 · 진짜 본절 104,200 (= 평단 − 방향 × 확정 ÷ 수량)", [at3.end, at3.q, at3.avg, at3.real, VR.trueBreakeven(at3)], [null, 5, 104500, -1500, 104200], 1e-6);
+  const r2 = VR.runRound([...S0, bar(4, 105000, 108500, 104900, 108200)], vwS, 0, -1, L);
+  check("손으로 푼 예 ②: 빼고 나서 106,000에 다시 넣음 (평단 105,250) → 같은 봉 108,000 끝내기 → 확정 −29,000", [r2.adds, r2.why === "exit" ? 1 : 0, r2.endPx, r2.real], [2, 1, 108000, -29000], 1e-6);
+  const r3 = VR.runRound(S0.slice(0, 3), vwS, 0, -1, L, { reserve: false, pull: true });
+  check("손으로 푼 예 ③ (역추세 · 전환 조심 규칙): 대응 없음 · 끝내기 = 대응 자리 106,000 → 5개 평단 103,000 → 확정 −15,000", [r3.adds, r3.PX, r3.why === "exit" ? 1 : 0, r3.real], [0, 106000, 1, -15000], 1e-6);
+  const r4 = VR.runRound([bar(0, 98500, 98600, 97900, 98000), bar(1, 97200, 100500, 96900, 97500), bar(2, 98000, 99000, 97800, 98800)], [100000, 98500, 98500], 0, 1, L);
+  check("롱: 시가 97,200이 ② 자리(97,500)를 넘어 열리면 시가 · ③ 97,000 · 그 봉은 VWMA를 넘어도 익절 안 함 · 다음 봉 VWMA[1] 98,500에 익절 (+3,300)", [...r4.fills.map((f) => f.px), r4.end, r4.endPx, r4.real], [98000, 97200, 97000, 2, 98500, 3300], 1e-6);
+  const r5 = VR.runRound([bar(0, 102000, 103200, 101900, 103100)], vwS, 0, -1, L);
+  check("시작 봉 종가가 이미 넘은 칸도 같이 (103,100 → ①②③) · 끝 봉이 없으면 진행 중", [r5.base, r5.q, r5.end], [3, 3, null]);
+  const tl = [bar(0, 98500, 98600, 97900, 98000), ...Array.from({ length: 181 }, (_, j) => bar(j + 1, 98000, 98100, 97900, 98050))];
+  const r6 = VR.runRound(tl, new Array(182).fill(100000), 0, 1, L);
+  check("시간: 4시간봉 180개(30일)가 지나면 그 봉 종가에 정리", [r6.why === "time" ? 1 : 0, r6.end, r6.endPx], [1, 180, 98050]);
+
+  // 사다리 · 분위수
+  const rk = { 0.6: 3, 0.7: 4, 0.8: 5, 0.95: 9, 0.99: 12 };
+  const l8 = VR.ladderAt(rk, 0.8);
+  check("사다리: 상위 20 % 시작 → 5 · 6 · 7 · 8 · 9 / 대응 12 · 끝내기 12 + (12 − 9) = 15", [...l8.R, l8.TB, l8.TX], [5, 6, 7, 8, 9, 12, 15]);
+  check("사다리: 상위 30 % 시작 → 4 · 5.25 · 6.5 · 7.75 · 9 · 상위 5 % ≥ 1 %이거나 시작 ≥ 5 %면 없음", [...VR.ladderAt(rk, 0.7).R, VR.ladderAt({ ...rk, 0.99: 9 }, 0.8), VR.ladderAt({ ...rk, 0.8: 9 }, 0.8)], [4, 5.25, 6.5, 7.75, 9, null, null]);
+  check("분위수 = 정렬[ceil(q × m) − 1] · 상위 몇 % = 더 큰 값의 몫", [VR.quantile([1, 2, 3, 4], 0.8), VR.quantile([1, 2, 3, 4, 5], 0.6), VR.upperPct([1, 2, 3, 4, 5], 3.5), VR.upperPct([1, 2, 3, 4, 5], 5), VR.upperPct([1, 2, 3, 4, 5], 0)], [4, 3, 40, 0, 100]);
+  check("판 종류: 강세 롱 · 약세 숏 = 추세 / 강세 숏 · 약세 롱 = 역추세 / 전환 · 모름 = 전환", ["bull:1", "bear:-1", "bull:-1", "bear:1", "turn:1", "null:-1"].map((s) => VR.kindOf(s.split(":")[0] === "null" ? null : s.split(":")[0], +s.split(":")[1])).map((k) => ["trend", "counter", "turn"].indexOf(k)), [0, 0, 1, 1, 2, 2]);
+
+  // 1년 칸: 시간으로 [t − 1년, t) 창의 |이격|만 (빈 이격이 있거나 첫 이격이 1년 안이면 없음) = 직접 줄 세운 값과 같다
+  const rnd = (seed) => () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  {
+    const r = rnd(11);
+    const yr = 60 * H4;
+    const tb = Array.from({ length: 400 }, (_, i) => ({ t: (i + (i > 200 ? 7 : 0)) * H4 }));
+    const gg = tb.map((_, i) => (i < 5 || i === 100 ? null : (r() - 0.5) * 20));
+    const ranks = VR.yearRanks(tb, gg, { year: yr });
+    let bad = 0;
+    let some = 0;
+    for (let i = 0; i < tb.length; i++) {
+      const from = tb[i].t - yr;
+      const ks = [];
+      for (let k = 0; k < i; k++) if (tb[k].t >= from) ks.push(k);
+      const full = tb[5].t <= from && i > 5 && ks.every((k) => gg[k] != null) && ks.length;
+      const w = full ? ks.map((k) => Math.abs(gg[k])).sort((a, b) => a - b) : null;
+      const want = w ? VR.VR_QS.map((q) => w[Math.ceil(q * w.length) - 1]).concat(w.length) : null;
+      const got = ranks[i] ? VR.VR_QS.map((q) => ranks[i][q]).concat(ranks[i].m) : null;
+      if (got) some++;
+      if (JSON.stringify(got) !== JSON.stringify(want)) bad++;
+    }
+    check("1년 칸 = 직접 줄 세운 값 (400봉 · 시간 구멍 · 빈 이격 하나) · 첫 칸은 첫 이격 + 1년 뒤(65번 봉) · 빈 이격이 창에 있으면 없음", [bad, ranks.findIndex(Boolean), ranks[150], ranks[161] ? 1 : 0, some > 200 ? 1 : 0], [0, 65, null, 1, 1]);
+    const w5 = VR.yearWindow(tb, gg, 300, yr);
+    check("짚은 봉의 1년 창 (지금 이격 순위용) = 1년 칸의 창", [w5.length, VR.quantile(w5, 0.8)], [ranks[300].m, ranks[300][0.8]]);
+  }
+
+  // 미래 안 봄: 판 찾기를 자른 봉으로 다시 해도 그 앞에서 끝난 판은 똑같다
+  {
+    const r = rnd(23);
+    let c = 100;
+    const W = Array.from({ length: 2400 }, (_, i) => {
+      const o = c;
+      c = Math.max(5, c * (1 + (r() - 0.5) * 0.04 + (i % 700 < 350 ? 0.0006 : -0.0006)));
+      return { t: i * H4, o, h: Math.max(o, c) * (1 + r() * 0.01), l: Math.min(o, c) * (1 - r() * 0.01), c, v: 100 + r() * 200 };
+    });
+    const regsOf = (bars) => bars.map((b, i) => (i < 300 ? null : Math.floor(i / 400) % 3 === 0 ? "bull" : Math.floor(i / 400) % 3 === 1 ? "bear" : "turn"));
+    const roundsOf = (bars, counter = true) => {
+      const { vw, g } = VR.gapSeries(bars);
+      const ranks = VR.yearRanks(bars, g, { year: 300 * H4 });
+      return VR.findRounds(bars, { vw, g, ranks, regs: regsOf(bars), counter });
+    };
+    const key = (x) => `${x.i}:${x.d}:${x.kind}:${x.run.end}:${x.run.net.toFixed(9)}`;
+    const full = roundsOf(W);
+    let same = 1;
+    for (const k of [1200, 1700, 2100]) {
+      const cut = roundsOf(W.slice(0, k));
+      const done = cut.filter((x) => x.run.end != null);
+      const open = cut.find((x) => x.run.end == null);
+      if (done.map(key).join() !== full.filter((x) => x.run.end != null && x.run.end <= k - 1).map(key).join()) same = 0;
+      if (open && !full.some((x) => x.i === open.i && x.d === open.d)) same = 0;
+    }
+    const kinds = full.map((x) => x.kind);
+    let apart = 1;
+    for (let j = 1; j < full.length; j++) if (full[j].i <= full[j - 1].run.end) apart = 0;
+    const trendOnly = roundsOf(W, false);
+    check(`미래 안 봄: 1,200 · 1,700 · 2,100봉으로 잘라도 그 앞에서 끝난 판은 같다 (판 ${full.length}개 · 추세 ${kinds.filter((k) => k === "trend").length} · 역추세 ${kinds.filter((k) => k === "counter").length} · 전환 ${kinds.filter((k) => k === "turn").length})`, [same, full.length > 10 ? 1 : 0, kinds.includes("trend") && kinds.includes("counter") && kinds.includes("turn") ? 1 : 0], [1, 1, 1]);
+    check("한 번에 한 판 (끝난 다음 봉부터) · 역추세 · 전환 판은 대응 없음 · 끝내기 = 대응 자리 · 추세만 켜면 역추세 판 없음", [apart, full.filter((x) => x.kind !== "trend").every((x) => x.run.adds === 0 && x.run.PX === x.run.PB) ? 1 : 0, trendOnly.every((x) => x.kind === "trend") && trendOnly.length > 0 ? 1 : 0], [1, 1, 1]);
+    const st = VR.roundStats(full);
+    check("성적 = 끝난 판만 (평균 · 이김 % · 합계)", [st.n, st.sum], [full.filter((x) => x.run.end != null).length, full.filter((x) => x.run.end != null).reduce((s, x) => s + x.run.net, 0)], 1e-9);
+  }
+
+  // 4시간봉 → 차트 봉 (1시간봉): 끝난 4시간봉의 값은 그 안 마지막 차트 봉부터, 그 전은 앞 끝난 4시간봉 값
+  {
+    const H = [{ t: 0 }, { t: H4 }, { t: 2 * H4 }];
+    const ch = Array.from({ length: 10 }, (_, i) => ({ t: i * 3600 }));
+    const m = VR.bucketMap(ch, H);
+    check("차트 봉 → 4시간봉 번호 · 마지막 차트 봉", [...m.idx, ...m.lastOf], [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 7, 9]);
+    check("계단 값 (끝난 4시간봉 2개, 셋째는 만드는 중): 첫 4시간봉 안은 없음 → 10 → 11", VR.stepValues(m, [10, 11, 12], 1), [null, null, null, 10, 10, 10, 10, 11, 11, 11]);
+  }
+
+  // 장세 = 순환매 세트와 같은 규칙 (전날까지 끝난 일봉 EMA50 · 200)
+  {
+    const days = Array.from({ length: 260 }, (_, i) => ({ t: i * 86400, o: 100 + i, h: 101 + i, l: 99 + i, c: 100 + i, v: 1 }));
+    const regs = CY.regimeSeries(days);
+    const h4 = [{ t: 100 * 86400 }, { t: 250 * 86400 + 3 * H4 }];
+    const idx = CY.dailyIdx(h4, days);
+    check("장세: 오르는 일봉 → 일봉 200개 전은 모름 · 251번째 날 4시간봉은 전날(250번째) 일봉으로 강세", [...VR.regimeOfBars(regs, idx).map((x) => (x == null ? 0 : x === "bull" ? 1 : 2)), idx[1]], [0, 1, 249]);
+  }
+
+  // 지표 · 설명
+  {
+    const { INDICATORS: IND, ORDER: ORD } = await import("../indicators/index.js");
+    const { GUIDE_ORDER } = await import("../indicators/guides.js");
+    const { EXPLAIN: EXP } = await import("../indicators/explain.js");
+    const P = (k) => IND.vwrot?.params.find((x) => x.key === k);
+    check("거가중 순환매 지표: 가격 창 · 순환매 세트 뒤 · 설명 있음 · 기본 상위 20 % · 대응 켬 · 역추세 켬 · 순위 선 켬 · 사다리 선 지금 판만", [IND.vwrot?.pane === "price" ? 1 : 0, GUIDE_ORDER.indexOf("vwrot") === GUIDE_ORDER.indexOf("cycleset") + 1 ? 1 : 0, ORD.includes("vwrot") ? 1 : 0, EXP.vwrot?.name === "거가중 순환매" ? 1 : 0, P("start")?.def === "20" ? 1 : 0, P("reserve")?.def === true ? 1 : 0, P("counter")?.def === true ? 1 : 0, P("ranks")?.def === true ? 1 : 0, P("plan")?.def === "last" ? 1 : 0], [1, 1, 1, 1, 1, 1, 1, 1, 1]);
+    const txt = JSON.stringify(EXP.vwrot) + JSON.stringify(IND.vwrot?.params);
+    check("설명 · 설정에 성적이 있고 영상 주소는 없음", [/34판 \+0\.28/.test(txt) ? 1 : 0, /youtu|https?:/i.test(txt) ? 1 : 0], [1, 0]);
   }
 }
 
@@ -3285,7 +3419,7 @@ section("분위기 카드 (0.62.0)");
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {
-  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/combo", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "flow/kis", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/cycle", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/wanbro", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/kis", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse", "liqmap/calc", "liqmap/hl", "liqmap/hub", "liqmap/markets", "liqmap/panel", "liqmap/view", "mood/calc", "mood/events", "mood/panel"];
+  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/combo", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "flow/kis", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/cycle", "indicators/explain", "indicators/guides", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/vwrot", "indicators/wanbro", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/kis", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse", "liqmap/calc", "liqmap/hl", "liqmap/hub", "liqmap/markets", "liqmap/panel", "liqmap/view", "mood/calc", "mood/events", "mood/panel"];
   const broken = [];
   for (const m of MODULES) {
     try {

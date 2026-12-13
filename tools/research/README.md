@@ -32,6 +32,13 @@
 - `python export_db.py <market.db 복사본>` — 앱 저장소에서 QQQ 5분봉(프리 · 애프터 포함)을 꺼냄 → `_data/shakeout/QQQ_5m.json` (켜진 앱의 원본 말고 `-wal` · `-shm`까지 복사한 것을 준다, 읽기만)
 - `python inflect.py` — 채점 3 (15분 · 5분 전날 매물대 닿음 롱 · 숏, 지정가 · 되튐 확인 vs 같은 시각 아무 봉) · 채점 4 (정규장 vs 23시간 매물대) → 화면 + `_data/shakeout/inflect.txt` (실험기록 §6)
 
+## 2026-12-vwma-rotation — 거가중 순환매 (실험기록 §8, 회의 메모 2026-12-13 거가중 순환매)
+- `RULES.md` — 1 · 2 · 3 · 4차 규칙과 판정 (각각 결과 보기 전에 씀)
+- `python fetch.py` — 바이낸스 무기한선물 BTC · ETH · SOL 4시간봉 (상장부터) → `_data/vwrot/`
+- `python score.py` · `score2.py` · `score3.py` · `score4.py` — 1차 (앵커 없이) · 2차 (앵커 + 추세 방향, 익절 셋) · 3차 (역추세 · 전환 규칙 넷) · 4차 (시작 자리 후보 다섯) → 화면 + `_data/vwrot/result*.txt`
+- `python dump.py` — 2 · 3 · 4차 판 목록을 `_data/vwrot/py_rounds.json`으로
+- `match.html` + `match.mjs` — 앱의 `web/indicators/vwrot.js`를 import해서 `py_rounds.json`과 판 단위로 비교. 저장소 루트를 정적 서버로 열고 (`python -m http.server 5291 --bind 127.0.0.1`) `http://localhost:5291/tools/research/2026-12-vwma-rotation/match.html` → 제목 "맞춤 ✔"
+
 ## 2026-12-kis — 한투 재기 (실험기록 §3, CLAUDE.md 0.57.0 · 0.57.1)
 - `kiscred.py` · `probe2.py` — 자격 증명 관리자에서 키 읽기 · 토큰(메모리만) · 1분봉 조회 공통 함수
 - `minute_probe.py` · `today_probe.py` — 1분봉 조회 모양 · 깊이 · 한도

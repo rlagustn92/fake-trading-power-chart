@@ -8,6 +8,7 @@ import * as CB from "./cloudboard.js";
 import * as W from "./wonyotti.js";
 import * as WB from "./wanbro.js";
 import * as CY from "./cycle.js";
+import * as VR from "./vwrot.js";
 import { Levels, Bands, Boxes, BandFill, Segments } from "../ui/primitives.js";
 import { upColor, downColor, tpColor, rgba } from "../core/colors.js";
 import { isDailyTf, TF_SEC } from "../core/bars.js";
@@ -236,6 +237,18 @@ const CY_SCORE = {
 const CY_MODES = [["auto", "자동 (장세 따라)"], ["on", "늘 켜기"], ["off", "끄기"]];
 const CY_MODE_TIP = "\n자동 = 장세에 맞으면 진하게(계획선 · ⏩ 멈춤 · 📝), 안 맞으면 흐리게(표시만)\n늘 켜기 = 장세와 상관없이 진하게 · 끄기 = 안 그림";
 const cyTip = (what, auto, kind) => `${what}\n자동일 때: ${auto}\n성적 (같은 장세 아무 때나보다, ATR): ${CY_SCORE[kind]}\n${CY_SCORE.src}${CY_MODE_TIP}\n${CY_SCORE.fee}`;
+
+// ── 거가중 순환매 (0.63.0) 설정 글자: 성적은 회의 메모 2026-12-13 거가중 순환매 · 실험기록 §8 (채점 tools/research/2026-12-vwma-rotation/) ──
+// 바이낸스 선물 4시간봉 (BTC 2019-09 · ETH 2019-11 · SOL 2020-09 ~ 2026-12), 수수료 뺀 한 판 평균, 한도(10개) 대비 %
+const VR_SCORE = {
+  src: "바이낸스 선물 4시간봉 BTC · ETH (SOL은 참고), 수수료 뺀 한 판 평균 · 한도 10개 대비",
+  start: "4차 채점 (한 달 판 수 BTC 전체 · 추세만 / 추세 판 평균 BTC · ETH · SOL)\n상위 20 %: 1.5 · 0.5판 / +0.28 · +0.46 · +1.22 % → 합격 (기본)\n상위 30 %: 2.0 · 0.7판 / +0.17 · +0.12 · +0.69 % → 합격, ETH 질이 1/4로\n상위 40 %: 2.4 · 0.9판 / +0.03 · −0.02 · +0.56 % → 불합격 (아무 때나 건 것보다 못함)\n가까이 들어갈수록 이기는 비율은 오르는데(86~90 %) 한 번에 먹는 폭이 줄어요. 끝내기 자리는 그대로라 원웨이 한 번에 잃는 크기는 같아요",
+  reserve: "채점: 대응 효과 BTC −0.37 %p · ETH +0.13 · SOL +0.12 (한 판 평균, 섞임)",
+  counter: "채점 (대응 없이 + 끝내기 = 대응 자리로 조심해도): BTC −0.46 % (80판) · ETH −0.57 % (83판) · SOL −0.95 % (57판)\n넣으면 전체 합계 BTC +9.4 → −27.1 % · ETH +17.4 → −30.3 % · SOL +39.0 → −15.2 %",
+  trend: "추세 판 (강세 롱 · 약세 숏) 채점: BTC 34판 평균 +0.28 % · ETH 38판 +0.46 % (SOL 32판 +1.22 %)\n강세 롱 BTC +0.87 · ETH +1.01 / 약세 숏 BTC −0.38 · ETH −0.10\n가장 나쁜 판 BTC −18.9 · ETH −26.3 % · 가장 크게 물림 −30.0 · −38.5 %",
+};
+const VR_START = [["20", "상위 20 % (채점 합격 · 기본)"], ["30", "상위 30 % (합격 · 질 낮음)"], ["40", "상위 40 % (채점 불합격)"]];
+const VR_Q = { 20: 0.8, 30: 0.7, 40: 0.6 };
 
 export function guideIndicators(T) {
   const { paintLine, paintHist, paintSessionLine, hexA, mapHtf, mapHtfLive, htfOpt, tfMode } = T;
@@ -1693,6 +1706,362 @@ export function guideIndicators(T) {
       },
     },
 
+    // ── 거가중 순환매 (0.63.0, 사용자: "거가중 100선 4시간봉으로 이격이 커지면 진입타점 · 롱숏 양방향 · 추가 · 손절 · 익절이 자동으로" ·
+    //    "상위 40 %까지 보이게 하고, 지금 이격이 40 % 자리인지 20 % 자리인지만 알려 주면 된다") ──
+    // 계산은 vwrot.js (순수 · 시험 · 채점 스크립트와 판 단위로 같음), 규칙은 docs/회의/2026-12-13_2318_거가중순환매.md. 끝난 4시간봉만 쓴다. 주문은 내지 않는다.
+    // 4시간봉은 ctx.htf("4h", 2700) (1년 순위 + VWMA 100에 2,300개 넘게 필요 → cell.js가 그만큼 앞까지 읽는다). 4시간봉 차트도 같은 길로 읽는다
+    vwrot: {
+      short: "거가중 순환매",
+      pane: "price",
+      noColor: true,
+      params: [
+        { key: "start", label: "사다리 시작 자리", def: "20", type: "select", options: VR_START, tip: `지금 이격(4시간봉 VWMA 100에서 몇 %)이 이 종목의 지난 1년 중 이 순위보다 멀어지는 봉에서 판이 시작돼요\n사다리 ①~⑤는 시작 자리부터 상위 5 %까지 고르게 5칸\n${VR_SCORE.start}\n${VR_SCORE.src}` },
+        { key: "reserve", label: "대응 (상위 1 %에서 5개 더)", def: true, type: "bool", tip: `추세 방향 판만: 상위 1 % 자리에 닿으면 5개를 더 넣어 평단을 끌어오고, 새 평단 바로 앞(평단 + 0.2 × (대응가 − 평단))에 닿으면 그 5개만 빼요 (작은 손실 확정, 물량은 다시 가볍게)\n빼고 나서 다시 닿으면 다시 넣어요\n${VR_SCORE.reserve}` },
+        { key: "counter", label: "역추세 · 전환 판도", def: true, type: "bool", tip: `강세장 숏 · 약세장 롱 · 전환 장세의 판도 흐리게 보여 줘요 (⚠ 조심)\n조심 규칙: 대응 없이 기본 5칸만, 끝내기 = 대응 자리(상위 1 %)\n${VR_SCORE.counter}\n한 번에 한 판이라, 끄면 그 자리에서 판이 안 생겨 다음 추세 판이 더 빨리 시작될 수 있어요` },
+        { key: "ranks", label: "1년 순위 선", def: true, type: "bool", tip: "VWMA 위 · 아래에 지난 1년 이격 순위 선: 상위 40 · 30 · 20 · 5 · 1 %\n시작 자리로 고른 선이 조금 진해요 · 오른쪽 끝에 이름\n선은 끝난 4시간봉마다 한 계단씩 (그 봉까지의 1년)" },
+        { key: "plan", label: "사다리 선", def: "last", type: "select", options: [["last", "지금 판만 (끝났으면 마지막 판)"], ["all", "지난 판도"], ["off", "끄기 (표시만)"]], tip: "판마다 ①~⑤(흰 선) · 대응(파랑 점선) · 빼기 · 끝내기(주황 점선)\n찬 칸은 실선, 아직 안 찬 칸은 점선 · 익절은 노란 VWMA 선 (닿으면 남은 것 전부)\n끝난 판은 끝난 봉에서 멈춰요: ○ 익절 · ✕ 끝내기 · ⏱ 30일 정리" },
+        detailParam,
+      ],
+      color: "#e9b949",
+      make(ctx, inst) {
+        const p = inst.params;
+        const TAG = "거)";
+        const D = VR.VR_DEF;
+        const VWC = "#e9b949"; // VWMA (= 익절 자리)
+        const RANK = "#9fb4c8";
+        const RES = "#4da3ff"; // 대응 · 빼기
+        const BACK = 2700; // 4시간봉을 차트 첫 봉 앞으로 이만큼 (VWMA 100 + 1년 2,190 + 여유. 주식은 하루 2개라 시간으로 약 450일)
+        const startPct = Number(p.start) || 20;
+        const startQ = VR_Q[startPct] ?? D.start;
+        const counterOn = p.counter ?? true;
+        const reserveOn = p.reserve ?? true;
+        const ranksOn = p.ranks ?? true;
+        const span = () => TF_SEC[ctx.tf] ?? 60;
+        const usable = () => !isDailyTf(ctx.tf) && span() <= 14400;
+        const NUM = ["①", "②", "③", "④", "⑤"];
+        const vwLine = ctx.addLine(0, { color: VWC, lineWidth: 2, title: "4H VWMA", autoscaleInfoProvider: () => null });
+        // 순위 선: 위 · 아래 × 상위 40 · 30 · 20 · 5 · 1 %
+        const RQ = VR.VR_QS;
+        const rankCol = (q) => (q >= 0.99 ? "#ff5b6e" : q >= 0.95 ? "#ff8a3d" : RANK);
+        const rankA = (q) => (q === startQ ? 0.75 : q >= 0.95 ? 0.55 : 0.3);
+        const rLines = ranksOn ? RQ.flatMap((q) => [1, -1].map((s) => ({ q, s, line: ctx.addLine(0, { color: hexA(rankCol(q), rankA(q)), lineWidth: 1, lineStyle: q < 0.8 ? 2 : 0, lastValueVisible: false, priceLineVisible: false, autoscaleInfoProvider: () => null }) }))) : [];
+        const lv = new Levels(); // 사다리
+        const rk = new Levels(); // 순위 선 이름 (오른쪽 끝)
+        ctx.attach(lv);
+        ctx.attach(rk);
+        let last = [];
+        let H = []; // 4시간봉 (지금 만들어지는 봉까지, 미래 봉은 뺀다)
+        let Hc = []; // 끝난 4시간봉
+        let ck = -1;
+        let calc = null; // {vw, g, ranks, regs, rounds}
+        let map = null;
+        let hKey = "";
+        let mKey = "";
+        let note = ""; // 못 그리는 까닭
+        let dailyWait = false;
+        let planned = [];
+        let winCache = { j: -1, w: [] };
+        const nowT = () => (ctx.replaying ? ctx.replayEnd : Date.now() / 1000);
+        const f = (x) => ctx.fmt(x);
+        const sideName = (d) => (d > 0 ? "롱" : "숏");
+        const regName = (r) => (r ? CY.regimeName(r) : "모름");
+        const regColor = (r) => (r === "bull" ? upColor() : r === "bear" ? downColor() : r === "turn" ? "#f5c542" : MUTE);
+        /** 4시간봉 j(끝난 봉)의 창으로 x(%)가 1년 중 상위 몇 %인가 */
+        const pctOf = (j, x) => {
+          if (winCache.j !== j) winCache = { j, w: VR.yearWindow(Hc, calc.g, j) };
+          return winCache.w.length ? VR.upperPct(winCache.w, Math.abs(x)) : null;
+        };
+        /** 차트 봉 i에서 본 것: k = 그때 끝난 마지막 4시간봉, gap = 지금 이격(차트 봉 종가 vs 그때 VWMA), pct = 1년 중 상위 % */
+        function viewAt(i) {
+          if (!calc || !map || i < 0 || !last[i]) return null;
+          const j = map.idx[i];
+          if (j < 0) return null;
+          const k = j <= ck && map.lastOf[j] === i ? j : Math.min(j, ck + 1) - 1;
+          if (k < 0) return null;
+          const vw = calc.vw[k];
+          const gap = vw ? ((last[i].c - vw) / vw) * 100 : null;
+          // 끝난 4시간봉 자리면 그 봉의 창, 아니면 다음 4시간봉의 창 (그 봉 앞 1년)
+          const pct = gap == null ? null : pctOf(k === j ? k : k + 1, gap);
+          return { k, vw, gap, pct, rank: calc.ranks[Math.min(k + (k === j ? 0 : 1), Hc.length - 1)] ?? calc.ranks[k] };
+        }
+        const cx = (j) => (j >= 0 && j < H.length && map.lastOf[j] >= 0 ? map.lastOf[j] : H[j] && last.length && H[j].t < last[0].t ? 0 : null);
+        /** 4시간봉 j 안에서 가격 px에 처음 닿은 차트 봉 (없으면 그 4시간봉의 마지막 차트 봉). up = 위로 닿음 (고가 ≥ px) */
+        function touchIdx(j, px, up) {
+          const a = map.firstOf[j];
+          const z = map.lastOf[j];
+          if (a < 0) return cx(j);
+          for (let i = a; i <= z; i++) if (up ? last[i].h >= px : last[i].l <= px) return i;
+          return z;
+        }
+        function compute() {
+          const bars = Hc;
+          const { vw, g } = VR.gapSeries(bars);
+          const ranks = VR.yearRanks(bars, g);
+          const d = ctx.htf("1D");
+          const daily = d?.length ? d : null;
+          dailyWait = !daily;
+          const regs = daily ? VR.regimeOfBars(CY.regimeSeries(daily), CY.dailyIdx(bars, daily, ctx.htfKeyOf("1D"))) : bars.map(() => null);
+          const rounds = daily ? VR.findRounds(bars, { vw, g, ranks, regs, start: startQ, counter: counterOn, reserve: reserveOn }) : [];
+          calc = { vw, g, ranks, regs, rounds, dk: daily ? `${daily.length}|${daily[daily.length - 1].t}` : "-" };
+          winCache = { j: -1, w: [] };
+        }
+        function paintAll(bars) {
+          const vwv = VR.stepValues(map, calc.vw, ck);
+          paintLine(vwLine, bars, vwv, ctx.time, 0);
+          for (const r of rLines) {
+            const vals = Hc.map((_, j) => (calc.ranks[j] && calc.vw[j] ? calc.vw[j] * (1 + (r.s * calc.ranks[j][r.q]) / 100) : null));
+            paintLine(r.line, bars, VR.stepValues(map, vals, ck), ctx.time, 0);
+          }
+          paintMarks(bars);
+          paintPlans();
+          planned = calc.rounds
+            .map((r) => ({ r, ci: cx(r.i) }))
+            .filter(({ ci }) => ci != null && ci > 0)
+            .map(({ r, ci }) => ({ i: ci, short: r.d < 0, entry: Hc[r.i].c, stop: r.run.PX, targets: [{ label: "익절 (VWMA)", price: calc.vw[r.i] }], tag: `${TAG} ${r.kind === "trend" ? "" : "⚠ 역추세 · "}${sideName(r.d)} 판` }));
+        }
+        /** 표시: 판 시작 ▲▼ (역추세 · 전환은 흐리게 + ⚠), ②~⑤ · 대응 점, 빼기, 끝 ○ ✕ ⏱ */
+        function paintMarks(bars) {
+          const marks = [];
+          const up = upColor();
+          const dn = downColor();
+          for (const r of calc.rounds) {
+            const long = r.d > 0;
+            const dim = r.kind !== "trend";
+            const col = long ? up : dn;
+            const s = cx(r.i);
+            if (s == null || r.run.end != null && cx(r.run.end) == null) continue;
+            if (map.lastOf[r.i] >= 0) marks.push({ time: ctx.time(bars[s].t), position: long ? "belowBar" : "aboveBar", shape: long ? "arrowUp" : "arrowDown", color: dim ? rgba(col, 0.45) : col, text: `${dim ? "⚠ " : ""}${sideName(r.d)} 판` });
+            for (const fl of r.run.fills) {
+              if (fl.j === r.i) continue;
+              const ci = map.lastOf[fl.j] >= 0 ? touchIdx(fl.j, fl.px, !long) : null;
+              if (ci != null) marks.push({ time: ctx.time(bars[ci].t), position: long ? "belowBar" : "aboveBar", shape: "circle", size: fl.k === 5 ? 0.9 : 0.5, color: fl.k === 5 ? RES : dim ? rgba(col, 0.45) : col, text: fl.k === 5 ? "대응" : NUM[fl.k] });
+            }
+            for (const t of r.run.trims) {
+              const ci = map.lastOf[t.j] >= 0 ? touchIdx(t.j, t.px, long) : null;
+              if (ci != null) marks.push({ time: ctx.time(bars[ci].t), position: long ? "aboveBar" : "belowBar", shape: "circle", size: 0.5, color: RES, text: "빼기" });
+            }
+            if (r.run.end != null && map.lastOf[r.run.end] >= 0) {
+              const e = r.run.end;
+              const ci = r.run.why === "time" ? map.lastOf[e] : touchIdx(e, r.run.endPx, r.run.why === "tp" ? long : !long);
+              const good = r.run.net > 0;
+              marks.push({ time: ctx.time(bars[ci].t), position: long === good ? "aboveBar" : "belowBar", shape: "circle", size: 0.5, color: r.run.why === "exit" ? STOP : good ? tpColor() : MUTE, text: r.run.why === "tp" ? "○" : r.run.why === "exit" ? "✕" : "⏱" });
+            }
+          }
+          ctx.setMarkers(inst.uid, marks);
+        }
+        /** 사다리 선 한 판: ①~⑤ (찬 칸 실선) · 대응 · 빼기 · 끝내기 (판 동안 안 움직임). 익절은 VWMA 선 그 자체 (+ 진행 중이면 지금 익절 자리 글자) */
+        function roundSegs(r) {
+          const run = r.run;
+          const from = cx(r.i);
+          if (from == null) return [];
+          const done = run.end != null;
+          const to = done ? cx(run.end) : null;
+          if (done && to == null) return [];
+          const dim = r.kind !== "trend";
+          const A = (c, a = 1) => (dim ? hexA(c, 0.45 * a) : a === 1 ? c : hexA(c, a));
+          const c0 = Hc[r.i].c;
+          const off = (px) => pctText(((px - c0) / c0) * 100, 1);
+          const segs = [];
+          run.P.forEach((px, k) => {
+            const on = run.filled[k];
+            segs.push({ from, to, price: px, color: A(ENTRY, on ? 1 : 0.7), width: k === 0 ? 2 : 1, dash: !on, nudge: true, label: done ? NUM[k] : `${NUM[k]} ${f(px)}${k ? ` (${off(px)})` : ""}` });
+          });
+          if (r.rule.reserve) segs.push({ from, to, price: run.PB, color: A(RES), dash: !run.resIn, nudge: true, label: done ? "대응" : `대응 ×5 ${f(run.PB)} (${off(run.PB)})` });
+          if (run.resIn && run.ptrim != null && !done) segs.push({ from, to, price: run.ptrim, color: A(RES), dash: true, nudge: true, label: `빼기 ×5 ${f(run.ptrim)}` });
+          segs.push({ from, to, price: run.PX, color: A(STOP), dash: true, nudge: true, label: done ? "끝내기" : `끝내기 ${f(run.PX)} (${off(run.PX)})${dim ? " = 대응 자리 (조심)" : ""}` });
+          if (!done && calc.vw[ck] != null) segs.push({ from: last.length - 1, to: null, price: calc.vw[ck], color: VWC, nudge: true, label: `익절 = VWMA ${f(calc.vw[ck])}` });
+          return segs;
+        }
+        function paintPlans() {
+          const segs = [];
+          if (p.plan !== "off") {
+            const rs = calc.rounds;
+            const list = p.plan === "all" ? rs : rs.slice(-1);
+            for (const r of list) segs.push(...roundSegs(r));
+          }
+          lv.setData(segs);
+        }
+        /** 순위 선 이름 (지금 값, 오른쪽 끝) */
+        function paintRankTags() {
+          const n = last.length;
+          if (!ranksOn || !calc || !n || ck < 0 || !calc.ranks[ck] || !calc.vw[ck]) return rk.setData([]);
+          const segs = [];
+          for (const q of RQ)
+            for (const s of [1, -1]) {
+              const px = calc.vw[ck] * (1 + (s * calc.ranks[ck][q]) / 100);
+              segs.push({ from: n - 1, to: null, price: px, color: hexA(rankCol(q), Math.min(1, rankA(q) + 0.3)), nudge: true, label: `상위 ${VR.topPct(q)}%` });
+            }
+          rk.setData(segs);
+        }
+        function clearAll() {
+          calc = null;
+          planned = [];
+          vwLine.setData([]);
+          for (const r of rLines) r.line.setData([]);
+          lv.setData([]);
+          rk.setData([]);
+          ctx.setMarkers(inst.uid, []);
+        }
+        /** 봉 i에서 본 판 (그때까지 시작한 마지막 판, 그때의 진행) */
+        function roundAtView(v) {
+          if (!v || !calc) return null;
+          let r = null;
+          for (const x of calc.rounds) if (x.i <= v.k) r = x;
+          if (!r) return null;
+          return { r, run: VR.roundAt(Hc, calc.vw, r, v.k) };
+        }
+        const gapText = (v) => (v?.gap == null ? "—" : `${pctText(v.gap, 1)}${v.pct != null ? ` = 1년 중 상위 ${v.pct < 1 ? (v.pct === 0 ? "0% (1년 중 가장 멂)" : "1% 안") : `${Math.round(v.pct)}%`}` : ""}`);
+        const ladderText = (v) => {
+          const L = v?.rank ? VR.ladderAt(v.rank, startQ) : null;
+          if (!L) return null;
+          return `시작 상위 ${startPct}% ±${L.s.toFixed(1)}% · ⑤ ±${L.R[4].toFixed(1)}% · 대응 ±${L.TB.toFixed(1)}% · 끝내기 ±${L.TX.toFixed(1)}%`;
+        };
+        /** 판 한 줄: "② 참 · ③ 대기 12,345 · 평단 … · 익절 VWMA … · 끝내기 …" */
+        function roundText(x, v) {
+          const { r, run } = x;
+          if (run.end != null && run.end <= v.k) {
+            const why = run.why === "tp" ? "○ 익절로 끝" : run.why === "exit" ? "✕ 끝내기로 끝" : "⏱ 30일 정리로 끝";
+            return `${why} (${run.net >= 0 ? "+" : "−"}${Math.abs(run.net).toFixed(2)}%, 수수료 뺀 뒤 · 한도 대비)`;
+          }
+          const nx = run.filled.findIndex((b) => !b);
+          const parts = [`${run.base}칸 참${run.resIn ? " + 대응" : ""}`];
+          if (nx >= 0) parts.push(`${NUM[nx]} 대기 ${f(run.P[nx])}`);
+          else if (r.rule.reserve && !run.resIn) parts.push(`대응 대기 ${f(run.PB)}`);
+          if (run.resIn && run.ptrim != null) parts.push(`빼기 ${f(run.ptrim)}`);
+          parts.push(`평단 ${f(run.avg)}`, `익절 VWMA ${f(calc.vw[v.k])}`, `끝내기 ${f(run.PX)}`);
+          return parts.join(" · ");
+        }
+        function statsText(k) {
+          const done = calc.rounds.filter((r) => r.run.end != null && r.run.end <= k);
+          if (!done.length) return "";
+          const s = VR.roundStats(done);
+          const c = (w) => done.filter((r) => r.run.why === w).length;
+          return ` · 지난 판 ○${c("tp")} ✕${c("exit")} ⏱${c("time")} · 평균 ${s.mean >= 0 ? "+" : "−"}${Math.abs(s.mean).toFixed(2)}% (수수료 뺀 뒤)${s.n < 20 ? " (표본 적음)" : ""}`;
+        }
+        return {
+          series: [vwLine, ...rLines.map((r) => r.line)],
+          prims: [lv, rk],
+          tag: TAG,
+          signals: () => planned,
+          render(bars, from) {
+            last = bars;
+            if (!usable()) {
+              note = "4시간봉 이하 차트에서만 (15분 · 1시간 · 4시간봉 권장)";
+              if (calc) clearAll();
+              return;
+            }
+            const H0 = ctx.htf("4h", BACK);
+            if (!H0?.length || !bars.length) {
+              note = "4시간봉 읽는 중";
+              if (calc) clearAll();
+              return;
+            }
+            const now = nowT();
+            let cut = H0.length;
+            while (cut > 0 && H0[cut - 1].t >= now) cut--; // 리플레이: 그 시각 뒤 봉은 빼기
+            H = cut === H0.length ? H0 : H0.slice(0, cut);
+            ck = H.length - 1;
+            if (ck >= 0 && !(H[ck].t + 14400 <= now)) ck--; // 맨 끝 4시간봉이 아직 안 끝났으면 그 앞까지
+            const k1 = [H.length, H[0]?.t, ck, H[ck]?.t, H[ck]?.c].join("|");
+            const d = ctx.htf("1D");
+            const dk = d?.length ? `${d.length}|${d[d.length - 1].t}` : "-";
+            const changed = k1 + dk !== hKey;
+            if (changed) {
+              hKey = k1 + dk;
+              Hc = H.slice(0, ck + 1);
+              compute();
+            }
+            const k2 = [bars[0].t, H.length, upColor()].join("|");
+            if (changed || k2 !== mKey || !from || !map || bars.length < map.idx.length) {
+              mKey = k2;
+              map = VR.bucketMap(bars, H, ctx.htfKeyOf("4h"));
+              if (!calc || calc.vw.every((x) => x == null)) {
+                note = ctx.info?.volume === false ? "거래량이 없는 종목이라 VWMA를 못 그려요" : "4시간봉이 100개보다 적어요";
+                clearAll();
+                return;
+              }
+              const fv = calc.g.findIndex((x) => x != null);
+              note = calc.ranks.some(Boolean) ? "" : `4시간봉 1년치가 필요해요 (지금 ${fv < 0 ? 0 : Math.floor((Hc[ck].t - Hc[fv].t) / 86400)}일)`;
+              paintAll(bars);
+            } else if (bars.length > map.idx.length) {
+              // 같은 4시간봉 안에서 차트 봉만 늘었을 때 (끝난 4시간봉이 바뀌면 위에서 다 다시 그린다): 늘어난 봉만. 실시간 틱은 값이 안 바뀌어 할 일 없음
+              const at = map.idx.length;
+              map = VR.bucketMap(bars, H, ctx.htfKeyOf("4h"));
+              paintLine(vwLine, bars, VR.stepValues(map, calc.vw, ck), ctx.time, at);
+              for (const r of rLines) {
+                const vals = Hc.map((_, j) => (calc.ranks[j] && calc.vw[j] ? calc.vw[j] * (1 + (r.s * calc.ranks[j][r.q]) / 100) : null));
+                paintLine(r.line, bars, VR.stepValues(map, vals, ck), ctx.time, at);
+              }
+              paintPlans();
+            }
+            paintRankTags();
+          },
+          legend(i) {
+            const out = [];
+            if (!last[i]) return [{ label: "거가중 순환매", value: "—", color: MUTE }];
+            const v = calc && usable() ? viewAt(i) : null;
+            const x = roundAtView(v);
+            const rg = v ? (calc.regs[v.k] ?? null) : null;
+            const items = [
+              { label: "장세", value: dailyWait ? "일봉 읽는 중" : `${regName(rg)} (일봉 EMA50·200, 전날까지)`, color: regColor(rg) },
+              { label: "지금 이격", value: gapText(v), color: "#c9ced6" },
+            ];
+            const lt = ladderText(v);
+            if (lt) items.push({ label: "칸", value: lt, color: "#c9ced6" });
+            let vd;
+            if (!usable() || note) vd = { kind: "rest", why: note || "—" };
+            else if (dailyWait) vd = { kind: "rest", why: `일봉 읽는 중 (장세) · 지금 이격 ${gapText(v)}` };
+            else if (x && (x.run.end == null || x.run.end > v.k)) {
+              const trend = x.r.kind === "trend";
+              vd = { kind: x.r.d > 0 ? "long" : "short", text: `${x.r.d > 0 ? "▲ 롱" : "▼ 숏"} 판${trend ? "" : " · ⚠ 역추세"}`, why: `${trend ? "" : `⚠ ${VR.VR_KIND[x.r.kind]} · 조심 (대응 없이, 끝내기 = 대응 자리) · `}${roundText(x, v)} · 이격 ${gapText(v)}` };
+              items.push({ label: "판", value: roundText(x, v), color: ENTRY });
+            } else {
+              const L = v?.rank ? VR.ladderAt(v.rank, startQ) : null;
+              const ended = x && x.run.end != null && v.k - x.run.end <= FRESH ? `${roundText(x, v)} · ` : "";
+              vd = { kind: "rest", why: `${ended}지금 이격 ${gapText(v)}${L ? ` · 판은 상위 ${startPct}% (±${L.s.toFixed(1)}%)를 넘어서는 4시간봉에서` : ""}` };
+            }
+            out.push(...withBadge(p, TAG, vd, items, calc && v ? statsText(v.k) : ""));
+            return out;
+          },
+          // 오른쪽 위 표 (메모 §4): 장세 · 지금 이격(1년 중 상위 몇 %) · 찬 칸 · 평단 · 확정 손익 · 진짜 본절 · 끝내기까지
+          panel(i) {
+            if (!last[i]) return null;
+            const v = calc && usable() && !note ? viewAt(i) : null;
+            const rg = v ? (calc.regs[v.k] ?? null) : null;
+            const rows = [
+              { label: "장세", value: dailyWait ? "일봉 읽는 중" : regName(rg), color: regColor(rg), bold: true, tip: "자기 일봉 EMA50·200, 전날까지 끝난 일봉으로\n강세 = 종가와 EMA50이 둘 다 EMA200 위 · 약세 = 둘 다 아래 · 그 밖 = 전환\n강세 롱 · 약세 숏 = 추세 판 (진하게) · 반대와 전환 = 역추세 판 (흐리게 · 조심 규칙)" },
+              { label: "지금 이격", value: v ? gapText(v) : note || "—", color: "#c9ced6", bold: true, tip: "4시간봉 VWMA 100에서 지금 가격이 몇 % 떨어져 있나, 그게 이 종목 지난 1년 4시간봉 중 상위 몇 %인가\n상위 20 %보다 멀어지는 4시간봉에서 판이 시작돼요 (설정에서 30 · 40 %)\n들어갈지는 직접 정해요" },
+            ];
+            const x = roundAtView(v);
+            const open = x && (x.run.end == null || x.run.end > v.k);
+            let summary;
+            if (!v) summary = note || "—";
+            else if (open) {
+              const { r, run } = x;
+              const be = VR.trueBreakeven(run);
+              const px = last[i].c;
+              const lim = (D.base + D.res) * Hc[r.i].c;
+              rows.push(
+                { label: "판", value: `${r.d > 0 ? "▲ 롱" : "▼ 숏"} · ${VR.VR_KIND[r.kind]}${r.kind === "trend" ? "" : " ⚠ 조심"} · ${v.k - r.i}봉째 (4시간)`, color: r.d > 0 ? upColor() : downColor(), tip: r.kind === "trend" ? VR_SCORE.trend : `역추세 · 전환 판 = 대응 없이 기본 5칸만, 끝내기 = 대응 자리\n${VR_SCORE.counter}` },
+                { label: "찬 칸", value: `${run.filled.map((b, k) => (b ? NUM[k] : "")).join("")} / 5${run.resIn ? " + 대응 5" : ""} (${run.q}개)`, color: ENTRY, tip: "기본 5칸 (1개씩) + 대응 5개 = 한도 10개\n①은 판이 시작된 4시간봉 종가, ②~⑤는 그 가격에 닿을 때" },
+                { label: "평단", value: f(run.avg), color: ENTRY },
+                { label: "확정 손익", value: run.trims.length ? `${pctText((run.real / lim) * 100, 2)} (빼기 ${run.trims.length}번, 한도 대비)` : "없음", color: run.real < 0 ? STOP : "#c9ced6", tip: "대응 5개를 빼서 이미 확정한 손익 (수수료 빼기 전, 한도 10개 대비)" },
+                { label: "진짜 본절", value: be == null ? "—" : f(be), color: "#c9ced6", tip: "확정 손익까지 넣은 본전 가격 = 평단 − 방향 × 확정 손익 ÷ 남은 수량 (수수료 빼기 전)" },
+                { label: "끝내기까지", value: `${f(run.PX)} (${pctText(((run.PX - px) / px) * 100, 1)})`, color: STOP, tip: r.kind === "trend" ? "끝내기 = 1년 상위 1 % 너머 (상위 1 % + (상위 1 % − 상위 5 %))에 닿으면 전부 정리\n판이 시작될 때 가격으로 박아서 안 움직여요" : "역추세 · 전환 판의 끝내기 = 대응 자리 (상위 1 %)" }
+              );
+              summary = `${r.d > 0 ? "▲ 롱" : "▼ 숏"} 판 · ${run.base}칸${run.resIn ? " + 대응" : ""} · 익절 VWMA ${f(calc.vw[v.k])}`;
+            } else {
+              const L = v.rank ? VR.ladderAt(v.rank, startQ) : null;
+              if (L) rows.push({ label: "판 시작 자리", value: `±${L.s.toFixed(1)}% (상위 ${startPct}%)`, color: "#c9ced6", tip: "이 이격을 넘어서는 4시간봉 종가에서 판이 시작돼요 (아래로 = 롱, 위로 = 숏)" });
+              rows.push({ label: "판", value: x ? roundText(x, v) : "아직 없음", color: MUTE });
+              summary = `${regName(rg)} · 지금 이격 ${gapText(v)} · 판 없음`;
+            }
+            return { title: "거가중 순환매", sub: "4시간 VWMA 100", rows, summary, sumTip: "판 · 지금 이격 한 줄 (사라·팔아라가 아니에요)\n레버리지 1배로 한도 10개를 잡아야 버텨요 (채점에서 가장 크게 물림 −30 ~ −38 %)", foot: "끝난 4시간봉 · BTC · ETH로 채점 · 수수료 뺀 뒤" };
+          },
+        };
+      },
+    },
+
     // ── 공통 1. 손익 계획선 ──
     rplan: {
       short: "계획선",
@@ -2375,4 +2744,4 @@ export function guideIndicators(T) {
 }
 
 /** 지표 창 순서 (맨 위에 모아서 보여 준다) */
-export const GUIDE_ORDER = ["rplan", "regime", "sixma", "pull20", "setup50", "pistol", "lshape", "vwapswing", "barread", "autofib", "hlpct", "nanyotti", "wonyotti", "wanbro", "cycleset"];
+export const GUIDE_ORDER = ["rplan", "regime", "sixma", "pull20", "setup50", "pistol", "lshape", "vwapswing", "barread", "autofib", "hlpct", "nanyotti", "wonyotti", "wanbro", "cycleset", "vwrot"];

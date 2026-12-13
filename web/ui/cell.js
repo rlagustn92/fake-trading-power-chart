@@ -145,6 +145,7 @@ export function createCell(env, cc) {
   let decimals = 2;
   const htfCache = new Map(); // 다른 봉 기준 지표의 상위 봉: "봉|가격 기준|프리·애프터" → {bars, from, to, live}
   const htfLoading = new Set();
+  const htfBack = new Map(); // 상위 봉 t → 지표가 바란 '첫 봉 앞으로 상위 봉 몇 개' (0.63.0 거가중 순환매: 4시간봉 1년 순위에 2,300개 넘게)
 
   const daily = () => isDailyTf(tf);
   const basis = () => cc.basis ?? cfg.chart.price_basis ?? "split";
@@ -518,9 +519,10 @@ export function createCell(env, cc) {
     },
     /** 다른 봉 기준 지표용 상위 봉 t. 저장소에서 읽은 것 + 맨 끝은 이 칸 봉을 직접 묶어서 실시간으로 (QA N2).
      *  과거 구간을 보면 그 구간을 다시 읽는다 (QA N7). 처음에는 null → 읽고 나서 다시 그린다 */
-    htf(t) {
+    htf(t, back = 0) {
+      if (back > (htfBack.get(t) ?? 0)) htfBack.set(t, back); // 더 많이 바라면 한 번 더 읽는다 (적게 바라는 지표는 그대로 1,200개)
       const c = htfCache.get(htfCacheKey(t));
-      if (!c || !htfCovers(c)) loadHtf(t);
+      if (!c || !htfCovers(c, t)) loadHtf(t);
       return c ? withHtfTail(c.bars, t) : null;
     },
     /** 지금 봉 시각 → 상위 봉 t의 시각과 비교할 값 (상위 봉마다 따로 — 일봉은 날짜, 15분은 시각. QA N1) */
@@ -609,9 +611,9 @@ export function createCell(env, cc) {
 
   const htfCacheKey = (t) => `${t}|${basis()}|${ext() ? 1 : 0}`;
   /** 읽어 둔 상위 봉이 지금 차트 범위를 덮는지 (읽은 "범위"로 본다 → 저장소에 더 옛 자료가 없어도 또 읽지 않는다) */
-  function htfCovers(c) {
+  function htfCovers(c, t) {
     if (!bars.length) return true;
-    return c.from <= bars[0].t && (c.live || c.to >= bars[bars.length - 1].t);
+    return c.from <= bars[0].t && (c.back ?? 0) >= (htfBack.get(t) ?? 0) && (c.live || c.to >= bars[bars.length - 1].t);
   }
 
   async function loadHtf(t) {
@@ -624,7 +626,8 @@ export function createCell(env, cc) {
     const last = bars[bars.length - 1]?.t ?? now;
     // 일·주봉은 늘 전부 읽는다. 분봉은 이 칸 봉 범위 + 앞쪽으로 상위 봉 약 250개(지표가 왼쪽에서 끊기지 않게, 달력 기준이라 넉넉히)
     const all = isDailyTf(t) && info.kind !== "perp";
-    const after = all ? -Infinity : first - 1200 * TF_SEC[t];
+    const back = all ? Infinity : Math.max(1200, htfBack.get(t) ?? 0);
+    const after = all ? -Infinity : first - back * TF_SEC[t];
     try {
       const s = await loadSeries(info, t, all ? { basis: basis(), ext: ext() } : { basis: basis(), ext: ext(), after, limit: Math.min(60000, Math.ceil((last - after) / TF_SEC[t]) + 50) });
       if (my !== token) return;
@@ -632,7 +635,7 @@ export function createCell(env, cc) {
       // 0.16.0: 전에는 리플레이 중에도 live로 남겨서, 리플레이를 다시 시작하거나 끝낸 뒤 이 옛 자료를 계속 써 선이 옛 값에 멈췄다
       // (시험: BTC 5분봉 "15분 20" = 63,030 · 지금 가격 78,000. 예전 "기준 봉" SMA도 같았다)
       const lastHtf = s.bars.length ? s.bars[s.bars.length - 1].t + TF_SEC[t] : last;
-      htfCache.set(key, { bars: s.bars, from: after, to: Math.max(last, lastHtf), live: all || (!replay && !windowed) });
+      htfCache.set(key, { bars: s.bars, from: after, to: Math.max(last, lastHtf), live: all || (!replay && !windowed), back });
       renderIndicators(0);
       paintLegend(); // 범례가 "—"로 남지 않게 (QA N10)
       if (info.kind === "perp" || (info.intraday === "yahoo" && !isDailyTf(t))) fetchHtf(t, key, my);
