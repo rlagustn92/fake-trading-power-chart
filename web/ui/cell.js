@@ -146,6 +146,7 @@ export function createCell(env, cc) {
   const htfCache = new Map(); // 다른 봉 기준 지표의 상위 봉: "봉|가격 기준|프리·애프터" → {bars, from, to, live}
   const htfLoading = new Set();
   const htfBack = new Map(); // 상위 봉 t → 지표가 바란 '첫 봉 앞으로 상위 봉 몇 개' (0.63.0 거가중 순환매: 4시간봉 1년 순위에 2,300개 넘게)
+  const htfStart = new Map(); // "종목|상위 봉 기억 키" → 읽은 상위 봉이 그 종목의 맨 처음부터인가 (0.65.0 거가중 순환매 짧은 기록, deepHtf)
 
   const daily = () => isDailyTf(tf);
   const basis = () => cc.basis ?? cfg.chart.price_basis ?? "split";
@@ -525,6 +526,8 @@ export function createCell(env, cc) {
       if (!c || !htfCovers(c, t)) loadHtf(t);
       return c ? withHtfTail(c.bars, t) : null;
     },
+    /** 0.65.0: 앞으로 1,200개 넘게 바란 상위 봉 t가 바란 만큼 못 미치고, 그 앞은 거래소에도 없다 (상장일부터 다 읽음) → 지표가 있는 기록으로 계산해도 된다 */
+    htfStart: (t) => htfStart.get(`${info?.id}|${htfCacheKey(t)}`) === true,
     /** 지금 봉 시각 → 상위 봉 t의 시각과 비교할 값 (상위 봉마다 따로 — 일봉은 날짜, 15분은 시각. QA N1) */
     htfKeyOf: (t) => (isDailyTf(t) && !daily() ? (x) => periodOf(t, localDay(info.dayTz, x)) : (x) => x),
     /** 💰 모의매매 수수료·미끄러짐 설정 (0.54.0 자동 박스 손익비가 같은 값으로 본전 승률을 잰다) */
@@ -638,6 +641,7 @@ export function createCell(env, cc) {
       htfCache.set(key, { bars: s.bars, from: after, to: Math.max(last, lastHtf), live: all || (!replay && !windowed), back });
       renderIndicators(0);
       paintLegend(); // 범례가 "—"로 남지 않게 (QA N10)
+      if (back > 1200 && !all) deepHtf(t, key, my, after, s.bars);
       if (info.kind === "perp" || (info.intraday === "yahoo" && !isDailyTf(t))) fetchHtf(t, key, my);
     } catch (e) {
       console.warn("[cell] 기준 봉 읽기 실패", e);
@@ -662,6 +666,33 @@ export function createCell(env, cc) {
         paintLegend();
       })
       .catch(() => {});
+  }
+
+  /**
+   * 0.65.0 (OKX 앞쪽 봉 버그): 지표가 상위 봉을 1,200개보다 많이 바랐는데 (거가중 순환매 4시간봉 2,700개) 저장소 앞이 모자라면
+   * 바이낸스 · OKX는 거래소에서 바란 시각까지 더 옛 봉을 받는다 (main.js reachHtf). 전에는 저장된 것만 읽어서, 처음에 봉 종류마다
+   * 1,500개(4시간봉 약 250일)만 받는 OKX는 1년 순위가 영영 안 나왔다 (차트를 뒤로 밀거나 📥를 눌러야 했다).
+   * 더 받은 게 있으면 다시 읽는다. 그 앞이 거래소에도 없으면(상장일) htfStart = true → 지표가 있는 기록으로 계산한다.
+   * 더 받을 수 없는 곳(주식 · 하이퍼리퀴드)은 읽은 기록 전체가 1년이 안 될 때만 true (몇 년치 종목은 그대로)
+   */
+  function deepHtf(t, key, my, after, hb) {
+    const sk = `${info.id}|${key}`;
+    if (hb.length && hb[0].t <= after + 2 * TF_SEC[t]) return void htfStart.set(sk, false); // 바란 만큼 있다
+    const young = hb.length > 0 && hb[hb.length - 1].t - hb[0].t < 365 * DAY;
+    Promise.resolve(env.reachHtf ? env.reachHtf(info, t, after) : null)
+      .then((r) => {
+        if (my !== token) return;
+        if (r?.n) {
+          htfCache.delete(key);
+        } else {
+          const start = r ? r.start : young;
+          if (start === htfStart.get(sk)) return;
+          htfStart.set(sk, start);
+        }
+        renderIndicators(0);
+        paintLegend();
+      })
+      .catch((e) => console.warn("[cell] 지표용 옛 봉 받기 실패", e));
   }
 
   /** 상위 봉 맨 끝(지금 만들어지는 봉)부터는 이 칸 봉을 직접 묶어서 바꾼다 → 실시간으로 움직인다 */
@@ -1378,7 +1409,8 @@ export function createCell(env, cc) {
     );
     if (fold) return panelEl.replaceChildren(head);
     const rows = pn.rows.map((r) => h("div.ip-row", { "data-tip-text": r.tip ?? "" }, h("span.ip-l", r.label), h(`span.ip-v${r.bold ? ".b" : ""}`, { style: `color:${r.color ?? "#e8eaed"}` }, r.value)));
-    panelEl.replaceChildren(head, pn.summary ? h("div.ip-sum", { "data-tip-text": pn.sumTip ?? "표 9줄을 합친 한 줄 요약이에요\n사라·팔아라가 아니라 지금 상황이에요" }, pn.summary) : null, ...rows, pn.foot ? h("div.ip-foot", pn.foot) : null);
+    // pn.warn (0.65.0): 표 맨 아래 경고 한 줄 (줄바꿈 됨, 주황)
+    panelEl.replaceChildren(head, pn.summary ? h("div.ip-sum", { "data-tip-text": pn.sumTip ?? "표 9줄을 합친 한 줄 요약이에요\n사라·팔아라가 아니라 지금 상황이에요" }, pn.summary) : null, ...rows, pn.warn ? h("div.ip-warn", pn.warn) : null, pn.foot ? h("div.ip-foot", pn.foot) : null);
   }
 
   /** 장이 닫힌 시간: 무기한선물로 본 24시간 추정가를 주황 점선으로 (SPEC §2.6) */

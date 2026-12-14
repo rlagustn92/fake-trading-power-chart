@@ -55,13 +55,18 @@ export const quantile = (sorted, q) => sorted[Math.ceil(q * sorted.length) - 1];
 /** x가 정렬된 1년 |이격| 중 상위 몇 %인가 = x보다 큰 값의 몫 × 100 (0 = 1년 중 가장 멂) */
 export const upperPct = (sorted, x) => (sorted.length ? ((sorted.length - upperIdx(sorted, x)) / sorted.length) * 100 : null);
 
+/** 짧은 기록 (0.65.0): 1년이 안 찬 종목은 이격 값이 이만큼 모이면 있는 것만으로 순위를 낸다 (4시간봉 100개 = 코인 약 17일) */
+export const VR_MIN = 100;
+
 /**
  * 1년 칸 (순수, 앞 봉만): 봉 i의 창 = 시각이 [t_i − 1년, t_i)인 봉들의 |g| (위 · 아래 합쳐서). 봉 수가 아니라 시간이라
  * 코인(24시간)은 4시간봉 2,190개 = 채점과 같고, 주식 정규장(하루 2개)은 약 500개다.
  * 창이 꽉 찬 때만 = g가 있는 첫 봉이 t_i − 1년보다 앞이거나 같고, 창 안에 빈 g가 없을 때. 그 밖 null (1년 안 된 종목은 칸 없음)
- * @returns 봉마다 null | {0.6, 0.7, 0.8, 0.95, 0.99 → 분위수(%), m(창 봉 수)}
+ * min > 0 (0.65.0, 기록이 상장 무렵부터일 때만 지표가 준다): 창이 아직 1년이 안 차도 g가 있는 첫 봉부터 i 앞까지 값이 min개 이상이면
+ *   그것만으로 칸을 낸다 ({short: true}). 1년이 차는 봉부터는 위와 똑같다. min = 0(기본)이면 0.63.0과 한 글자도 안 다르다
+ * @returns 봉마다 null | {0.6, 0.7, 0.8, 0.95, 0.99 → 분위수(%), m(창 봉 수), short(짧은 기록일 때만 true)}
  */
-export function yearRanks(bars, g, { year = VR_DEF.year, qs = VR_QS } = {}) {
+export function yearRanks(bars, g, { year = VR_DEF.year, qs = VR_QS, min = 0 } = {}) {
   const n = bars.length;
   const out = new Array(n).fill(null);
   const win = [];
@@ -82,9 +87,14 @@ export function yearRanks(bars, g, { year = VR_DEF.year, qs = VR_QS } = {}) {
       lo++;
     }
     if (first < 0 && g[i] != null) first = i;
-    if (first < 0 || first >= i || bars[first].t > from || nulls > 0 || !win.length) continue;
+    if (first < 0 || first >= i || !win.length) continue;
+    const full = bars[first].t <= from;
+    // 짧은 창 = [첫 g 봉, i): 창 앞쪽의 빈 g(VWMA가 아직 없던 봉, 모두 첫 g 봉 앞)는 빈 곳으로 치지 않는다
+    if ((full ? nulls : nulls - Math.max(0, first - lo)) > 0) continue;
+    if (!full && !(min > 0 && win.length >= min)) continue;
     const r = { m: win.length };
     for (const q of qs) r[q] = quantile(win, q);
+    if (!full) r.short = true;
     out[i] = r;
   }
   return out;

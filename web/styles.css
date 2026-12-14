@@ -200,6 +200,7 @@ button.icon.on { background: var(--primary); border-color: var(--primary); }
 .ip-v { text-align: right; overflow: hidden; text-overflow: ellipsis; }
 .ip-v.b { font-weight: 700; }
 .ip-foot { padding: 3px 10px 0; color: #77808b; font-size: 11px; text-align: center; white-space: nowrap; }
+.ip-warn { padding: 3px 10px 0; border-top: 1px solid rgba(255, 255, 255, 0.05); color: #f5a742; font-size: 12px; line-height: 1.4; }
 
 /* ── 관심종목 ── */
 .sb-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid var(--line); }

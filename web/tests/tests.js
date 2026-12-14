@@ -2237,6 +2237,81 @@ section("거가중 순환매 (0.63.0)");
     check("짚은 봉의 1년 창 (지금 이격 순위용) = 1년 칸의 창", [w5.length, VR.quantile(w5, 0.8)], [ranks[300].m, ranks[300][0.8]]);
   }
 
+  // 0.65.0 짧은 기록 (회의 메모 2026-12-14 순환매짧은기록 §2): min을 주면 1년이 안 찬 봉도 첫 이격 봉부터 그 앞까지로 (min개 이상).
+  // 1년이 찬 봉은 min 없을 때와 한 글자도 같다 (= 1년치가 있는 BTC는 0.63.0 그대로)
+  {
+    const r = rnd(31);
+    const yr = 150 * H4;
+    const tb = Array.from({ length: 400 }, (_, i) => ({ t: i * H4 }));
+    const gg = tb.map((_, i) => (i < 20 || i === 300 ? null : (r() - 0.5) * 20));
+    const base = VR.yearRanks(tb, gg, { year: yr });
+    const sh = VR.yearRanks(tb, gg, { year: yr, min: 50 });
+    let bad = 0;
+    let same = 1;
+    let shorts = 0;
+    for (let i = 0; i < tb.length; i++) {
+      if (base[i]) {
+        if (JSON.stringify(base[i]) !== JSON.stringify(sh[i])) same = 0;
+        continue;
+      }
+      const ks = [];
+      for (let k = 20; k < i; k++) ks.push(k);
+      const ok = !(tb[20].t <= tb[i].t - yr) && ks.length >= 50 && ks.every((k) => gg[k] != null);
+      const w = ok ? ks.map((k) => Math.abs(gg[k])).sort((a, b) => a - b) : null;
+      const want = w ? VR.VR_QS.map((q) => w[Math.ceil(q * w.length) - 1]).concat(w.length, 1) : null;
+      const got = sh[i] ? VR.VR_QS.map((q) => sh[i][q]).concat(sh[i].m, sh[i].short ? 1 : 0) : null;
+      if (got) shorts++;
+      if (JSON.stringify(got) !== JSON.stringify(want)) bad++;
+    }
+    check("짧은 기록 (min 50): 1년이 찬 봉은 min 없을 때와 똑같다 · 안 찬 봉 = 첫 이격 봉(20)부터 직접 줄 세운 값 (short) · 70번 봉부터 · 1년 칸은 그대로 170번부터 · 짧은 칸 100개", [same, bad, sh.findIndex(Boolean), base.findIndex(Boolean), shorts, base.some((x) => x?.short) ? 1 : 0], [1, 0, 70, 170, 100, 0]);
+    check("기본 최소 개수 = 이격 100개 (4시간봉 100개)", VR.VR_MIN, 100);
+  }
+
+  // 0.65.0 짧은 기록 그리기: 가짜 4시간봉 칸. htfStart = 읽은 4시간봉이 그 종목의 맨 처음부터 (cell.js deepHtf)
+  {
+    const { INDICATORS: IND, withDefaults: wd } = await import("../indicators/index.js");
+    const r = rnd(41);
+    const mkH = (n) => {
+      let c = 100;
+      return Array.from({ length: n }, (_, i) => {
+        const o = c;
+        c = Math.max(5, c * (1 + (r() - 0.5) * 0.05));
+        return { t: i * H4, o, h: Math.max(o, c) * 1.005, l: Math.min(o, c) * 0.995, c, v: 100 + r() * 100 };
+      });
+    };
+    const dOf = (H) => {
+      const d = [];
+      for (const b of H) {
+        const k = Math.floor(b.t / 86400) * 86400;
+        if (!d.length || d[d.length - 1].t !== k) d.push({ ...b, t: k });
+        else Object.assign(d[d.length - 1], { h: Math.max(d[d.length - 1].h, b.h), l: Math.min(d[d.length - 1].l, b.l), c: b.c });
+      }
+      return d;
+    };
+    const mk = () => ({ data: [], setData(d) { this.data = d; }, update(pt) { this.data.push(pt); }, createPriceLine() {}, applyOptions() {} });
+    const draw = (H, start) => {
+      const D = dOf(H);
+      const ctx = { tf: "4h", decimals: 2, replaying: false, replayEnd: null, info: { volume: true }, time: (t) => t, fmt: (v) => (v == null ? "—" : v.toFixed(2)), addLine: mk, attach() {}, setMarkers() {}, htf: (t) => (t === "4h" ? H : t === "1D" ? D : null), htfKeyOf: () => (x) => x, htfStart: () => start };
+      const hd = IND.vwrot.make(ctx, wd({ id: "vwrot" }));
+      hd.render(H, 0);
+      const i = H.length - 1;
+      return { pn: hd.panel(i), lg: JSON.stringify(hd.legend(i)), lines: hd.series.map((s) => s.data.filter((x) => x.value != null).length) };
+    };
+    // 글자 비교 (틀리면 얻은 값을 이름 뒤에 보여 준다)
+    const same = (name, got, want) => {
+      const ok = JSON.stringify(got) === JSON.stringify(want);
+      check(ok ? name : `${name} — 얻음 ${JSON.stringify(got)}`, [ok ? 1 : 0], [1]);
+    };
+    const H43 = mkH(260); // 43일치 (VWMA 100 → 이격 160개)
+    const a = draw(H43, true);
+    const gapRow = a.pn?.rows.find((x) => x.label === "지금 이격")?.value ?? "";
+    same("짧은 기록 켬 (43일치): 표 '지금 이격 … = 26일 중 상위 n%' · 표 맨 아래 ⚠ 한 줄 · 범례도 'N일 중' · 순위 선이 그려짐", [/= 26일 중 상위/.test(gapRow) ? 1 : 0, a.pn?.warn ?? "", /일 중 상위/.test(a.lg) ? 1 : 0, a.lines[1] > 0 ? 1 : 0], [1, "⚠ 1년치가 없어 26일치로 계산 · 기록이 짧을수록 순위가 덜 믿을 만해요", 1, 1]);
+    const b = draw(H43, false);
+    same("짧은 기록 꺼짐 (맨 처음부터가 아님 = 몇 년치 종목이 덜 읽힌 때): 0.63.0처럼 안내만 · 경고 줄 없음 · 순위 선 없음", [b.pn?.summary ?? "", b.pn?.warn ?? null, b.lines[1]], ["4시간봉 1년치가 필요해요 (지금 26일)", null, 0]);
+    same("짧은 기록인데 이격이 100개보다 적음 (25일치): '4시간봉이 더 필요해요 (지금 25일치 · 약 9일 더)'", draw(mkH(150), true).pn?.summary ?? "", "4시간봉이 더 필요해요 (지금 25일치 · 약 9일 더)");
+    same("VWMA도 아직 없음 (8일치): '지금 8일치 · 약 25일 더'", draw(mkH(50), true).pn?.summary ?? "", "4시간봉이 더 필요해요 (지금 8일치 · 약 25일 더)");
+  }
+
   // 미래 안 봄: 판 찾기를 자른 봉으로 다시 해도 그 앞에서 끝난 판은 똑같다
   {
     const r = rnd(23);

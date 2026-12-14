@@ -33,7 +33,7 @@ import { startEventAlerts } from "./core/events.js";
 import { maybeWelcome } from "./ui/welcome.js";
 import { normalizeInput, describe, preferLive } from "./core/symbols.js";
 import { createTrading } from "./trade/panel.js";
-import { canBackfill, canToss, ensureMinutes, fetchOlder, probeToss, reachBack } from "./trade/history.js";
+import { canBackfill, canToss, ensureMinutes, fetchOlder, probeToss, reachBack, reachTo } from "./trade/history.js";
 import { baseTf } from "./core/intraday.js";
 import { setCandleStyle } from "./core/colors.js";
 import { startKis } from "./flow/kis.js";
@@ -208,6 +208,19 @@ const grid = createGrid($("#grid"), {
       return n;
     } finally {
       j.done();
+    }
+  },
+  // 0.65.0: 지표가 상위 봉을 1,200개보다 많이 바랄 때 (거가중 순환매 4시간봉) 바이낸스 · OKX는 그 시각까지 거래소에서 더 옛 봉을 받는다
+  // → {n, start(그 앞은 거래소에도 없음)}. 다른 곳(주식 · 하이퍼리퀴드)은 null (칸이 읽은 기록만 본다)
+  reachHtf: async (info, tf, t) => {
+    if (!canBackfill(info)) return null;
+    let j = null;
+    try {
+      const r = await reachTo(info, tf, t, { onStart: () => (j = data.job(`받는 중 ${info.label} ${TF_NAME[tf]}봉 (지표에 쓸 옛 봉)`)) });
+      if (r.n) trading?.paintData(); // 💰 "차트 봉 ○○부터"를 새로
+      return r;
+    } finally {
+      j?.done();
     }
   },
   // 왼쪽 끝 = 받을 수 있는 가장 옛날 → 왜 거기서 끝나는지 한 번 알린다 (받기가 안 되는 줄 알고 헷갈리지 않게)

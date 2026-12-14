@@ -89,6 +89,38 @@ export async function reachBack(info, tf, t, { maxCalls = 30 } = {}) {
 }
 
 /**
+ * 저장된 가장 옛 봉이 t보다 뒤면 거래소에서 t까지(또는 상장일까지) 더 받는다 (0.65.0, Binance · OKX). 지표가 상위 봉을 1,200개보다 많이 바랄 때
+ * (거가중 순환매 4시간봉 2,700개, cell.js deepHtf). OKX는 처음에 봉 종류마다 1,500개(4시간봉 약 250일)만 받아서 1년 순위가 안 나왔다.
+ * 상장일까지 왔으면(메타 listed) 거래소에 묻지 않는다. 같은 종목 · 봉은 한 번에 하나만 (칸 여럿이 같이 불러도).
+ * onStart = 실제로 받기 시작할 때 한 번. 반환 {n(새로 받은 봉 수), start(저장소가 t에 못 미치고 그 앞은 거래소에도 없음 = 상장일부터 다 있음)}
+ */
+const reachJobs = new Map();
+export function reachTo(info, tf, t, { maxCalls = 10, onStart = null } = {}) {
+  const k = `${info.id}|${tf}`;
+  const prev = reachJobs.get(k);
+  if (prev) return prev; // 받는 중인 것을 같이 기다린다 (받은 게 있으면 그 칸도 다시 읽게 n 그대로)
+  const p = reachToNow(info, tf, t, maxCalls, onStart).finally(() => reachJobs.delete(k));
+  reachJobs.set(k, p);
+  return p;
+}
+async function reachToNow(info, tf, t, maxCalls, onStart) {
+  if (!canBackfill(info) || !EX(info).TF[tf] || !TF_SEC[tf]) return { n: 0, start: false };
+  const listed = async () => (await db.metaGet(`${info.id}|${tf}|listed`)) === 1;
+  let n = 0;
+  for (let i = 0; i < maxCalls; i++) {
+    const r = await db.range(info.id, tf);
+    if (!r) return { n, start: false };
+    if (r.first <= t) return { n, start: false };
+    if (await listed()) return { n, start: true };
+    if (i === 0) onStart?.();
+    const added = await fetchOlder(info, tf, Math.max(1, Math.min(3, Math.ceil((r.first - t) / TF_SEC[tf] / PAGE))));
+    n += added;
+    if (!added) return { n, start: await listed() };
+  }
+  return { n, start: false };
+}
+
+/**
  * from~to 1분봉이 저장돼 있게 (Binance만): 차트를 뒤로 밀어 고른 옛날 구간에서 리플레이할 때, 재생하다 받아 둔 끝에 닿을 때.
  * 1분봉이 없으면 체결을 1분봉으로 볼 수 없다. 거의 다 있으면 받지 않는다. 반환: 새로 받은 봉 수
  */
