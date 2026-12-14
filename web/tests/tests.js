@@ -397,14 +397,14 @@ check("XIRR: 1년 뒤 10% → 10%", xirr([[0, -1000], [365 * day, 1100]]), 0.1, 
       const nhd = IND.nanyotti.make(mkCtx("5m"), wd({ id: "nanyotti" }));
       nhd.render(rw, 0);
       const pn = nhd.panel(rw.length - 1);
-      check("나뇨띠 지표: 표 9줄 순서 (현재 추세 … 가까운 영역) + 한 줄 요약", [pn?.rows.map((r) => r.label).join("|") === "현재 추세|큰 시간봉|프랙탈|구름 이격|2·4·6·8|시장 활동|관찰 기준|매물영역|가까운 영역", !!pn?.summary].map(yes), [1, 1]);
+      check("나뇨띠 지표: 표 순서 (현재 추세 … 가까운 영역 + 익절 목표 — 0.67.0부터 기본 켬이라 10줄) + 한 줄 요약", [pn?.rows.map((r) => r.label).join("|") === "현재 추세|큰 시간봉|프랙탈|구름 이격|2·4·6·8|시장 활동|관찰 기준|매물영역|가까운 영역|익절 목표", !!pn?.summary].map(yes), [1, 1]);
       // ── 0.66.0 나뇨띠 앞쪽 구름 · 익절 목표 ──
       const t1 = CB.cloudTarget(40, -4.75, 66.75, 49.5);
       const t2 = CB.cloudTarget(90, 3, 66.75, 49.5);
       check("익절 목표: 구름 아래 2 ATR 넘게 = 롱 · 구름 아래 끝 · 거리 % / 위 = 숏 · 구름 위 끝 / 2 ATR 안 · 이격 없음 · 구름 없음 = 없음", [yes(t1?.side === "long"), t1?.price, t1?.pct, yes(t1?.edge === "구름 아래 끝"), yes(t2?.side === "short"), t2?.price, yes(t2?.edge === "구름 위 끝"), yes(CB.cloudTarget(60, -1.99, 66.75, 49.5) === null), yes(CB.cloudTarget(60, null, 66.75, 49.5) === null), yes(CB.cloudTarget(40, -2, null, 49.5) === null)], [1, 49.5, 23.75, 1, 1, 66.75, 1, 1, 1, 1]);
       const { NYT_TP } = await import("../indicators/guides.js");
       const nyMk = (params) => IND.nanyotti.make(mkCtx("3m"), wd({ id: "nanyotti", params }));
-      check("나뇨띠 오른쪽 여백: 기본 26칸 (앞쪽 구름 켬) · 앞쪽 구름 끔 / 여백 넓히기 끔 / 구름 선 끔 = 안 늘림 · 익절 목표는 채점 불합격이라 기본 끔", [nyMk({}).rightPad, nyMk({ ahead: false }).rightPad, nyMk({ pad: false }).rightPad, nyMk({ cloud: false }).rightPad, yes(NYT_TP.pass), yes(wd({ id: "nanyotti" }).params.tp)], [26, 0, 0, 0, 0, 0]);
+      check("나뇨띠 오른쪽 여백: 기본 26칸 (앞쪽 구름 켬) · 앞쪽 구름 끔 / 여백 넓히기 끔 / 구름 선 끔 = 안 늘림 · 익절 목표는 채점 불합격이지만 보기용이라 기본 켬 (0.67.0)", [nyMk({}).rightPad, nyMk({ ahead: false }).rightPad, nyMk({ pad: false }).rightPad, nyMk({ cloud: false }).rightPad, yes(NYT_TP.pass), yes(wd({ id: "nanyotti" }).params.tp)], [26, 0, 0, 0, 0, 1]);
       // lin (종가 = 봉 번호, 고가 +1 · 저가 −1, ATR 2): 봉 i 자리 구름 A = i − 33.25 · B = i − 50.5 → 늘 구름 위로 크게 벌어짐 → 숏 목표 = 다음 봉 자리 구름 위 끝
       const nyT = nyMk({ tp: true });
       nyT.render(lin, 0);
@@ -987,6 +987,108 @@ section("모의매매 체결 규칙 (기획서 §6·§12)");
   E.reduce(pq, 0.051, 101, "close", rl);
   E.reduce(pq, 0.012, 101, "close", rl);
   check("나눠 정리한 기록의 수량에 소수 찌꺼기가 없다 (0.102)", E.close(pq, { price: 101, why: "close", t: 60, sym: "T", r: rl }).qty === 0.102 ? 1 : 0, 1);
+
+  // 0.67.0 체결 기록 (fills): 기록만 하고 평단·개수·손익·청산가는 그대로
+  {
+    const rf = E.rules({ fee_taker: 0.09, fee_maker: 0.03, slip: 0.01, max_lev: 20 });
+    const ops = (p) => {
+      const a = E.add(p, { price: 110, margin: 100, lev: 10, tick: 0.01, r: rf, t: 600 });
+      const n = E.reduce(p, 4, 105, "close", rf, 1200);
+      p.liq = E.liqPrice(p, rf);
+      const rec = E.close(p, { price: 108, why: "tp", t: 1800, sym: "T", r: rf });
+      return { a, n, rec };
+    };
+    const pA = E.open({ side: 1, price: 100, margin: 100, lev: 10, t: 0, tick: 0.01, r: rf });
+    const pB = structuredClone(pA);
+    delete pB.fills; // 옛 포지션 (fills 없음)
+    const strip = (o) => JSON.stringify({ ...o, fills: undefined });
+    const is = (v, want) => (v === want ? 1 : 0); // check는 숫자만 비교한다
+    check("체결 기록: 진입 1건 (10배 롱 · 미끄러짐 → 100.01 · 9.999개 · 시장가 수수료)", [pA.fills.length, is(pA.fills[0].kind, "진입"), pA.fills[0].qty, pA.fills[0].px, pA.fills[0].t, pA.fills[0].fee], [1, 1, 9.999, 100.01, 0, 100.01 * 9.999 * 0.0009], 1e-9);
+    const mid = structuredClone(pA);
+    E.add(mid, { price: 110, margin: 100, lev: 10, tick: 0.01, r: rf, t: 600 });
+    const midOld = structuredClone(pB);
+    E.add(midOld, { price: 110, margin: 100, lev: 10, tick: 0.01, r: rf, t: 600 });
+    check("분할 매수 뒤 평단·개수·증거금·수수료·청산가가 fills 없는 옛 포지션과 똑같다", strip(mid) === strip(midOld) ? 1 : 0, 1);
+    const oA = ops(pA);
+    const oB = ops(pB);
+    check("털기·전부 정리까지 똑같다: 더 산 개수 · 일부 정리 손익 · 기록 (fills만 빼고)", [oA.a, oA.n, strip(oA.rec) === strip(oB.rec) ? 1 : 0], [oB.a, oB.n, 1], 1e-12);
+    const fA = oA.rec.fills;
+    check("기록의 체결 목록: 진입 · 추가 · 정리 · 정리(익절) — 시각 0 · 600 · 1200 · 1800, 정리 개수 합 = 기록 개수, 정리 손익 합 = 기록 손익", [is(fA.map((f) => f.kind).join(","), "진입,추가,정리,정리"), is(fA.map((f) => f.t).join(","), "0,600,1200,1800"), is(fA[3].why, "tp"), +(fA[2].qty + fA[3].qty).toFixed(3), fA[2].net + fA[3].net], [1, 1, 1, oA.rec.qty, oA.rec.net], 1e-9);
+    check("옛 포지션에 더 사면: 지금까지를 평단으로 1건(old) + 추가 1건", [midOld.fills.length, midOld.fills[0].old ? 1 : 0, midOld.fills[0].qty, is(midOld.fills[1].kind, "추가")], [2, 1, 9.999, 1]);
+    const oldRec = { side: 1, qty: 2, entry: 100, exit: 101, t0: 10, t1: 70, net: 1.5, why: "tp" };
+    const fo = E.fillsOf(oldRec);
+    check("fills 없는 옛 기록: 진입 1건(평단) + 정리 1건(나간 가격 평균)으로 보여 줌", [fo.length, fo[0].px, fo[1].px, fo[1].net, fo[0].old ? 1 : 0], [2, 100, 101, 1.5, 1]);
+    check("fills 없는 옛 포지션: 진입 1건 (지금 개수 @ 평단)", [E.fillsOf({ side: 1, qty: 3, entry: 50, t: 5 }).length, E.fillsOf({ side: 1, qty: 3, entry: 50, t: 5 })[0].qty], [1, 3]);
+    check("기록을 저장했다 읽어도 체결 목록이 남는다 (JSON)", JSON.parse(JSON.stringify(oA.rec)).fills.length, 4);
+
+    // 체결 창 계산기: 미리보기는 실제 털기·더 사기와 같은 값
+    const pv = E.open({ side: 1, price: 100, margin: 500, lev: 5, t: 0, tick: 0.01, r: rf });
+    const pr1 = E.previewReduce(pv, 7, 103, rf);
+    const real = structuredClone(pv);
+    const realNet = E.reduce(real, 7, E.marketExit(real, 103, rf), "close", rf);
+    check("털기 미리보기 = 실제 털기 (103에서 7개: 확정 손익 · 남는 개수 · 평단 그대로)", [pr1.net, pr1.left, pr1.entry, pr1.all ? 1 : 0], [realNet, real.qty, real.entry, 0], 1e-9);
+    check("털기 미리보기: 들고 있는 것보다 많이 넣으면 전부 (all)", [E.previewReduce(pv, 999, 103, rf).q, E.previewReduce(pv, 999, 103, rf).all ? 1 : 0], [pv.qty, 1]);
+    const pa1 = E.previewAdd(pv, 3, 95, rf, 0.01);
+    const realA = structuredClone(pv);
+    const qa1 = E.add(realA, { price: 95, margin: E.marginForQty(realA, 3, 95, rf, 0.01), lev: realA.lev, tick: 0.01, r: rf });
+    check("더 사기 미리보기 = 실제 더 사기 (95에서 3개: 개수 그대로 3 · 새 평단 · 새 청산가 · 더 드는 증거금)", [qa1, pa1.q, pa1.entry, pa1.qty, pa1.liq, pa1.margin], [3, 3, realA.entry, realA.qty, realA.liq, realA.margin - pv.margin], 1e-9);
+    check("더 사기 미리보기는 포지션을 안 바꾼다", [pv.qty, pv.fills.length], [pv.qty, 1]);
+    const rz0 = E.rules({ fee_taker: 0, fee_maker: 0, slip: 0 });
+    const L10 = { side: 1, qty: 10, entry: 100, fee: 0, margin: 1000, marginIn: 1000, lev: 1, tp: 120, sl: 80, hi: 100, lo: 100, t: 0 };
+    const S10 = { ...L10, side: -1, tp: 80, sl: 120 };
+    check("목표 평단: 롱 10개 @100, 90에서 평단 95 → 10개 · 숏 10개 @100, 110에서 평단 105 → 10개", [E.qtyForAvg(L10, 95, 90).q, E.qtyForAvg(S10, 105, 110).q], [10, 10]);
+    check("목표 평단을 못 만듦: 90에서 평단 89·101 · 이미 그 평단(100)", [is(E.qtyForAvg(L10, 89, 90).why, "cant"), is(E.qtyForAvg(L10, 101, 90).why, "cant"), is(E.qtyForAvg(L10, 100, 90).why, "same")], [1, 1, 1]);
+    check("목표 평단 개수로 더 사면 평단이 그 값 (수수료·미끄러짐 0)", E.previewAdd(L10, E.qtyForAvg(L10, 95, 90).q, 90, rz0, 0.01).entry, 95, 1e-9);
+    const qf = E.qtyForAvg(pv, 99, 97, rf, 0.01);
+    const qfAvg = E.previewAdd(pv, qf.q, 97, rf, 0.01).entry;
+    const qfLess = E.previewAdd(pv, qf.q - 0.001, 97, rf, 0.01).entry;
+    check("목표 평단 (수수료·미끄러짐 있음): 그 개수면 평단이 99 이하로 · 하나 덜 사면 99 위", [qfAvg <= 99 ? 1 : 0, qfLess > 99 ? 1 : 0], [1, 1]);
+    check("목표 손익: 롱 10개 @100, 105에서 +$20 → 4개 · +$100 → 전부 털어도 $50 · 95에서 +$20 → 털수록 손실 · 95에서 −$10 → 2개 · 105에서 −$10 → 털수록 이익", [E.qtyForPnl(L10, 20, 105, rz0).q, is(E.qtyForPnl(L10, 100, 105, rz0).why, "over"), E.qtyForPnl(L10, 100, 105, rz0).max, is(E.qtyForPnl(L10, 20, 95, rz0).why, "loss"), E.qtyForPnl(L10, -10, 95, rz0).q, is(E.qtyForPnl(L10, -10, 105, rz0).why, "gain")], [4, 1, 50, 1, 2, 1], 1e-9);
+    const qp = E.qtyForPnl(pv, 30, 104, rf);
+    check("목표 손익 (수수료·미끄러짐 있음): 그 개수면 +$30 이상 · 하나 덜 털면 모자람 · 털기 미리보기 값과 같음", [qp.net >= 30 ? 1 : 0, E.previewReduce(pv, qp.q - 0.001, 104, rf).net < 30 ? 1 : 0, qp.net], [1, 1, E.previewReduce(pv, qp.q, 104, rf).net], 1e-12);
+    check("금액 ↔ 개수: $2,000 @ 47,255.9 → 0.042개 · 0.3개 @ 100 → $30 · 0이나 음수 → 0", [E.qtyFromUsd(2000, 47255.9), E.usdFromQty(0.3, 100), E.qtyFromUsd(-5, 100), E.qtyFromUsd(30, 100)], [0.042, 30, 0, 0.3], 1e-12);
+
+    // 체결 창 화면 (web/trade/fillbox.js): 가짜 칸 위에 그려 본다
+    const { createFillbox } = await import("../trade/fillbox.js");
+    const fakeRoot = document.createElement("div");
+    const fakeBody = document.createElement("div");
+    fakeBody.className = "cell-body";
+    fakeBody.style.cssText = "position:relative;width:800px;height:600px";
+    fakeRoot.append(fakeBody);
+    fakeRoot.style.cssText = "position:absolute;left:-9999px;top:0";
+    document.body.append(fakeRoot);
+    const pf1 = E.open({ side: 1, price: 100, margin: 100, lev: 5, t: 1000, tick: 0.01, r: rf });
+    for (let i = 0; i < 11; i++) E.add(pf1, { price: 100 - i * 0.1, margin: 10, lev: 5, tick: 0.01, r: rf, t: 1000 + 60 * (i + 1) });
+    const Tf = { fillbox: true };
+    const calls = [];
+    const fbState = { pos: pf1, cell: { root: fakeRoot }, price: 99.5, d: 2, tick: 0.01, r: rf, room: 1000 };
+    const fb = createFillbox({ T: Tf, save: () => {}, toast: () => {}, state: () => fbState, reduce: (q) => calls.push(["r", q]), add: (q) => calls.push(["a", q]) });
+    fb.paint();
+    const el = fb.el;
+    const more = el.querySelector(".fb-more");
+    check("체결 창: 포지션이 있으면 칸에 뜬다 · 체결 12개 중 최근 8개 · '앞의 4개 더 보기'", [el.parentNode === fakeBody ? 1 : 0, el.hidden ? 0 : 1, el.querySelectorAll(".fb-fill").length, is(more.textContent, "앞의 4개 더 보기")], [1, 1, 8, 1]);
+    more.click();
+    check("더 보기를 누르면 12개 다", el.querySelectorAll(".fb-fill").length, 12);
+    const [qIn, uIn, pIn] = el.querySelectorAll("input.fb-in");
+    qIn.value = "2";
+    qIn.dispatchEvent(new Event("input"));
+    check("개수 2를 넣으면 금액 칸 = 2 × 지금 가격 99.5 = $199.00 · 가격 칸 = 지금 가격 · 미리보기 두 줄", [is(uIn.value, "199.00"), is(pIn.value, "99.50"), el.querySelectorAll(".fb-pv b").length >= 1 ? 1 : 0], [1, 1, 1]);
+    uIn.value = "50";
+    uIn.dispatchEvent(new Event("input"));
+    check("금액 $50을 넣으면 개수 = 50 ÷ 99.5 → 0.502개", qIn.value, 0.502, 1e-12);
+    pIn.value = "101";
+    pIn.dispatchEvent(new Event("input"));
+    check("가격 칸을 101로 고치면 그 가격 기준 (개수 0.495) · '실제로는 지금 가격으로 체결돼요'", [qIn.value, el.querySelector(".fb-real").hidden ? 0 : 1], [0.495, 1], 1e-12);
+    el.querySelector(".fb-dump").click();
+    el.querySelector(".fb-row.fb-btns button").click(); // 25%
+    const q25 = +qIn.value;
+    el.querySelector(".fb-add").click();
+    check("털기 → reduce(0.495) · 25% → 들고 있는 개수의 25% · 더 사기 → add(그 개수)", [calls[0][1], q25, calls[1][1]], [0.495, Math.floor(pf1.qty * 0.25 * 1000 + 1e-6) / 1000, q25], 1e-12);
+    fbState.pos = null;
+    fb.paint();
+    check("포지션이 없으면 사라진다", el.hidden ? 1 : 0, 1);
+    fakeRoot.remove();
+  }
 
   // 미리 깔기 (대기 주문) · 손절 기준 수량 (0.4.0)
   check("대기선 종류: 롱 현재가 아래 = 지정가 · 위 = 돌파 · 숏 위 = 지정가 · 아래 = 돌파", [E.pendingType(1, 99, 100), E.pendingType(1, 101, 100), E.pendingType(-1, 101, 100), E.pendingType(-1, 99, 100)].map((x) => (x === "limit" ? 1 : 2)), [1, 2, 1, 2]);
@@ -3624,7 +3726,7 @@ section("분위기 카드 (0.62.0)");
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {
-  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/combo", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "flow/kis", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/cycle", "indicators/explain", "indicators/guides", "indicators/ichimoku", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/vwrot", "indicators/wanbro", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/kis", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse", "liqmap/calc", "liqmap/hl", "liqmap/hub", "liqmap/markets", "liqmap/panel", "liqmap/view", "mood/calc", "mood/events", "mood/panel"];
+  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/combo", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "flow/kis", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/cycle", "indicators/explain", "indicators/guides", "indicators/ichimoku", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/vwrot", "indicators/wanbro", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/kis", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/fillbox", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse", "liqmap/calc", "liqmap/hl", "liqmap/hub", "liqmap/markets", "liqmap/panel", "liqmap/view", "mood/calc", "mood/events", "mood/panel"];
   const broken = [];
   for (const m of MODULES) {
     try {

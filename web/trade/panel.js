@@ -15,6 +15,7 @@ import * as HIS from "./history.js";
 import { onKey as onKisKey, extFor } from "../sources/kis.js";
 import { createOrderLines } from "./orderlines.js";
 import { createJournal, statTiles, tradeRow, whenText } from "./journal.js";
+import { createFillbox } from "./fillbox.js";
 import { loadSeries, liveTail } from "../core/series.js";
 import { TF_NAME } from "../core/data.js";
 import { describe } from "../core/symbols.js";
@@ -99,6 +100,15 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
   const lines = createOrderLines({ list: lineList, onDrag: (key, price) => setLevel(key, price), onToggle: (key) => toggleLine(key) });
   const journal = createJournal(journalRoot, { getTrades: () => acct.trades, getTitle: () => (book === "live" ? "📡 실시간" : "⏪ 리플레이"), onReview: (tr) => review(tr), onChange: () => (save(), (listKey = ""), paint()), toast });
   let reviewCell = null; // 복기 표시(들어간 곳·나온 곳)를 붙인 칸
+  // 🧾 체결 창 (0.67.0): 보이는 프로필에 포지션이 있으면 매매하는 칸 위에 뜬다 (💰 창이 닫혀 있어도). 털기·더 사기는 💰 창과 같은 길
+  const fillbox = createFillbox({
+    T,
+    save: () => cfg.save(),
+    toast,
+    state: () => ({ pos, cell: ses?.cell ?? null, price: cur(), d: decimals(), tick: tick(), r: R(), room: avail() }),
+    reduce: (q) => closePart(q),
+    add: (q) => pos && enter(pos.side, { qty: q }),
+  });
 
   // ── 계산 도우미 ──
   const decimals = () => ses?.cell?.decimals ?? ses?.d ?? 2;
@@ -154,6 +164,13 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     const risk = (acct.cash * T.risk_pct) / 100;
     const want = E.sizeForRisk(risk, dist, r) / lev;
     return { margin: Math.min(want, room), risk, capped: want > room };
+  }
+  /** 개수로 더 사기 (0.67.0 체결 창): 그 개수에 드는 증거금. 모자라면 주문 가능한 만큼으로 줄인다 → {margin, capped} */
+  function qtyMargin(q, price) {
+    const r = R();
+    const want = E.marginForQty(pos, q, price, r, tick());
+    const room = avail() / (1 + pos.lev * r.taker);
+    return { margin: Math.min(want, room), capped: want > room };
   }
 
   // ── 리플레이에 붙기 (ui/replay.js가 부른다) ──
@@ -694,22 +711,27 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
   }
 
   // ── 매매 ──
-  /** 매수·매도: 포지션이 없으면 새로, 같은 방향이면 분할 매수(더 들어가기) */
-  function enter(side) {
+  /**
+   * 매수·매도: 포지션이 없으면 새로, 같은 방향이면 분할 매수(더 들어가기).
+   * qty를 주면 (0.67.0 체결 창 "더 사기") 그 개수를 증거금으로 바꿔(체결가 × 개수 ÷ 지금 배율) 같은 길로 넣는다
+   */
+  function enter(side, { qty = null } = {}) {
     if (!ses) return toast(book === "live" ? "📡 실시간을 켜야 매매할 수 있어요\n💰 창의 📡 지금 차트로 시작" : "리플레이를 켜야 매매할 수 있어요\n💰 창의 🎲 아무 때나 시작 · 📍 시작점 고르기 (지금 가격으로는 📡 실시간 탭)", 5000);
     if (liveElsewhere()) return;
     if (pos && pos.side !== side) return toast(`${pos.side > 0 ? "롱" : "숏"}을 들고 있어요 · 줄이려면 아래 정리 버튼 (X = 전부)`, 4000);
+    if (qty != null && !pos) return toast("들고 있는 포지션이 없어요");
+    if (qty != null && !(qty >= 0.001)) return toast("더 살 개수를 넣어 주세요");
     const price = cur();
-    if (price == null) return;
+    if (price == null) return qty != null ? toast("아직 가격을 받는 중이에요 · 잠깐 뒤에 다시 눌러 주세요") : undefined;
     const r = R();
     const lev = pos ? pos.lev : T.lev;
     // 손절까지 거리: 새로 들어가면 처음 손절 위치(%), 더 들어가면 지금 가격에서 손절선까지
     const dist = pos ? Math.abs(price - pos.sl) / price : r.sl;
-    const { margin, capped } = plannedMargin(lev, dist);
+    const { margin, capped } = qty != null ? qtyMargin(qty, price) : plannedMargin(lev, dist);
     if (margin < 1) return toast(pos ? "더 넣을 돈이 없어요 (증거금이 다 묶였어요)" : "잔고가 없어요 · ↺ 계좌 처음부터");
-    if (capped && T.size_mode === "risk") toast("주문 가능한 돈이 모자라서 수량을 줄였어요 (레버리지를 올리면 계획대로 들어가요)", 4000);
+    if (capped && (qty != null || T.size_mode === "risk")) toast(qty != null ? "주문 가능한 돈이 모자라서 개수를 줄였어요 (레버리지를 올리면 계획대로 들어가요)" : "주문 가능한 돈이 모자라서 수량을 줄였어요 (레버리지를 올리면 계획대로 들어가요)", 4000);
     if (pos) {
-      const q = E.add(pos, { price, margin, lev, tick: tick(), r });
+      const q = E.add(pos, { price, margin, lev, tick: tick(), r, t: ses.endT });
       if (!q) return toast("주문 금액이 너무 작아요");
       ses.marks.push({ t: ses.endT - 1, kind: "add", side });
       toast(`${side > 0 ? "추가 매수" : "추가 매도"} ${q}주 · 평단 ${px(pos.entry)}${pos.liq ? ` · 청산가 ${px(pos.liq)}` : ""}`, 3000);
@@ -798,7 +820,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     if (margin < 1) return say("대기선에 닿았지만 넣을 돈이 없어서 취소했어요", 4000);
     const name = o.type === "limit" ? "지정가" : "돌파";
     if (pos) {
-      const q = E.add(pos, { price: f.price, exact: true, maker: f.maker, margin, lev, tick: tick(), r });
+      const q = E.add(pos, { price: f.price, exact: true, maker: f.maker, margin, lev, tick: tick(), r, t: b.t });
       if (!q) return;
       ses.marks.push({ t: b.t, kind: "add", side: pos.side });
       say(`${name} 추가 체결 ${px(f.price)} · ${q}주 · 평단 ${px(pos.entry)}`, 3500);
@@ -843,7 +865,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     if (cur() == null) return toast("아직 가격을 받는 중이에요 · 잠깐 뒤에 다시 눌러 주세요");
     const r = R();
     const price = E.marketExit(pos, cur(), r);
-    const net = E.reduce(pos, q, price, "close", r);
+    const net = E.reduce(pos, q, price, "close", r, ses.endT);
     pos.liq = E.liqPrice(pos, r);
     acct.cash += net;
     ses.marks.push({ t: ses.endT - 1, kind: "part", side: pos.side });
@@ -1123,7 +1145,9 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
   };
   const settings = h(
     "details.tr-set",
-    h("summary", "⚙ 수수료 · 처음 선 위치 · 최대 레버리지"),
+    h("summary", "⚙ 수수료 · 처음 선 위치 · 최대 레버리지 · 체결 창"),
+    row("체결 창 띄우기", onOff(() => T.fillbox !== false, (v) => setNum("fillbox", v), "켜 두기")),
+    h("p.tr-hint", "켬(기본): 포지션이 있으면 매매하는 차트 왼쪽 위에 체결 창이 떠요. 몇 개를 얼마에 샀는지 보이고, 개수·금액으로 털기·더 사기(지금 가격)와 목표 평단·손익 계산을 할 수 있어요. 제목줄을 끌어 옮기고, 두 번 누르면 제자리로 가요."),
     row("익절·손절선 처음에", onOff(() => !!T.tpsl_on, (v) => setNum("tpsl_on", v), "켜 두기")),
     h("p.tr-hint", "끔(기본): 들어가면 선이 회색 점선으로 깔리고 닿아도 정리되지 않아요. 끌어서 자리를 잡은 뒤 선을 오른쪽 클릭(또는 포지션 칸의 켜짐/꺼짐)으로 켜세요."),
     row("최대 레버리지", stepper(() => T.max_lev, (v) => setNum("max_lev", v), { step: 1, min: 1, max: 50, fmt: (v) => `${v}배`, parse: parseFloat })),
@@ -1293,6 +1317,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
       paintMarkers();
       lines.refresh();
     }
+    fillbox.paint(); // 💰 창이 닫혀 있어도 (차트를 넓게 쓰면서 매매)
     if (!isOpen) return;
     paintTabs();
     paintPaused();
@@ -1648,6 +1673,8 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     },
     enter,
     closeNow,
+    closePart,
+    fillbox,
     setLevel,
     placePlan,
     /** 이름표가 prefix로 시작하는 거래의 성적 (0.61.0 순환매 표 '내 기록'): 지금 💰 창이 보여 주는 프로필 → {n, win(0~1), avg, need} */

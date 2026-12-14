@@ -1,0 +1,73 @@
+/* 🧾 체결 창 (0.67.0) — fillbox.js가 불러온다. styles.css는 건드리지 않는다 (줄끝이 섞여 있음) */
+.fb-box {
+  position: absolute;
+  left: 8px;
+  top: 6px;
+  z-index: 5;
+  width: 372px;
+  max-width: calc(100% - 80px);
+  background: rgba(16, 19, 24, 0.95);
+  border: 1px solid #343b45;
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  font-size: 15px;
+  line-height: 1.45;
+  color: #e8eaed;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.fb-box[hidden], .fb-box [hidden] { display: none !important; }
+.fb-box.moving { border-color: #5b6573; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65); }
+
+/* 단추: 차트 앱 기본 단추(48px)보다 작게, 글자는 크게 */
+.fb-box button { min-height: 0; min-width: 0; padding: 0 10px; border-radius: 6px; font-size: 15px; line-height: 30px; }
+.fb-box button.small { line-height: 24px; padding: 0 8px; font-size: 13px; }
+
+.fb-top { display: flex; align-items: center; gap: 8px; padding: 5px 6px 5px 10px; border-bottom: 1px solid #262c35; cursor: grab; touch-action: none; }
+.fb-box.moving .fb-top { cursor: grabbing; }
+.fb-box.folded .fb-top { border-bottom: 0; }
+.fb-title { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.fb-tpnl { font-size: 15px; white-space: nowrap; }
+.fb-grow { flex: 1 1 auto; }
+.fb-top button.fb-icon { cursor: pointer; line-height: 24px; min-width: 28px; padding: 0 6px; background: transparent; border-color: transparent; color: #a7adb5; font-size: 15px; }
+.fb-top button.fb-icon:hover { border-color: #3a414b; }
+
+.fb-top { flex: 0 0 auto; }
+.fb-body { padding: 4px 10px 8px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.fb-fills { display: flex; flex-direction: column; }
+.fb-fill { display: flex; align-items: baseline; gap: 6px; padding: 1px 0; white-space: nowrap; }
+.fb-no { flex: 0 0 auto; color: #a7adb5; }
+.fb-kind { flex: 0 0 auto; color: #c9ced6; font-size: 14px; }
+.fb-q { font-weight: 700; }
+.fb-net { font-size: 14px; }
+.fb-net:empty { display: none; }
+.fb-t { margin-left: auto; padding-left: 4px; color: #8a919b; font-size: 13px; }
+.fb-fill.out .fb-kind { color: #a7adb5; }
+.fb-box button.fb-more { display: block; margin: 2px 0 4px; line-height: 22px; font-size: 13px; color: #a7adb5; background: transparent; border-color: #2c333d; }
+.fb-now { margin-top: 4px; padding-top: 4px; border-top: 1px dashed #2c333d; }
+.fb-sep { height: 1px; background: #2c333d; margin: 6px 0; }
+
+.fb-row { display: flex; align-items: center; gap: 6px; margin: 4px 0; flex-wrap: wrap; }
+.fb-lab { color: #a7adb5; white-space: nowrap; }
+.fb-dim { color: #8a919b; font-size: 13px; }
+.fb-note { color: #8a919b; font-size: 12px; margin: -2px 0 2px 40px; }
+input.fb-in { min-height: 32px; width: 96px; padding: 0 8px; font-size: 15px; font-weight: 700; text-align: right; }
+.fb-btns { gap: 6px; }
+.fb-btns button { flex: 1 1 0; }
+.fb-box button.fb-dump, .fb-box button.fb-add { line-height: 36px; font-size: 16px; font-weight: 700; }
+.fb-box button.fb-dump { background: #2a2f37; border-color: #4a525e; }
+.fb-box button.fb-add { background: #1f2a38; border-color: #3b4f68; }
+.fb-real { color: #ffb020; font-size: 13px; margin: 2px 0; }
+.fb-pv { font-size: 14px; margin: 3px 0; line-height: 1.4; }
+.fb-cap { margin-top: 8px; padding-top: 6px; border-top: 1px solid #2c333d; color: #a7adb5; font-size: 13px; }
+.fb-res { font-size: 14px; margin: 0 0 4px 4px; }
+.fb-box button.fb-pick { line-height: 24px; font-size: 14px; padding: 0 8px; background: #1b2028; border-color: #3a414b; }
+.fb-warn { color: #ffb020; }
+
+/* 📒 일지: 거래를 펼치면 체결 목록 (작게, 처음엔 접힘) */
+button.jr-fbtn { min-height: 26px; min-width: 0; padding: 0 6px; margin-left: 6px; font-size: 12px; line-height: 24px; color: #a7adb5; background: transparent; border-color: #2c333d; vertical-align: middle; }
+button.jr-fbtn.on { color: #e8eaed; border-color: #4a525e; background: #1b2028; font-weight: 400; }
+.jr-fills { padding: 2px 12px 8px 170px; border-bottom: 1px solid #1f242b; background: #12161c; font-size: 13px; color: #c9ced6; cursor: default; }
+.jr-fill { display: grid; grid-template-columns: 24px 90px 110px 130px 100px 1fr; gap: 8px; padding: 1px 0; white-space: nowrap; }
+.jr-fill .jr-fdim { color: #8a919b; }

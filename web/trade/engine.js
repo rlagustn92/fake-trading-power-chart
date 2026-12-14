@@ -10,6 +10,8 @@
 // - 레버리지·청산 (DATA_RESEARCH §2-6, Hyperliquid 격리 마진): 증거금 × 배율 = 포지션 크기,
 //   유지증거금 = 최대 레버리지 초기증거금의 절반 (최대 20배 → 2.5%). 증거금이 유지증거금까지 줄면 강제 청산
 // - 분할 매수(같은 방향으로 더 들어가기) → 평단은 수량 가중 평균. 일부 정리 → 그 몫만큼 손익 확정
+// - 체결 기록 (0.67.0): open·add·reduce가 p.fills에 {t, kind: "진입"|"추가"|"정리", qty, px, fee}를 하나씩 남긴다 (정리는 net·why도).
+//   기록만 할 뿐 평단·수량·손익·청산가 계산은 그대로다. fills가 없는 옛 포지션·기록은 fillsOf가 "평단으로 1건"을 만들어 보여 준다
 
 /** 기본값 (trade.xyz 수수료를 가정, 확정 아님 — 설정 cfg.trade에서 바꾼다) */
 export const DEFAULTS = {
@@ -26,6 +28,7 @@ export const DEFAULTS = {
   fee_taker: 0.09, // %
   fee_maker: 0.03, // %
   slip: 0.01, // % 시장가 체결이 불리하게 밀리는 정도
+  fillbox: true, // 0.67.0 포지션이 있으면 차트 위에 체결 창 띄우기 (💰 ⚙에서 끔)
 };
 
 /** 설정(%) → 계산용 비율 */
@@ -64,24 +67,44 @@ export function open({ side, price, margin, lev = 1, t, tick, r, exact = false, 
     hi: entry, // 들고 있는 동안 가장 높이·낮게 간 가격 (거래 뒤 분석 MFE·MAE)
     lo: entry,
   };
+  p.fills = [{ t: t ?? null, kind: "진입", qty, px: entry, fee: p.fee }];
   p.liq = liqPrice(p, r);
   return p;
 }
 
-/** 분할 매수: 같은 방향으로 더 들어가기 (평단 = 수량 가중 평균, 익절·손절선은 그대로) → 더한 수량 (못 하면 0) */
-export function add(p, { price, margin, lev = p.lev, tick, r, exact = false, maker = false }) {
+/**
+ * 체결 목록 (0.67.0). 포지션이면 p.fills, 거래 기록이면 tr.fills. 없으면(옛 포지션·기록) 평단으로 한 건을 만들어 준다:
+ * 포지션 = 진입 1건 (지금 수량 @ 평단), 기록 = 진입 1건 (@ 평단) + 정리 1건 (@ 나간 가격 평균). 만든 줄은 old: true
+ */
+export function fillsOf(x) {
+  if (!x) return [];
+  if (Array.isArray(x.fills) && x.fills.length) return x.fills;
+  if (x.t0 != null && x.exit != null) {
+    return [
+      { t: x.t0, kind: "진입", qty: x.qty, px: x.entry, fee: null, old: true },
+      { t: x.t1, kind: "정리", qty: x.qty, px: x.exit, fee: null, net: x.net, why: x.why, old: true },
+    ];
+  }
+  return [{ t: x.t ?? null, kind: "진입", qty: x.qty, px: x.entry, fee: x.fee ?? null, old: true }];
+}
+
+/** 분할 매수: 같은 방향으로 더 들어가기 (평단 = 수량 가중 평균, 익절·손절선은 그대로) → 더한 수량 (못 하면 0). t = 체결 시각 (기록용) */
+export function add(p, { price, margin, lev = p.lev, tick, r, exact = false, maker = false, t = null }) {
   const fill = roundTick(exact ? price : price * (1 + p.side * r.slip), tick);
   const q = Math.floor(((margin * lev) / fill) * 1000) / 1000;
   if (!(q > 0)) return 0;
+  if (!Array.isArray(p.fills)) p.fills = fillsOf(p).map((f) => ({ ...f })); // 옛 포지션: 지금까지를 평단으로 1건 (정리 몫은 이미 빠졌다)
   const qty = q3(p.qty + q);
   p.entry = (p.entry * p.qty + fill * q) / qty;
   p.qty = qty;
   p.margin += (fill * q) / lev;
   p.marginIn += (fill * q) / lev;
   p.lev = (p.entry * p.qty) / p.margin; // 실제 배율 (같은 배율로 더하면 그대로)
-  p.fee += fill * q * (maker ? r.maker : r.taker);
+  const fee = fill * q * (maker ? r.maker : r.taker);
+  p.fee += fee;
   p.adds = (p.adds ?? 0) + 1;
   p.liq = liqPrice(p, r);
+  p.fills.push({ t, kind: "추가", qty: q, px: fill, fee });
   return q;
 }
 
@@ -170,15 +193,17 @@ export const marketExit = (p, price, r) => price * (1 - p.side * r.slip);
 
 /**
  * 일부(또는 전부) 정리: 수량 q를 price에 → 그 몫의 손익(수수료 뺀 돈)을 돌려주고 포지션을 줄인다.
- * 진입 수수료·증거금도 그 몫만큼 같이 줄어든다. 다 정리하면 p.qty = 0
+ * 진입 수수료·증거금도 그 몫만큼 같이 줄어든다. 다 정리하면 p.qty = 0. t = 체결 시각 (기록용)
  */
-export function reduce(p, q, price, why, r) {
+export function reduce(p, q, price, why, r, t = null) {
   q = Math.min(q3(q), p.qty);
   if (!(q > 0)) return 0;
   const f = q / p.qty;
   const entryFee = p.fee * f;
   const fee = exitFee(price, q, why, r);
   const net = p.side * (price - p.entry) * q - entryFee - fee;
+  if (!Array.isArray(p.fills)) p.fills = fillsOf(p).map((x) => ({ ...x })); // 옛 포지션 (정리하기 전 수량으로 1건)
+  p.fills.push({ t, kind: "정리", qty: q, px: price, fee, net, why });
   p.fee -= entryFee;
   p.margin -= p.margin * f;
   p.qty = q3(p.qty - q);
@@ -217,13 +242,87 @@ export function record(p, { why, t, sym }) {
     mae: pct(p.side > 0 ? p.lo : p.hi), // 가장 불리했을 때 %
     rr: rrOf(p),
     armed: !!(p.tpOn && p.slOn), // 0.42.0: 익절·손절선을 둘 다 켠 채 끝났나 (켠 것만 '계획한 손익비'로 센다)
+    ...(Array.isArray(p.fills) ? { fills: p.fills.map((f) => ({ ...f })) } : {}), // 0.67.0 체결 목록 (📒 일지에서 펼쳐 봄)
   };
 }
 
 /** 남은 것 전부 나가기 → 거래 기록 (마지막 몫의 손익은 rec.last) */
 export function close(p, { price, why, t, sym, r }) {
-  const last = reduce(p, p.qty, price, why, r);
+  const last = reduce(p, p.qty, price, why, r, t);
   return { ...record(p, { why, t, sym }), last };
+}
+
+// ── 체결 창 계산기 (0.67.0, 순수 함수 · 시험) ──
+// 실제 털기·더 사기와 같은 식: 털기 = 시장가(미끄러짐) + 시장가 수수료로 reduce, 더 사기 = 시장가로 add (개수 → 증거금)
+
+/** 금액 ↔ 개수: 금액은 포지션 크기 (증거금 아님). 개수는 0.001 단위로 내림 */
+export const qtyFromUsd = (usd, px) => (usd > 0 && px > 0 ? Math.floor((usd / px) * 1000 + 1e-6) / 1000 : 0);
+export const usdFromQty = (q, px) => (q > 0 && px > 0 ? q * px : 0);
+
+/** 개수 q를 시장가로 더 살 때 넣을 증거금 (그 체결가 × 개수 ÷ 배율, 내림해도 q가 되게 아주 조금 넉넉히) */
+export function marginForQty(p, q, px, r, tick) {
+  const fill = roundTick(px * (1 + p.side * r.slip), tick);
+  return ((q3(q) * fill) / p.lev) * (1 + 1e-9);
+}
+
+/**
+ * 가격 px에서 q개를 털면 (시장가) → {q, price(체결가), net(확정 손익, 수수료 뺀 것), left(남는 개수), entry(평단 그대로), all}
+ * reduce와 같은 식이다. 남는 쪽 청산가도 그대로다 (평단·증거금 ÷ 수량이 안 바뀜)
+ */
+export function previewReduce(p, q, px, r) {
+  q = Math.min(q3(q), p.qty);
+  if (!(q > 0) || !(px > 0)) return null;
+  const price = marketExit(p, px, r);
+  const entryFee = p.fee * (q / p.qty);
+  const net = p.side * (price - p.entry) * q - entryFee - price * q * r.taker;
+  return { q, price, net, left: q3(p.qty - q), entry: p.entry, all: q >= p.qty - 0.0005 };
+}
+
+/**
+ * 가격 px에서 q개를 더 사면 (시장가) → {q, price(체결가), entry(새 평단), qty(새 개수), liq(새 청산가), margin(더 드는 증거금), fee}
+ * 실제 더 사기와 같은 add를 복사본에 돌린다
+ */
+export function previewAdd(p, q, px, r, tick) {
+  if (!(q3(q) > 0) || !(px > 0)) return null;
+  const c = { ...p, fills: [] };
+  const margin = marginForQty(p, q, px, r, tick);
+  const got = add(c, { price: px, margin, lev: p.lev, tick, r });
+  if (!got) return null;
+  return { q: got, price: roundTick(px * (1 + p.side * r.slip), tick), entry: c.entry, qty: c.qty, liq: c.liq, margin: c.margin - p.margin, fee: c.fee - p.fee };
+}
+
+/**
+ * 평단을 target으로 만들려면 가격 px에서 몇 개를 더 사야 하나: q = 수량 × (평단 − target) ÷ (target − 체결가).
+ * r을 주면 체결가 = 시장가(미끄러짐·틱), 아니면 px 그대로. 개수는 0.001 단위로 올림 (평단이 target까지 가게)
+ * → {q} | {why: "same"(이미 그 평단) | "cant"(target이 체결가와 평단 사이가 아님)}
+ */
+export function qtyForAvg(p, target, px, r = null, tick = null) {
+  if (!(target > 0) || !(px > 0) || !(p.qty > 0)) return { why: "cant" };
+  const fill = r ? roundTick(px * (1 + p.side * r.slip), tick ?? 1e-8) : px;
+  if (Math.abs(target - p.entry) < 1e-12) return { why: "same" };
+  const lo = Math.min(fill, p.entry);
+  const hi = Math.max(fill, p.entry);
+  if (!(target > lo && target < hi)) return { why: "cant" };
+  const q = (p.qty * (p.entry - target)) / (target - fill);
+  return { q: Math.ceil(q * 1000 - 1e-6) / 1000 };
+}
+
+/**
+ * 가격 px에서 몇 개를 털어야 확정 손익이 want($)가 되나 (시장가 · 수수료 포함).
+ * 개당 확정 손익 = 방향 × (체결가 − 평단) − 그 몫의 진입 수수료 − 청산 수수료. 개수는 0.001 단위로 올림
+ * → {q, net, per} | {why: "loss"(털수록 손실인데 이익을 원함) | "gain"(털수록 이익인데 손실을 원함) | "zero" | "over"(전부 털어도 모자람, max = 전부 털 때 손익)}
+ */
+export function qtyForPnl(p, want, px, r) {
+  if (!(p.qty > 0) || !(px > 0) || !Number.isFinite(want) || want === 0) return { why: "zero" };
+  const price = marketExit(p, px, r);
+  const per = p.side * (price - p.entry) - p.fee / p.qty - price * r.taker;
+  const max = per * p.qty;
+  if (per === 0) return { why: "zero", per, max };
+  if (want > 0 && per < 0) return { why: "loss", per, max };
+  if (want < 0 && per > 0) return { why: "gain", per, max };
+  const q = Math.ceil((want / per) * 1000 - 1e-6) / 1000;
+  if (q > p.qty + 1e-9) return { why: "over", per, max };
+  return { q, per, net: previewReduce(p, q, px, r).net };
 }
 
 /** 손익비 = 익절까지 거리 ÷ 손절까지 거리 */

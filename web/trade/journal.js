@@ -155,6 +155,7 @@ export function tradeRow(tr, { onclick } = {}) {
 /** 큰 일지 창 (차트 위). onReview(tr) = 그 시점으로 가서 다시 보기, onChange() = 메모를 고쳤다 (저장) */
 export function createJournal(root, { getTrades, getTitle = () => "", onReview, onChange, toast }) {
   let f = { sym: "", side: 0, ses: "", tag: "" };
+  const openFills = new WeakSet(); // 체결 목록을 펼친 거래 (0.67.0, 다시 그려도 펼친 채로)
   let shownTitle = null; // 프로필(📡 실시간 · ⏪ 리플레이, 0.35.0)이 바뀌면 거르기를 처음으로
   root.addEventListener("pointerdown", (e) => e.target === root && close());
   const body = h("div.jr-body");
@@ -207,16 +208,16 @@ export function createJournal(root, { getTrades, getTitle = () => "", onReview, 
           ? h(
               "div.jr-table",
               h("div.jr-tr.jr-th", ...["리플레이 속 날짜", "종목", "방향", "들어감 → 나옴", "결과", "들고 있은 시간", "손익", "증거금 대비", "메모"].map((x) => h("span", x))),
-              ...list.slice(0, 1000).map((tr) => {
+              ...list.slice(0, 1000).flatMap((tr) => {
                 const [rname, rcls] = RESULT[tr.why] ?? [tr.why, "ex"];
                 const d = tr.d ?? 2;
-                return h(
+                const row = h(
                   "div.jr-tr",
                   { onclick: () => onReview?.(tr), "data-tip-text": "누르면 그 시점 차트로 가서 다시 봐요 (복기)" },
                   h("span", whenText(tr, tr.t0)),
                   h("b", short(tr), tr.tag ? h("span.jr-tag", ` ${tr.tag}`) : null),
                   h("span.jr-side", `${tr.side > 0 ? "▲ 롱" : "▼ 숏"} ${levText(tr.lev)}`),
-                  h("span", `${num(tr.entry, d)} → ${num(tr.exit, d)}`),
+                  h("span", `${num(tr.entry, d)} → ${num(tr.exit, d)}`, fillsBtn(tr)),
                   h("span", h(`span.jr-pill.${rcls}`, rname), tpLoss(tr) ? h("span.jr-warn", { "data-tip-text": "익절선에 닿았지만 수수료가 더 커서 손해였어요\n분할 매수로 평단이 익절선에 가까워졌을 때 생겨요" }, " ⚠") : null),
                   h("span", duration(Math.max(0, tr.t1 - tr.t0))),
                   h(`b.jr-num.${cls(tr.net)}`, usd(tr.net)),
@@ -227,11 +228,59 @@ export function createJournal(root, { getTrades, getTitle = () => "", onReview, 
                     h("span.jr-memo-text", tr.memo ?? "")
                   )
                 );
+                return openFills.has(tr) ? [row, fillsEl(tr)] : [row];
               })
             )
           : h("p.hint", "이 조건에 맞는 거래가 없어요"),
         h("p.hint", "날짜는 리플레이 속 시각(PC 시각)이에요. 곡선은 매매한 차례대로 손익을 더한 것. 줄을 누르면 그 종목·봉으로 가서 들어간 곳(화살표)과 나온 곳(점)을 보여 줘요.")
       )
+    );
+  }
+
+  /** "▸ 체결 n" 단추 (0.67.0): 누르면 그 줄 아래에 체결 목록을 펼치고 접는다 (복기로 가지 않고, 표를 다시 그리지 않아 스크롤 그대로) */
+  function fillsBtn(tr) {
+    const n = E.fillsOf(tr).length;
+    const b = h("button.jr-fbtn", { "data-tip-text": "체결 목록 펼치기 · 접기\n몇 개를 얼마에 사고 팔았는지" });
+    const label = () => {
+      const on = openFills.has(tr);
+      b.classList.toggle("on", on);
+      b.textContent = `${on ? "▾" : "▸"} 체결 ${n}`;
+    };
+    label();
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const row = b.closest(".jr-tr");
+      const next = row?.nextElementSibling;
+      if (openFills.has(tr)) {
+        openFills.delete(tr);
+        if (next?.classList.contains("jr-fills")) next.remove();
+      } else {
+        openFills.add(tr);
+        row?.after(fillsEl(tr));
+      }
+      label();
+    });
+    return b;
+  }
+
+  /** 거래의 체결 목록 (fills 없는 옛 기록은 진입 1건 @ 평단 + 정리 1건 @ 나간 가격 평균) */
+  function fillsEl(tr) {
+    const d = tr.d ?? 2;
+    return h(
+      "div.jr-fills",
+      { onclick: (e) => e.stopPropagation() },
+      ...E.fillsOf(tr).map((x, i) => {
+        const why = x.kind === "정리" && x.why && x.why !== "close" ? (RESULT[x.why] ?? [x.why])[0] : "";
+        return h(
+          "div.jr-fill",
+          h("span.jr-fdim", `${i + 1}`),
+          h("span", x.old ? `${x.kind} (${x.kind === "정리" ? "평균" : "평단"}으로)` : why ? `${x.kind}·${why}` : x.kind),
+          h("b", `${Number((+x.qty).toFixed(3))}개`),
+          h("span", `@ ${num(x.px, d)}`),
+          x.net != null ? h(`span.${cls(x.net)}`, usd(x.net)) : h("span"),
+          h("span.jr-fdim", x.t != null ? whenText(tr, x.t) : "")
+        );
+      })
     );
   }
 
