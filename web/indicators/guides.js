@@ -220,6 +220,19 @@ const NYT_TIP = {
   align: "① 방향 — 1시간봉·4시간봉 구름 위치가 같으면 '큰 방향 숏 일치'처럼 나와요\n지금 봉 방향은 안 봐요 (지금 봉이 롱 우세여도 큰 방향은 숏일 수 있어요)\n엇갈리면 '미일치' = 조심, 크게 걸지 말기",
   zone: "② 위치 — 15분봉이 한동안 모여 움직였던 가격 상자 (최근 약 2일)\n앞 5봉 범위 안에 다음 봉들이 머문 구간이에요\n개수 = 아직 살아 있는 상자 (4개까지)\n가격이 상자 밖으로 완전히 나간 뒤 약 3시간(15분봉 11개)이 지나야 보여요\n영역 아래 = 가격이 그 아래 → 올라가다 막힐 수 있어요\n영역 위 = 내려가다 받쳐 줄 수 있어요",
   near: "② 위치 — 가장 가까운 매물영역의 가격 범위\n차트 상자는 만들어진 자리에만 그려요 (안 보이면 왼쪽으로)\n분홍 = 가격 위, 초록 = 가격 아래",
+  tp: "익절 목표 — 끝난 봉이 구름에서 2 ATR 넘게 벌어졌을 때 ('이격 큼')\n가격이 구름 아래면 롱 목표 = 구름 아래 끝, 위면 숏 목표 = 구름 위 끝\n값은 다음 봉 자리 구름 (앞쪽 구름에 이미 그려져 있어요) · ( ) 안은 종가에서 거리\n이격이 2 ATR보다 작으면 '—' · 신호가 아니라 들어갈지는 직접 정해요",
+};
+
+// 나뇨띠 익절 목표 채점 (0.66.0, docs/실험기록.md §11 · tools/research/2026-12-nanyotti-cloud-tp/): 바이낸스 무기한 BTC · ETH,
+// 처음 2 ATR을 넘은 봉 종가에 구름 쪽으로 · 움직이는 구름 끝 익절 · 60봉이면 정리 · 손절 없음 · 수수료 뺀 뒤. pass = 기본 켬
+export const NYT_TP = {
+  pass: false,
+  short: "채점 (바이낸스 무기한 BTC · ETH 1 · 3분봉): 불합격 — 수수료 뺀 평균이 모두 0 아래 (−0.07 ~ −0.11 %), 아무 때나와 차이 없음 → 기본 끔",
+  tip: "채점 (바이낸스 무기한 BTC · ETH 3분봉 2년 · 1분봉 1년): 처음 2 ATR을 넘은 봉 종가에 구름 쪽으로 · 움직이는 구름 끝에서 익절 · 60봉이면 정리 · 손절 없음 · 수수료 뺀 뒤\n불합격 → 기본 끔\n한 판 평균: 3분 BTC −0.078 % · ETH −0.112 % / 1분 BTC −0.074 % · ETH −0.076 %\n60봉 안에 구름에 92 ~ 94 % 닿지만 거리가 짧아(가운데 0.13 ~ 0.39 %) 수수료를 빼면 아무 때나 들어간 것과 같아요\n닿기 전 거꾸로 간 크기: 가운데 약 1.9 ATR · 상위 10 % 약 9.5 ATR · 최대 140 ~ 170 ATR",
+  byTf: {
+    "3m": "3분봉 채점 (2024-12 ~ 2026-12, 불합격): BTC 17,369번 평균 −0.078 % (이김 58 %) · ETH 16,670번 −0.112 % (이김 61 %) · 수수료 뺀 뒤\n60봉(3시간) 안에 구름에 92 % 닿음 · 아무 때나와 차이 ±0.04 %p 안\n닿기 전 거꾸로 간 크기: 가운데 1.9 ATR (BTC 0.19 % · ETH 0.30 %) · 상위 10 % 9.1 ~ 9.5 ATR (1.05 % · 1.71 %) · 최대 11.8 % · 25.4 %",
+    "1m": "1분봉 채점 (2025-12 ~ 2026-12, 불합격): BTC 26,457번 평균 −0.074 % (이김 41 %) · ETH 26,385번 −0.076 % (이김 49 %) · 수수료 뺀 뒤\n60봉(1시간) 안에 구름에 93 ~ 94 % 닿음 · 아무 때나와 차이 ±0.02 %p 안\n닿기 전 거꾸로 간 크기: 가운데 1.9 ~ 2.0 ATR (BTC 0.10 % · ETH 0.13 %) · 상위 10 % 9.6 ~ 9.8 ATR (0.58 % · 0.76 %) · 최대 13.1 % · 11.7 %",
+  },
 };
 
 // ── 🔁 순환매 세트 (0.61.0) 설정 글자 ──
@@ -524,6 +537,9 @@ export function guideIndicators(T) {
       params: [
         { key: "board", label: "오른쪽 위 표", def: true, type: "bool", tip: "9줄 표를 차트 오른쪽 위에 띄워요\n표 제목을 누르면 접혀요 (한 줄만)" },
         { key: "cloud", label: "구름 선", def: true, type: "bool", tip: "일목균형표 구름의 위·아래 끝 (흰 선 두 줄)\n트레이딩뷰 기본 9·26·52, 26칸 앞으로 민 값" },
+        { key: "ahead", label: "앞쪽 구름", def: true, type: "bool", tip: "아직 안 온 봉 자리(마지막 봉 뒤 25칸)까지 구름 두 선을 이어 그려요 (흰 선, 채우기 없음)\n앞쪽 칸의 값은 이미 있는 봉으로 계산한 것이라 미래를 안 봐요 (리플레이에서는 잘린 봉까지만)\n맨 끝 한 칸은 지금 만드는 봉으로 계산해서 틱마다 움직일 수 있어요\n'구름 선'이 켜져 있어야 보여요" },
+        { key: "pad", label: "앞쪽 구름 보이게 여백 넓히기", def: true, type: "bool", tip: "차트 오른쪽 여백을 26칸으로 넓혀 밀지 않아도 앞쪽 구름이 보여요\n끄면 원래 여백(6칸)이에요 — 차트를 오른쪽으로 밀면 보여요\n지표를 끄면 원래 여백으로 돌아가요" },
+        { key: "tp", label: "익절 목표", def: NYT_TP.pass, type: "bool", tip: `끝난 봉이 구름에서 2 ATR 넘게 벌어졌을 때 ('이격 큼') 구름 쪽 끝을 목표로 보여 줘요\n가격이 구름 아래면 롱 목표 = 구름 아래 끝, 위면 숏 목표 = 구름 위 끝 (다음 봉 자리 구름 값)\n표 맨 아래 '익절 목표' 줄 + 차트 점선 하나 · 들어갈지는 직접 정하세요 (신호 아님)\n${NYT_TP.tip}` },
         { key: "zones", label: "매물영역 상자", def: true, type: "bool", tip: "가격이 완전히 빠져나간 뒤 약 3시간이 지난 매물영역(최근 4개)을 만들어진 자리에 상자로 그려요\n분홍 = 가격 위(막을 자리), 초록 = 가격 아래(받칠 자리)" },
       ],
       color: "#e8eaed",
@@ -532,10 +548,20 @@ export function guideIndicators(T) {
         const lineOpt = { color: "rgba(232,234,237,0.8)", lineWidth: 1, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false };
         const sA = (p.cloud ?? true) ? ctx.addLine(0, lineOpt) : null;
         const sB = (p.cloud ?? true) ? ctx.addLine(0, lineOpt) : null;
+        // 앞쪽 구름 (0.66.0): 마지막 봉 뒤 25칸의 A · B 선 = 일목균형표(0.64.0)의 ichiLines fa · fb, 그림도 IchiCloud (채우기 없음)
+        const aheadOn = (p.cloud ?? true) && (p.ahead ?? true);
+        const ahead = aheadOn ? new IchiCloud() : null;
+        if (ahead) ctx.attach(ahead);
+        // 익절 목표 (0.66.0): 표 맨 아래 줄 + 지금 봉부터 오른쪽 끝까지 점선 하나
+        const tpOn = p.tp ?? NYT_TP.pass;
+        const lv = tpOn ? new Levels() : null;
+        if (lv) ctx.attach(lv);
         const boxes = new Boxes();
         ctx.attach(boxes);
         let last = [];
         let lastN = -1;
+        let L = null; // IC.ichiLines (ca · cb = 봉 자리 구름, fa · fb = 앞쪽 25칸)
+        let lKey = "";
         let cl = null;
         let atr = [];
         let rv = null;
@@ -601,6 +627,16 @@ export function guideIndicators(T) {
         };
         const P = (x) => (x === "above" || x === "below" || x === "inside" ? x : null);
         const posColor = (x) => (x === "above" ? upColor() : x === "below" ? downColor() : "#a0a6ae");
+        /** 끝난 봉 k의 익절 목표 (CB.cloudTarget): 봉 k + 1 자리 구름 = 봉 k − 24에서 계산한 값 (k가 맨 끝이면 앞쪽 구름 첫 칸) */
+        const targetAt = (k) => {
+          if (k < 0 || !cl || !L || !last[k]) return null;
+          const n = last.length;
+          const j = k + 1;
+          const a = j < n ? L.ca[j] : L.fa[j - n];
+          const b = j < n ? L.cb[j] : L.fb[j - n];
+          return CB.cloudTarget(last[k].c, CB.cloudGap(last[k].c, cl.a[k], cl.b[k], atr[k]), a, b);
+        };
+        const tpTip = () => `${NYT_TIP.tp}\n${NYT_TP.byTf[ctx.tf] ?? `이 봉은 채점 안 했어요 (채점은 1 · 3분봉)\n${NYT_TP.short}`}`;
         /** i번 봉 자리의 표 (마우스로 옛 봉을 가리키면 그때의 표 — 미래 봉 안 봄) */
         const boardAt = (i) => {
           const k = closedIdx(i);
@@ -632,6 +668,10 @@ export function guideIndicators(T) {
             { label: "매물영역", value: nz ? `${zt} ${zs.count}개 · 영역 ${nz.where}` : zs.count ? `${zt} ${zs.count}개` : `${zt} 없음`, color: "#f5c542", tip: NYT_TIP.zone },
             { label: "가까운 영역", value: nz ? `${f(nz.z.lo)} ~ ${f(nz.z.hi)}` : "—", color: "#ffffff", bold: true, tip: NYT_TIP.near },
           ];
+          if (tpOn) {
+            const tg = targetAt(k);
+            rows.push({ label: "익절 목표", value: tg ? `${f(tg.price)} (${pctText(tg.pct, 2)}) · ${tg.edge}` : "—", color: tg ? tpColor() : "#c9ced6", bold: !!tg, tip: tpTip() });
+          }
           const summary = CB.summaryOf({
             now,
             h1: P(p1),
@@ -652,15 +692,37 @@ export function guideIndicators(T) {
           // 상자는 만들어진 자리에만 (지금 봉까지 늘이지 않음) · 가격 위 = 분홍(막을 자리), 아래 = 초록(받칠 자리)
           boxes.setData(zs.list.map((z, n) => ({ from: zs.from[n], to: zs.to[n], lo: z.lo, hi: z.hi, color: c != null && z.lo > c ? "#ff6fae" : "#4cd5a0", label: "매물영역" })));
         };
+        /** 익절 목표 점선: 마지막 끝난 봉에서 이격이 크면 그다음 봉부터 오른쪽 끝까지 (구름이 움직이는 길은 앞쪽 구름 선이 보여 줌) */
+        const drawTarget = () => {
+          if (!lv) return;
+          const k = closedIdx(last.length - 1);
+          const tg = targetAt(k);
+          lv.setData(tg ? [{ from: k + 1, price: tg.price, color: tpColor(), label: `익절 목표 ${pctText(tg.pct, 2)}`, dash: true }] : []);
+        };
+        const paintAhead = () => {
+          if (!ahead || !L) return;
+          const line = { color: lineOpt.color, width: 1 };
+          ahead.setData({ ca: L.ca, cb: L.cb, fa: L.fa, fb: L.fb, n: last.length }, { fill: false, lineA: line, lineB: line });
+        };
         return {
           series: [sA, sB].filter(Boolean),
-          prims: [boxes],
+          prims: [ahead, lv, boxes].filter(Boolean),
+          // cell.js: 오른쪽 여백 (앞쪽 구름 25칸 + 1)
+          rightPad: aheadOn && (p.pad ?? true) ? 26 : 0,
           render(bars, from) {
             last = bars;
-            // 끝난 봉으로만 계산하니 진행 중 봉이 움직일 때는 다시 셀 것이 없다 (구름 선도 앞으로 민 값이라 그대로)
-            if (from && bars.length === lastN) return;
-            lastN = bars.length;
-            cl = CB.ichimokuCloud(bars);
+            const n = bars.length;
+            // 구름 값은 일목균형표(0.64.0)와 같은 ichiLines: 처음 · 봉이 줄었을 때만 전부, 그 밖에는 바뀐 봉부터 (ichiLinesTail)
+            const lk = n ? `${bars[0].t}` : "";
+            if (!L || !from || lk !== lKey || L.conv.length > n) {
+              L = IC.ichiLines(bars);
+              lKey = lk;
+            } else IC.ichiLinesTail(bars, L, from);
+            paintAhead();
+            // 표는 끝난 봉으로만 계산하니 진행 중 봉이 움직일 때는 다시 셀 것이 없다 (앞쪽 구름 맨 끝 한 칸만 틱마다 바뀜)
+            if (from && n === lastN) return drawTarget();
+            lastN = n;
+            cl = { a: L.ca, b: L.cb }; // = CB.ichimokuCloud(bars) (기본 길이, 시험으로 확인)
             atr = C.atr(bars, 14);
             rv = ctx.info?.volume ? C.rvol(bars, 20) : null;
             zoneCache.clear();
@@ -668,6 +730,7 @@ export function guideIndicators(T) {
             if (sA) paintLine(sA, bars, cl.a, ctx.time, 0);
             if (sB) paintLine(sB, bars, cl.b, ctx.time, 0);
             drawBoxes();
+            drawTarget();
           },
           legend(i) {
             const bd = boardAt(i);

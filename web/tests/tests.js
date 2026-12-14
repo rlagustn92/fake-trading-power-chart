@@ -398,6 +398,28 @@ check("XIRR: 1년 뒤 10% → 10%", xirr([[0, -1000], [365 * day, 1100]]), 0.1, 
       nhd.render(rw, 0);
       const pn = nhd.panel(rw.length - 1);
       check("나뇨띠 지표: 표 9줄 순서 (현재 추세 … 가까운 영역) + 한 줄 요약", [pn?.rows.map((r) => r.label).join("|") === "현재 추세|큰 시간봉|프랙탈|구름 이격|2·4·6·8|시장 활동|관찰 기준|매물영역|가까운 영역", !!pn?.summary].map(yes), [1, 1]);
+      // ── 0.66.0 나뇨띠 앞쪽 구름 · 익절 목표 ──
+      const t1 = CB.cloudTarget(40, -4.75, 66.75, 49.5);
+      const t2 = CB.cloudTarget(90, 3, 66.75, 49.5);
+      check("익절 목표: 구름 아래 2 ATR 넘게 = 롱 · 구름 아래 끝 · 거리 % / 위 = 숏 · 구름 위 끝 / 2 ATR 안 · 이격 없음 · 구름 없음 = 없음", [yes(t1?.side === "long"), t1?.price, t1?.pct, yes(t1?.edge === "구름 아래 끝"), yes(t2?.side === "short"), t2?.price, yes(t2?.edge === "구름 위 끝"), yes(CB.cloudTarget(60, -1.99, 66.75, 49.5) === null), yes(CB.cloudTarget(60, null, 66.75, 49.5) === null), yes(CB.cloudTarget(40, -2, null, 49.5) === null)], [1, 49.5, 23.75, 1, 1, 66.75, 1, 1, 1, 1]);
+      const { NYT_TP } = await import("../indicators/guides.js");
+      const nyMk = (params) => IND.nanyotti.make(mkCtx("3m"), wd({ id: "nanyotti", params }));
+      check("나뇨띠 오른쪽 여백: 기본 26칸 (앞쪽 구름 켬) · 앞쪽 구름 끔 / 여백 넓히기 끔 / 구름 선 끔 = 안 늘림 · 익절 목표는 채점 불합격이라 기본 끔", [nyMk({}).rightPad, nyMk({ ahead: false }).rightPad, nyMk({ pad: false }).rightPad, nyMk({ cloud: false }).rightPad, yes(NYT_TP.pass), yes(wd({ id: "nanyotti" }).params.tp)], [26, 0, 0, 0, 0, 0]);
+      // lin (종가 = 봉 번호, 고가 +1 · 저가 −1, ATR 2): 봉 i 자리 구름 A = i − 33.25 · B = i − 50.5 → 늘 구름 위로 크게 벌어짐 → 숏 목표 = 다음 봉 자리 구름 위 끝
+      const nyT = nyMk({ tp: true });
+      nyT.render(lin, 0);
+      const tRow = (hd, i) => hd.panel(i)?.rows.find((r) => r.label === "익절 목표")?.value ?? "";
+      const ah = nyT.prims[0]?.src;
+      check("나뇨띠 익절 목표 켬: 표 맨 아래 10번째 줄 · 100번 봉 = 101번 봉 자리 위 끝 67.75 · 맨 끝 봉 = 앞쪽 첫 칸 86.75 · 앞쪽 구름 25칸 (끝 칸 A 110.75 · B 93.5 = 맨 끝 봉으로 계산)", [yes(nyT.panel(100)?.rows[9]?.label === "익절 목표"), yes(tRow(nyT, 100) === "67.75 (−32.25%) · 구름 위 끝"), yes(tRow(nyT, 119).startsWith("86.75 ")), ah?.n, ah?.fa.length, ah?.fa[0], ah?.fa[24], ah?.fb[24]], [1, 1, 1, 120, 25, 86.75, 110.75, 93.5]);
+      // 미래를 안 보나: 101봉만 준 것(리플레이에서 100번 봉까지 잘린 것)과 전체가 99번 봉 목표가 같고, 앞쪽 끝 칸은 100번 봉으로 계산
+      const nyS = nyMk({ tp: true });
+      nyS.render(lin.slice(0, 101), 0);
+      const ltk = lin.map((b) => ({ ...b }));
+      const nyK = nyMk({});
+      nyK.render(ltk, 0);
+      ltk[119] = { ...ltk[119], h: 200 };
+      nyK.render(ltk, 119);
+      check("나뇨띠 앞쪽 구름 · 익절 목표: 미래 봉 안 봄 (101봉만 = 전체의 99번 봉 목표 · 앞쪽 끝 칸 A 91.75) · 진행 중 봉이 움직이면 앞쪽 끝 칸만 바뀜 (고가 200 → A 150.75 · B 133.5)", [yes(tRow(nyS, 99) !== "" && tRow(nyS, 99) === tRow(nyT, 99)), nyS.prims[0]?.src.fa[24], nyK.prims[0]?.src.fa[24], nyK.prims[0]?.src.fb[24], nyK.prims[0]?.src.fa[23]], [1, 91.75, 150.75, 133.5, 109.75]);
       // ── 0.41.0 워뇨띠 지표: 1시간 변화 · 급변 끝 신호 · 사다리 1:2:3 · 보수적 진행 ──
       const WY = await import("../indicators/wonyotti.js");
       const m5 = (cs) => cs.map((c, k) => ({ t: k * 300, o: c, h: c, l: c, c }));

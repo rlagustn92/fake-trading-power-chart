@@ -55,6 +55,23 @@ export function cloudGap(c, a, b, atr) {
   if (p === "below") return -(Math.min(a, b) - c) / atr;
   return 0;
 }
+/** 구름의 가까운 끝: 롱(가격이 구름 아래) = 아래 끝 min(A, B), 숏(가격이 구름 위) = 위 끝 max(A, B). 값이 없으면 null */
+export function cloudEdge(side, a, b) {
+  if (a == null || b == null) return null;
+  return side === "long" ? Math.min(a, b) : Math.max(a, b);
+}
+/**
+ * 익절 목표 (0.66.0): 끝난 봉의 구름 이격 g가 GAP_BIG 이상이면 구름 쪽으로 — 가격이 구름 아래면 롱 · 목표 = 구름 아래 끝,
+ * 위면 숏 · 목표 = 구름 위 끝. c = 끝난 봉 종가, a · b = 그다음 봉 자리 구름 (앞으로 민 값이라 이미 정해져 있다)
+ * → {side, price, pct (종가에서 목표까지 %), edge: "구름 아래 끝" · "구름 위 끝"} · 이격이 작거나 값이 없으면 null
+ */
+export function cloudTarget(c, g, a, b) {
+  if (g == null || Math.abs(g) < GAP_BIG || !(c > 0)) return null;
+  const side = g < 0 ? "long" : "short";
+  const price = cloudEdge(side, a, b);
+  if (price == null) return null;
+  return { side, price, pct: (price / c - 1) * 100, edge: side === "long" ? "구름 아래 끝" : "구름 위 끝" };
+}
 export const POS_KO = { above: "롱", below: "숏", inside: "중립" };
 /** 1번 줄: 현재 추세 */
 export const trendText = (p) => (p === "above" ? "롱 우세" : p === "below" ? "숏 우세" : p === "inside" ? "중립" : "—");

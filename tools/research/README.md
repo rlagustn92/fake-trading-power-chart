@@ -44,6 +44,11 @@
 - `python fetch.py` — 바이낸스 무기한선물 BTC · ETH · SOL 4시간 · 1시간 · 15분봉 (2019-10~) → `_data/ichimoku/`
 - `score.html` + `score.mjs` — 앱의 `web/indicators/ichimoku.js`를 import해서 채점 (신호 · 정리 = 앱과 같은 함수). 저장소 루트를 정적 서버로 열고 (`python -m http.server 5291 --bind 127.0.0.1`) `http://localhost:5291/tools/research/2026-12-ichimoku/score.html` → 표 · 판정 (`window.RESULT`). 결과 글은 `_data/ichimoku/result.txt`에 옮겨 둔다
 
+## 2026-12-nanyotti-cloud-tp — 나뇨띠 구름 = 익절 목표 (실험기록 §11, 회의 메모 2026-12-14 나뇨띠 앞쪽 구름)
+- `RULES.md` — 결과 보기 전에 정한 규칙, 맨 아래에 결과
+- `python fetch.py` — 바이낸스 무기한선물 BTC · ETH 3분봉 2년 · 1분봉 1년 → `_data/nanyo-cloud/` (이미 받은 파일은 건너뜀, 약 20분)
+- `score.html` + `score.mjs` — 앱의 `web/indicators/cloudboard.js` · `calc.js`를 import해서 채점 (목표 = 앱 표와 같은 `cloudTarget`). 저장소 루트를 정적 서버로 열고 (`python -m http.server 5291 --bind 127.0.0.1`) `http://localhost:5291/tools/research/2026-12-nanyotti-cloud-tp/score.html` → 표 · 판정 (`window.RESULT`). 결과 글은 `_data/nanyo-cloud/result.txt`에 옮겨 둔다
+
 ## 2026-12-kis — 한투 재기 (실험기록 §3, CLAUDE.md 0.57.0 · 0.57.1)
 - `kiscred.py` · `probe2.py` — 자격 증명 관리자에서 키 읽기 · 토큰(메모리만) · 1분봉 조회 공통 함수
 - `minute_probe.py` · `today_probe.py` — 1분봉 조회 모양 · 깊이 · 한도

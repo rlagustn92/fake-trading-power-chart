@@ -127,6 +127,9 @@ export function createCell(env, cc) {
   let indSeries = [];
   let indPrims = [];
   let paneCount = 0;
+  // 오른쪽 여백 (0.66.0): 기본 6칸, 지표가 rightPad를 달라고 하면 (나뇨띠 앞쪽 구름 26칸) 그만큼. 값이 바뀔 때만 적용 (적용하면 지금 쪽으로 붙는다)
+  const PAD = 6;
+  let padNow = PAD;
   const markerSets = new Map();
   let extraMarkers = null; // {sym, days}
   let gaps = null; // 데이터 빈 날 (일봉)
@@ -834,6 +837,12 @@ export function createCell(env, cc) {
         console.warn("[cell] 지표 만들기 실패", inst.id, e);
       }
     }
+    let pad = PAD;
+    for (const hd of handles) if (hd.rightPad > pad) pad = hd.rightPad;
+    if (pad !== padNow) {
+      padNow = pad;
+      chart.timeScale().applyOptions({ rightOffset: pad });
+    }
     // 창 높이: 가격 창 3, 보조 창 1씩
     const panes = chart.panes();
     panes[0]?.setStretchFactor(panes.length > 3 ? 2.2 : 3);
@@ -1142,7 +1151,7 @@ export function createCell(env, cc) {
         setRange(cc.range ?? "all");
       } else {
         const show = { "1m": 180, "3m": 170, "5m": 160, "15m": 140, "30m": 140, "1h": 140, "4h": 140 }[tf] ?? 150;
-        ts.setVisibleLogicalRange({ from: n - show, to: n + 5 });
+        ts.setVisibleLogicalRange({ from: n - show, to: n + padNow - 1 });
       }
     });
   }
@@ -1183,7 +1192,7 @@ export function createCell(env, cc) {
       }
     }
     const i = lowerBound(bars, (b) => b.t, from);
-    ts.setVisibleLogicalRange({ from: Math.max(0, i) - 0.5, to: n + 3 });
+    ts.setVisibleLogicalRange({ from: Math.max(0, i) - 0.5, to: n + (padNow > PAD ? padNow : 3) });
   }
 
   // ── 범례·머리줄 ──
@@ -1410,7 +1419,9 @@ export function createCell(env, cc) {
     if (fold) return panelEl.replaceChildren(head);
     const rows = pn.rows.map((r) => h("div.ip-row", { "data-tip-text": r.tip ?? "" }, h("span.ip-l", r.label), h(`span.ip-v${r.bold ? ".b" : ""}`, { style: `color:${r.color ?? "#e8eaed"}` }, r.value)));
     // pn.warn (0.65.0): 표 맨 아래 경고 한 줄 (줄바꿈 됨, 주황)
-    panelEl.replaceChildren(head, pn.summary ? h("div.ip-sum", { "data-tip-text": pn.sumTip ?? "표 9줄을 합친 한 줄 요약이에요\n사라·팔아라가 아니라 지금 상황이에요" }, pn.summary) : null, ...rows, pn.warn ? h("div.ip-warn", pn.warn) : null, pn.foot ? h("div.ip-foot", pn.foot) : null);
+    // 0.66.0: 빈 칸(null)은 빼고 넣는다 — replaceChildren은 null을 글자 "null"로 넣는다 (0.65.0부터 경고 없는 표 아래에 "null"이 보였다)
+    const parts = [head, pn.summary ? h("div.ip-sum", { "data-tip-text": pn.sumTip ?? "표 9줄을 합친 한 줄 요약이에요\n사라·팔아라가 아니라 지금 상황이에요" }, pn.summary) : null, ...rows, pn.warn ? h("div.ip-warn", pn.warn) : null, pn.foot ? h("div.ip-foot", pn.foot) : null];
+    panelEl.replaceChildren(...parts.filter(Boolean));
   }
 
   /** 장이 닫힌 시간: 무기한선물로 본 24시간 추정가를 주황 점선으로 (SPEC §2.6) */
@@ -2289,7 +2300,7 @@ export function createCell(env, cc) {
       // 시작할 봉을 눌러 고른 칸은 그 봉이 화면 안이라 보던 확대 그대로
       // 월봉·년봉은 봉이 적어서(년봉 20~30개) 150칸이면 왼쪽이 텅 빈다 → 있는 만큼만 (0.25.0)
       const back = isLongTf(tf) ? Math.min(150, next.length + 3) : 150;
-      if (!was || was.from > next.length || was.to < next.length - 5) ts.setVisibleLogicalRange({ from: next.length - back, to: next.length + 6 });
+      if (!was || was.from > next.length || was.to < next.length - 5) ts.setVisibleLogicalRange({ from: next.length - back, to: next.length + padNow });
       else ts.scrollToRealTime();
     } else if (next.length === bars.length || next.length === bars.length + 1) updateBars(next);
     else setBars(next, "follow");
