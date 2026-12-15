@@ -116,10 +116,17 @@ Tauri 2 Windows app for paper trading on replayed charts. It is a clone of `POWE
           - The 0.30.2 rule (shown 72 bars after the box's last bar) fit the morning bars but not the evening: a box appeared 13 bars after its end. "13 bars after the end" broke 174 of the 228 morning bars.
         - Boxes are drawn over their own bars and do not extend to now.
         - The look-back works anywhere from 176 to 220 bars; 200 was picked.
-      - Row 5 2·4·6·8 (`ladderAt`, 3m only).
-        - Matched: it is active when one of the last 10 bars has low < thousand ≤ high, using the latest such thousand; otherwise "1K 조건 대기". On or off matched on all bars.
-        - The band is 2-4 (thousand +200 to +400) when the close is at or above the thousand, otherwise 6-8 (−400 to −200). Touch = high ≥ +200, or low ≤ −200.
-        - Estimate: a touch after a bar that did not touch is "반응 발생", a touch after a touch is "구간 관찰", no touch is "구간 반응 대기". About 19 of 92 active bars differ.
+      - Row 5 2·4·6·8 (`ladderRun`, `LADDER`, BTC-USD 3m only). 0.71.0 replaced the touch and reaction rules; on/off and the band side are from 0.30.2.
+        - Active when one of the last 10 bars has low < thousand ≤ high, using the latest such thousand T; otherwise "1K 조건 대기".
+        - Band 2-4 (lines T+200, T+400) when the close is at or above T, otherwise 6-8 (lines T−200, T−400).
+        - Touch = the bar's low–high crosses one of the two lines, with a 3-dollar margin (any margin from 2 to 19 gives the same result). A bar that stays between the two lines does not touch.
+        - "반응 발생" = touch + a close has crossed T since the row became active + at least 6 bars since the last reaction in the same band (2-4 and 6-8 count separately). Other touches = "구간 관찰", no touch = "구간 반응 대기".
+        - Estimate: a change of T forgets the earlier reactions.
+        - The state is carried bar by bar, so run `ladderRun` once over all bars. `ladderAt` (one bar) is for tests.
+      - Chart marks (0.71.0, `BarMarks` in primitives.js, closed bars only, observation marks and not signals, both on by default):
+        - ✦ / ◇ (`cloudTouch`, `STAR`, param `star`, every timeframe): for each cloud line, ✦ when the line is inside the bar or within 2% of the bar's length (high − low), ◇ within 30%. Above the bar when the line is nearer the high, below when nearer the low. A side draws only when its state differs from the bar before.
+        - Short vertical line (param `tick`): each "반응 발생" bar, green below for 6-8, pink above for 2-4.
+        - `prims` order matters: tests read `prims[0]` as the forward cloud, and `marks` is last.
       - Row 3 fractal flow (`fractalAt`, `FRACTAL`).
         - States: 조건 대기 → 상승/하락 후 횡보 → 반대 이탈 · 재검토 (exactly 6 bars, matched twice) or 재개 후보.
         - The break is a close beyond the high–low of the 6 pause bars.
@@ -468,7 +475,7 @@ Tauri 2 Windows app for paper trading on replayed charts. It is a clone of `POWE
   - If a meeting ends without building (later, another day or PC), offer to save it as `docs/회의/YYYY-MM-DD_HHMM_<주제>.md` (format in [docs/회의/README.md](docs/회의/README.md)) plus one line in STATUS.md "다음에 할 일" that links it. Public repo: calculation and decisions only, no course or source stories, no personal data.
   - "그 회의대로 만들어" → read that note. Once built, set its 상태 line to the version and remove the STATUS line; the note stays as history and is not read again.
   - Before proposing a design, search `docs/회의/` for the topic, so options dropped earlier are not offered again as new.
-- `web/` is plain ES modules with no bundler. Dev server: `python tools/devserver.py 5280`. Tests: http://localhost:5280/tests/test.html — all must pass (904 on 2026-12-15). They also import every module, which catches syntax errors that would give the EXE a black screen. Add new modules to the `MODULES` list there. Read only the summary line (`#sum`: "✔ 모두 맞음 (N개)" or "✘ n개 틀림 · ✔ n개 맞음") and the failing rows (`.bad`), not the whole page.
+- `web/` is plain ES modules with no bundler. Dev server: `python tools/devserver.py 5280`. Tests: http://localhost:5280/tests/test.html — all must pass (910 on 2026-12-15). They also import every module, which catches syntax errors that would give the EXE a black screen. Add new modules to the `MODULES` list there. Read only the summary line (`#sum`: "✔ 모두 맞음 (N개)" or "✘ n개 틀림 · ✔ n개 맞음") and the failing rows (`.bad`), not the whole page.
 - Reading big files (2026-12-07, the user's choice): whatever is read stays in the chat and is read again on every later call, so search first and read only the part you need of CHANGELOG.md (to add an entry, its top ~60 lines), `web/tests/tests.js`, `web/indicators/guides.js`, `web/ui/cell.js`, `web/indicators/index.js` and `web/trade/panel.js`. Read a whole file only when the task needs it.
 - This file stays one file on purpose (2026-12-07, the user's choice): seeing every past feature at once is how new ideas reuse existing patterns (🎯 built like 🐋, 📦 scan tied to the Auto Box defaults, 🎢 scan reusing the indicator's functions). Splitting it into path-scoped `.claude/rules/` files was considered and not done. Raise it again only if this file passes 150KB or its rules start getting missed.
 - Versions: follow [CHANGELOG.md](CHANGELOG.md). Bump `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and the root package in `src-tauri/Cargo.lock`, add an entry. Patch for fixes, minor for features.

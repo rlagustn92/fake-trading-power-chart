@@ -103,37 +103,91 @@ export const xText = (v) => (v == null ? "—" : `${v.toFixed(1)}x`);
 export const isBtcUsd = (id) => /BTC/i.test(id ?? "") && !/KRW|EUR|JPY|GBP/i.test(id ?? "");
 
 /**
- * 5번 줄 2·4·6·8 (비트코인 3분봉 전용, 0.30.2).
- * 켜짐: 지금 봉을 포함한 최근 LADDER_LIFE(10)봉 안에, 봉의 범위가 천 단위를 지나간 봉(저가 < 천 단위 ≤ 고가)이 있을 때.
+ * 5번 줄 2·4·6·8 (비트코인 3분봉 전용, 0.71.0에서 닿음 · 반응 규칙을 바꿈). 봉마다 차례로 상태를 따라간다.
+ * 켜짐: 지금 봉을 포함한 최근 life(10)봉 안에, 봉의 범위가 천 단위를 지나간 봉(저가 < 천 단위 ≤ 고가)이 있을 때.
  *   없으면 "1K 조건 대기". 그런 봉이 여럿이면 가장 최근 봉의 천 단위(T)를 쓴다.
- * 칸: 종가가 T 이상이면 위쪽 둘째 칸 2-4 (T+200 ~ T+400), 아래면 아래쪽 둘째 칸 6-8 (T−400 ~ T−200).
- *   천 단위에 바로 붙은 칸(0-2 · 8-1K)은 안 본다.
- * 닿음: 위쪽은 고가 ≥ T+200, 아래쪽은 저가 ≤ T−200.
- *   이 봉이 닿고 앞 봉(같은 T)은 안 닿았으면 "반응 발생", 앞 봉도 닿았으면 "구간 관찰", 안 닿으면 "구간 반응 대기".
- * 켜짐·꺼짐·칸 이름은 확인된 규칙, 반응 발생·구간 관찰·반응 대기를 나누는 법은 추정이에요.
- * → {text, T(지금 보는 천 단위 또는 null), band(칸 아래 끝 숫자 2·6 또는 null)}
+ * 칸: 종가가 T 이상이면 위쪽 2-4 (선 T+200 · T+400), 아래면 아래쪽 6-8 (선 T−200 · T−400).
+ * 닿음: 봉의 저가 ~ 고가가 두 선 중 하나를 지남 (tol 3달러까지는 닿은 것으로 봄). 두 선 사이에만 머문 봉은 안 닿은 것.
+ * 반응 발생: 닿음 + 켜진 뒤에 종가가 T를 한 번이라도 넘어옴 + 같은 칸의 앞 반응에서 rest(6)봉 이상 지남 (2-4와 6-8은 따로 셈).
+ * 그 밖의 닿음 = "구간 관찰", 안 닿음 = "구간 반응 대기".
+ * tol은 2 ~ 19달러 사이면 결과가 같다 (3을 고름). T가 바뀌면 앞 반응을 잊는 것은 추정이에요.
+ * → 봉마다 {text, T(지금 보는 천 단위 또는 null), band(닿은 칸 2·6 또는 null), react(이 봉이 반응 발생인가)}
  */
-export const LADDER_LIFE = 10;
-export function ladderAt(bars, k, life = LADDER_LIFE) {
-  const crossT = (i) => {
-    const b = bars[i];
+export const LADDER = { life: 10, tol: 3, rest: 6 };
+export function ladderRun(bars, o = LADDER) {
+  const out = new Array(bars.length);
+  let T = null;
+  let seen = 0; // T를 마지막으로 지난 봉
+  let crossed = false; // 켜진 뒤 종가가 T를 넘어온 적이 있나
+  let last = { 2: -Infinity, 6: -Infinity }; // 칸마다 마지막 반응 봉
+  for (let k = 0; k < bars.length; k++) {
+    const b = bars[k];
     const t = Math.ceil(b.l / 1000) * 1000;
-    return b.l < t && t <= b.h ? t : null;
-  };
-  const levelAt = (j) => {
-    for (let i = j; i > j - life && i >= 0; i--) {
-      const t = crossT(i);
-      if (t != null) return t;
+    if (b.l < t && t <= b.h) {
+      if (t !== T) {
+        T = t;
+        crossed = false;
+        last = { 2: -Infinity, 6: -Infinity };
+      }
+      seen = k;
+    } else if (T != null && k - seen >= o.life) T = null;
+    if (T == null) {
+      out[k] = { text: "1K 조건 대기", T: null, band: null, react: false };
+      continue;
     }
-    return null;
-  };
-  const touch = (i, t) => (bars[i].c >= t ? bars[i].h >= t + 200 : bars[i].l <= t - 200);
-  const T = levelAt(k);
-  if (T == null) return { text: "1K 조건 대기", T: null, band: null };
-  if (!touch(k, T)) return { text: "구간 반응 대기", T, band: null };
-  const band = bars[k].c >= T ? 2 : 6;
-  const before = k > 0 && levelAt(k - 1) === T && touch(k - 1, T);
-  return { text: `${band}-${band + 2} ${before ? "구간 관찰" : "반응 발생"}`, T, band };
+    const up = b.c >= T;
+    if (k > 0 && bars[k - 1].c >= T !== up) crossed = true;
+    const band = up ? 2 : 6;
+    const sg = up ? 1 : -1;
+    const touch = [200, 400].some((d) => b.l - o.tol <= T + sg * d && T + sg * d <= b.h + o.tol);
+    if (!touch) {
+      out[k] = { text: "구간 반응 대기", T, band: null, react: false };
+      continue;
+    }
+    const react = crossed && k - last[band] >= o.rest;
+    if (react) last[band] = k;
+    out[k] = { text: `${band}-${band + 2} ${react ? "반응 발생" : "구간 관찰"}`, T, band, react };
+  }
+  return out;
+}
+/** k번 봉 하나의 2·4·6·8 (시험용. 화면은 ladderRun을 한 번만 돌려 쓴다) */
+export const ladderAt = (bars, k) => ladderRun(bars.slice(0, k + 1))[k];
+
+/**
+ * 구름 닿음 표시 ✦ ◇ (0.71.0): 봉이 구름 두 선(a · b) 중 하나에 닿거나 가까이 온 봉.
+ *   봉 길이 = 고가 − 저가. 선이 봉 안을 지나거나 봉 길이의 tol(2%) 안이면 ✦ (hit), near(30%) 안까지 다가오면 ◇.
+ *   위·아래: 선이 고가에 더 가까우면 봉 위(side 1, 올라가서 부딪힌 자리), 저가에 더 가까우면 봉 아래(side −1, 내려와서 부딪힌 자리).
+ *   같은 쪽에 앞 봉과 같은 표시가 이어지면 처음 한 번만 낸다 (✦ → ◇처럼 바뀌면 다시 냄).
+ * 그 봉까지의 값만 본다 → [{i, side, hit}] (봉 순서)
+ */
+export const STAR = { near: 0.3, tol: 0.02 };
+export function cloudTouch(bars, a, b, o = STAR) {
+  const out = [];
+  let pu = 0;
+  let pd = 0;
+  for (let i = 0; i < bars.length; i++) {
+    const x = bars[i];
+    const r = x.h - x.l;
+    let u = 0; // 0 없음 · 1 가까이 · 2 닿음
+    let d = 0;
+    if (r > 0) {
+      for (const v of [a[i], b[i]]) {
+        if (v == null) continue;
+        const over = v - x.h; // 선이 봉 위에 있으면 +
+        const under = x.l - v; // 선이 봉 아래에 있으면 +
+        const gap = Math.max(over, under);
+        const lv = gap <= o.tol * r ? 2 : gap <= o.near * r ? 1 : 0;
+        if (!lv) continue;
+        if (Math.abs(over) <= Math.abs(under)) u = Math.max(u, lv);
+        else d = Math.max(d, lv);
+      }
+    }
+    if (u && u !== pu) out.push({ i, side: 1, hit: u === 2 });
+    if (d && d !== pd) out.push({ i, side: -1, hit: d === 2 });
+    pu = u;
+    pd = d;
+  }
+  return out;
 }
 
 /**

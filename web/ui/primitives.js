@@ -738,6 +738,87 @@ export class Boxes extends Base {
 }
 
 /**
+ * 봉 위 · 아래 작은 표시 (0.71.0 나뇨띠 지표). marks: [{i(봉 번호), side(1 위 · −1 아래), kind, hi, lo(그 봉 고가 · 저가), color}] 봉 순서
+ * kind: "star" ✦ 채운 별 · "near" ◇ 빈 마름모 · "tick" 짧은 세로선. 같은 봉 같은 쪽에 여럿이면 바깥으로 쌓는다
+ * 봉 간격이 좁으면 (4px 미만 = ◇ 빼기, 2px 미만 = 모두 빼기) 안 그린다: 점으로 뭉개져서 안 보인다
+ */
+export class BarMarks extends Base {
+  constructor() {
+    super();
+    this.marks = [];
+    this._views = [viewOf((t) => this.draw(t), "top")];
+  }
+  setData(marks) {
+    this.marks = marks;
+    this.update();
+  }
+  paneViews() {
+    return this._views;
+  }
+  draw(target) {
+    if (!this.chart || !this.marks.length) return;
+    const ts = this.chart.timeScale();
+    const r = ts.getVisibleLogicalRange();
+    const gap = ts.options().barSpacing;
+    if (!r || gap < 2) return;
+    const M = this.marks;
+    let k = 0;
+    let end = M.length;
+    while (k < end) {
+      const m = (k + end) >> 1;
+      if (M[m].i < r.from - 1) k = m + 1;
+      else end = m;
+    }
+    const R = Math.max(3, Math.min(6, gap * 0.8)); // 별 반지름
+    target.useMediaCoordinateSpace(({ context: ctx }) => {
+      ctx.lineWidth = 1;
+      let at = -1;
+      let off = { 1: 0, "-1": 0 }; // 이 봉에서 이미 쓴 높이
+      for (; k < M.length && M[k].i <= r.to + 1; k++) {
+        const m = M[k];
+        if (m.kind === "near" && gap < 4) continue;
+        const x = ts.logicalToCoordinate(m.i);
+        const y1 = this.series.priceToCoordinate(m.hi);
+        const y2 = this.series.priceToCoordinate(m.lo);
+        if (x == null || y1 == null || y2 == null) continue;
+        if (m.i !== at) {
+          at = m.i;
+          off = { 1: 0, "-1": 0 };
+        }
+        const up = m.side > 0;
+        const half = m.kind === "tick" ? 6 : m.kind === "near" ? R * 0.7 : R;
+        const d = 5 + off[m.side] + half; // 봉 끝에서 표시 가운데까지
+        const y = up ? Math.min(y1, y2) - d : Math.max(y1, y2) + d;
+        off[m.side] += half * 2 + 3;
+        if (m.kind === "tick") {
+          ctx.fillStyle = m.color;
+          ctx.fillRect(x - 1, y - half, 2, half * 2);
+          continue;
+        }
+        const q = m.kind === "star" ? half * 0.28 : half / 2; // 별은 허리가 잘록, 마름모는 곧은 변
+        ctx.beginPath();
+        ctx.moveTo(x, y - half);
+        ctx.lineTo(x + q, y - q);
+        ctx.lineTo(x + half, y);
+        ctx.lineTo(x + q, y + q);
+        ctx.lineTo(x, y + half);
+        ctx.lineTo(x - q, y + q);
+        ctx.lineTo(x - half, y);
+        ctx.lineTo(x - q, y - q);
+        ctx.closePath();
+        if (m.kind === "star") {
+          ctx.fillStyle = m.color;
+          ctx.fill();
+        } else {
+          ctx.strokeStyle = m.color;
+          ctx.stroke();
+        }
+      }
+    });
+  }
+}
+
+/**
  * 자동 박스 (0.49.0). cur = 지금 박스 (위·아래 띠 · 터치 점 · 안쪽 매물대 · 이름표), past = 지난 박스 (흐린 점선)
  * 박스: {start, hi, lo, band, touches: [{i, side, p}], toIdx(오른쪽 끝 봉 번호)} · prof = 박스 안 매물대 {lo, step, vol, buy, poc}
  */
