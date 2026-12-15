@@ -7,7 +7,7 @@
 import { createMapper, lineAt, intersect, distToSeg, extend, snapPeak, parallelOffset } from "./geom.js";
 import { drawingsOf, setDrawings, onDrawings, newId } from "./store.js";
 import { anchoredVwap } from "../indicators/calc.js";
-import { h, colorPick } from "../ui/dom.js";
+import { h, colorPick, onFloating } from "../ui/dom.js";
 import { num, signed, duration } from "../ui/format.js";
 import { openMenu } from "../ui/menu.js";
 import { ask, toast } from "../ui/dialog.js";
@@ -593,7 +593,7 @@ export function createDrawings(o) {
   box.addEventListener(
     "pointerdown",
     (e) => {
-      if (e.button !== 0 || o.measureOn() || e.target.closest?.(".dw-bar,.measure-label")) return;
+      if (e.button !== 0 || o.measureOn() || e.target.closest?.(".dw-bar,.measure-label") || onFloating(e)) return;
       const p = local(e);
       if (!inPane(p)) return;
       if (tool && tool !== "brush") {
@@ -717,7 +717,7 @@ export function createDrawings(o) {
   box.addEventListener(
     "contextmenu",
     (e) => {
-      if (o.measureOn()) return; // 📏을 켠 동안은 측정이 오른쪽 클릭을 받는다 (0.19.1)
+      if (o.measureOn() || onFloating(e)) return; // 📏을 켠 동안은 측정이 오른쪽 클릭을 받는다 (0.19.1)
       const p = local(e);
       // 도구를 든 채 우클릭 = 그리던 것 취소, 한 번 더 = 그리기 그만
       if (tool && inPane(p) && e.target.tagName === "CANVAS") {

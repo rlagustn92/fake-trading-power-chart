@@ -84,3 +84,11 @@ export function select(options, get, set) {
   s.value = String(get());
   return s;
 }
+
+// 차트 칸 위에 떠 있는 창들 (🧾 체결 창 · 🐋 · 🎯 · 📈 · 🌡)
+const FLOATING = ".fb-box, .wh-panel, .lq-panel, .tr2-panel, .md-panel";
+/**
+ * 이 누르기가 떠 있는 창 위인가 (0.68.0). 주문선·그리기·📏는 칸에서 남들보다 먼저(capture) 누르기를 받으므로,
+ * 창 밑으로 선이 지나가는 높이의 단추를 누르면 단추 대신 선이 잡혔다 → 창 위면 창에 맡긴다
+ */
+export const onFloating = (e) => !!e.target?.closest?.(FLOATING);

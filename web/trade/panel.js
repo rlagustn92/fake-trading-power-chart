@@ -15,7 +15,7 @@ import * as HIS from "./history.js";
 import { onKey as onKisKey, extFor } from "../sources/kis.js";
 import { createOrderLines } from "./orderlines.js";
 import { createJournal, statTiles, tradeRow, whenText } from "./journal.js";
-import { createFillbox } from "./fillbox.js";
+import { createFillbox, nameOf } from "./fillbox.js";
 import { loadSeries, liveTail } from "../core/series.js";
 import { TF_NAME } from "../core/data.js";
 import { describe } from "../core/symbols.js";
@@ -31,7 +31,9 @@ const SL_C = "#ff8a3d";
 const LIQ_C = "#e040fb"; // 청산가선: 롱 평단선(빨강)과 헷갈리지 않게 자홍색
 const WARN_C = "#ffb020"; // 익절해도 손해
 const OFF_C = "#8a919b"; // 꺼진 익절·손절선 (회색 점선)
-const WHY = { tp: "익절", sl: "손절", close: "종료", end: "리플레이 끝", live: "실시간 끝", liq: "강제 청산" };
+const BE_C = "#7c8591"; // 본전 점선 (흐리게)
+const RESV_C = "#c9ced6"; // 예약 정리선
+const WHY = { tp: "익절", sl: "손절", close: "종료", end: "리플레이 끝", live: "실시간 끝", liq: "강제 청산", resv: "예약 정리" };
 const LEVS = [1, 2, 3, 5, 10, 20];
 const M1_LIMIT = 20000;
 const HOLE = 30 * 60; // 24시간 종목에서 1분봉 사이가 이만큼 벌어지면 받아 둔 게 끊긴 것
@@ -100,15 +102,20 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
   const lines = createOrderLines({ list: lineList, onDrag: (key, price) => setLevel(key, price), onToggle: (key) => toggleLine(key) });
   const journal = createJournal(journalRoot, { getTrades: () => acct.trades, getTitle: () => (book === "live" ? "📡 실시간" : "⏪ 리플레이"), onReview: (tr) => review(tr), onChange: () => (save(), (listKey = ""), paint()), toast });
   let reviewCell = null; // 복기 표시(들어간 곳·나온 곳)를 붙인 칸
-  // 🧾 체결 창 (0.67.0): 보이는 프로필에 포지션이 있으면 매매하는 칸 위에 뜬다 (💰 창이 닫혀 있어도). 털기·더 사기는 💰 창과 같은 길
+  // 🧾 체결 창 (0.67.0 · 0.68.0): 보이는 프로필에 포지션이 있으면 매매하는 칸 위에 뜬다 (💰 창이 닫혀 있어도). 털기·더 사기는 💰 창과 같은 길
   const fillbox = createFillbox({
     T,
     save: () => cfg.save(),
     toast,
-    state: () => ({ pos, cell: ses?.cell ?? null, price: cur(), d: decimals(), tick: tick(), r: R(), room: avail() }),
+    state: () => ({ pos, cell: ses?.cell ?? null, info: ses?.info ?? null, price: cur(), now: ses?.endT ?? null, d: decimals(), tick: tick(), r: R(), room: avail(), cash: acct.cash }),
     reduce: (q) => closePart(q),
     add: (q) => pos && enter(pos.side, { qty: q }),
+    addResv: (o) => addResv(o),
+    delResv: (id) => delResv(id),
+    repaint: () => paint(),
   });
+  /** 체결 창의 "수수료 포함" 스위치: 본전 · 본전 따라감 예약에 수수료를 넣나 */
+  const beFee = () => T.fillbox_be_fee !== false;
 
   // ── 계산 도우미 ──
   const decimals = () => ses?.cell?.decimals ?? ses?.d ?? 2;
@@ -117,6 +124,9 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
   const usd = (n) => `${n >= 0 ? "+" : "−"}$${num(Math.abs(n), 2)}`;
   const cls = (n) => (n > 0 ? "up" : n < 0 ? "down" : "flat");
   const levText = (v) => `${Number((v ?? 1).toFixed(2))}배`; // 소수점 두 자리까지 (3.75배, 10배)
+  /** 수량 + 단위: "124 BTC" · "30 주" (체결 창과 같은 이름) */
+  const qtyNum = (q) => Number((+q).toFixed(3)).toLocaleString("en-US", { maximumFractionDigits: 3 });
+  const qtyUnit = (q) => `${qtyNum(q)} ${nameOf(ses?.info).unit}`;
 
   /** 지금 가격 = 지금 시각까지 끝난 마지막 1분봉 종가 (없으면 칸의 마지막 봉) */
   function cur() {
@@ -224,31 +234,57 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
 
   /** 봉 하나로 체결 판단 (리플레이 1분봉 · 실시간 움직임). 다 나갔으면 true */
   function judge(b, endT) {
-    // 1) 미리 깔아 둔 진입선이 체결되나. 체결된 봉에서는 손절·청산만 본다 (그 봉 안에서 들어간 뒤 익절까지 갔는지는 모르므로 보수적으로)
+    // 1) 미리 깔아 둔 진입선이 체결되나. 체결된 봉에서는 손절·청산과 불리한 쪽 예약만 본다 (그 봉 안에서 들어간 뒤 익절까지 갔는지는 모르므로 보수적으로).
+    //    순환매 세트의 추가 대기선이었으면 그 봉에서는 예약 정리를 아예 안 본다 (0.68.0 회의 규칙)
     if (pend) {
       const f = E.fillPending(pend, b, R());
       if (f) {
+        const cyc = !!pend.cycAdd;
         fillPend(f, b);
         if (pos) {
-          const x = E.exitOnBar(armed(pos), { o: f.price, h: b.h, l: b.l, c: b.c }, R());
-          if (x && x.why !== "tp") {
-            exit(x.price, x.why, ses.m1 ? b.t + 60 : endT, b.t);
-            return true;
-          }
+          if (applyFills(E.fillsOnBar(armed(pos), { o: f.price, h: b.h, l: b.l, c: b.c }, R(), { beFee: beFee(), entry: true, cyc }), b, endT)) return true;
+          E.trackWorst(pos, b, R());
         }
         return false;
       }
     }
-    // 2) 들고 있는 포지션의 익절·손절·청산
+    // 2) 들고 있는 포지션: 손절·청산 → 예약 정리 → 익절 (순서는 E.fillsOnBar)
     if (pos) {
-      const x = E.exitOnBar(armed(pos), b, R());
-      if (x) {
-        exit(x.price, x.why, ses.m1 ? b.t + 60 : endT, b.t);
-        return true;
-      }
-      E.track(pos, b);
+      if (applyFills(E.fillsOnBar(armed(pos), b, R(), { beFee: beFee() }), b, endT)) return true;
+      E.track(pos, b, R());
     }
     return false;
+  }
+
+  /** 이 봉의 체결 목록(E.fillsOnBar)을 차례대로 반영. 다 나갔으면 true */
+  function applyFills(list, b, endT) {
+    const t = ses.m1 ? b.t + 60 : endT;
+    for (const x of list) {
+      if (x.why === "resv") {
+        const r = pos.resv?.find((v) => v.id === x.id);
+        pos.resv = pos.resv?.filter((v) => v !== r);
+        ses.resvN = (ses.resvN ?? 0) + 1; // ⏩ 다음 신호가 "체결됐다"를 알아챈다 (stake)
+        if (!x.all) {
+          takePart(x.q, x.price, "resv", t, b.t);
+          continue;
+        }
+      }
+      exit(x.price, x.why, t, b.t);
+      return true;
+    }
+    return false;
+  }
+
+  /** 일부 정리 하나를 계좌·표시에 반영 (직접 털기 · 예약 정리) → 확정 손익. t = 체결 시각, markT = 차트에 표시할 시각 */
+  function takePart(q, price, why, t, markT) {
+    const r = R();
+    const net = E.reduce(pos, q, price, why, r, t);
+    pos.liq = E.liqPrice(pos, r);
+    acct.cash += net;
+    ses.marks.push({ t: markT, kind: "part", side: pos.side, why });
+    save();
+    if (why === "resv") say(`예약 정리: ${qtyUnit(q)} 털었어요 · ${px(price)} · 확정 ${usd(net)}`, 5000);
+    return net;
   }
 
   /**
@@ -734,7 +770,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
       const q = E.add(pos, { price, margin, lev, tick: tick(), r, t: ses.endT });
       if (!q) return toast("주문 금액이 너무 작아요");
       ses.marks.push({ t: ses.endT - 1, kind: "add", side });
-      toast(`${side > 0 ? "추가 매수" : "추가 매도"} ${q}주 · 평단 ${px(pos.entry)}${pos.liq ? ` · 청산가 ${px(pos.liq)}` : ""}`, 3000);
+      toast(`${side > 0 ? "추가 매수" : "추가 매도"} ${qtyUnit(q)} · 평단 ${px(pos.entry)}${pos.liq ? ` · 청산가 ${px(pos.liq)}` : ""}`, 3000);
     } else {
       pos = E.open({ side, price, margin, lev, t: ses.endT, tick: tick(), r });
       if (!pos) return toast("주문 금액이 너무 작아요");
@@ -742,6 +778,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
       ses.marks.push({ t: ses.endT - 1, kind: "in", side });
       if (!T.tpsl_on) toast("익절·손절선은 꺼진 채로 깔렸어요 · 끌어서 자리를 잡고 오른쪽 클릭으로 켜세요", 4000);
     }
+    save(); // 리플레이를 멈춘 채 들어가고 바로 앱을 꺼도 남게 (0.68.0: 전에는 다음 봉으로 넘어가야 저장됐다)
     paint();
   }
 
@@ -823,7 +860,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
       const q = E.add(pos, { price: f.price, exact: true, maker: f.maker, margin, lev, tick: tick(), r, t: b.t });
       if (!q) return;
       ses.marks.push({ t: b.t, kind: "add", side: pos.side });
-      say(`${name} 추가 체결 ${px(f.price)} · ${q}주 · 평단 ${px(pos.entry)}`, 3500);
+      say(`${name} 추가 체결 ${px(f.price)} · ${qtyUnit(q)} · 평단 ${px(pos.entry)}`, 3500);
       // 순환매 (0.61.0): 익절선을 새 평단 + 0.5 ATR로 옮기고, 남은 칸(③)이 있으면 이어 깐다
       if (o.cycAdd && pos.cyc) {
         pos.tp = E.roundTick(pos.entry + pos.side * pos.cyc.tpDist, tick());
@@ -863,14 +900,31 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     if (!(q > 0)) return toast("정리할 수량을 넣어 주세요");
     if (q >= pos.qty - 0.0005) return closeNow();
     if (cur() == null) return toast("아직 가격을 받는 중이에요 · 잠깐 뒤에 다시 눌러 주세요");
-    const r = R();
-    const price = E.marketExit(pos, cur(), r);
-    const net = E.reduce(pos, q, price, "close", r, ses.endT);
-    pos.liq = E.liqPrice(pos, r);
-    acct.cash += net;
-    ses.marks.push({ t: ses.endT - 1, kind: "part", side: pos.side });
+    const price = E.marketExit(pos, cur(), R());
+    const net = takePart(q, price, "close", ses.endT, ses.endT - 1);
+    toast(`일부 정리 ${qtyUnit(q)} ${px(price)} · ${usd(net)} · 남은 ${qtyUnit(pos.qty)}`, 3500);
+    paint();
+  }
+
+  /**
+   * 예약 정리 넣기 (0.68.0 체결 창): {be: true | px, pct | qty} → {resv} | {why} (E.makeResv).
+   * 가격에 닿으면 그 수량만 시장가로 턴다 (judge). 포지션과 같이 저장되고 포지션이 끝나면 없어진다
+   */
+  function addResv(o) {
+    if (!pos || !ses) return { why: "wait" };
+    const g = E.makeResv(pos, o, { price: cur(), tick: tick(), r: R(), beFee: beFee() });
+    if (!g.resv) return g;
+    pos.resv = [...(pos.resv ?? []), g.resv];
     save();
-    toast(`일부 정리 ${q}주 ${px(price)} · ${usd(net)} · 남은 ${pos.qty}주`, 3500);
+    const x = g.resv;
+    toast(`예약했어요 · ${x.be ? "본전 " : ""}${px(E.resvPx(pos, x, R(), beFee()))}${x.dir < 0 ? "까지 내려오면" : "까지 올라가면"} ${x.pct != null ? `${x.pct}%` : qtyUnit(x.qty)} 털어요`, 3500);
+    paint();
+    return g;
+  }
+  function delResv(id) {
+    if (!pos?.resv) return;
+    pos.resv = pos.resv.filter((x) => x.id !== id);
+    save();
     paint();
   }
 
@@ -1009,6 +1063,13 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
         : { key: "sl", price: pos.sl, color: OFF_C, style: 1, drag: true, toggle: true, text: `손절 꺼짐 ${slMoney} · 우클릭 켜기` },
     ];
     // 청산가선: 멀리 있으면 그 선 때문에 차트가 납작해지지 않게 눈금 범위에는 가까울 때(3% 안)만 넣는다
+    // 예약 정리 (0.68.0): 예약마다 점선 하나. 끌기 없음 (넣고 지우는 것은 체결 창에서)
+    for (const x of pos.resv ?? []) {
+      const n = `${x.pct != null ? `${x.pct}% · ` : ""}${qtyNum(E.resvQty(x, pos.qty))}`;
+      out.push({ key: `resv${x.id}`, price: E.resvPx(pos, x, r, beFee()), color: RESV_C, style: 2, width: 1, text: x.be ? `예약 본전 ${x.pct != null ? `${x.pct}%` : n}` : `예약 ${n}` });
+    }
+    // 본전 (흐린 점선, 체결 창이 켜져 있을 때만). 본전 따라감 예약이 있으면 같은 자리라 그 선만 둔다
+    if (T.fillbox !== false && !pos.resv?.some((x) => x.be)) out.push({ key: "be", price: E.bePrice(pos, r, beFee()), color: BE_C, style: 1, width: 1, scale: false, text: "본전" });
     if (pos.liq != null) out.push({ key: "liq", price: pos.liq, color: LIQ_C, style: 1, scale: c != null && Math.abs(pos.liq / c - 1) < 0.03, text: `청산 ${usd(E.netAt(pos, pos.liq * (1 - pos.side * r.slip), "liq", r))} (${mv(pos.liq)})` });
     return out;
   }
@@ -1023,7 +1084,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
       if (i < 0) continue;
       const time = c.time(bars[i].t);
       if (m.kind === "in" || m.kind === "add") out.push({ time, position: m.side > 0 ? "belowBar" : "aboveBar", shape: m.side > 0 ? "arrowUp" : "arrowDown", color: m.side > 0 ? upColor() : downColor(), text: m.kind === "add" ? "추가" : m.side > 0 ? "롱" : "숏" });
-      else if (m.kind === "part") out.push({ time, position: m.side > 0 ? "aboveBar" : "belowBar", shape: "circle", color: "#c9ced6", text: "일부" });
+      else if (m.kind === "part") out.push({ time, position: m.side > 0 ? "aboveBar" : "belowBar", shape: "circle", color: "#c9ced6", text: m.why === "resv" ? "예약" : "일부" });
       else out.push({ time, position: m.side > 0 ? "aboveBar" : "belowBar", shape: "circle", color: m.why === "tp" ? tpColor() : m.why === "sl" ? SL_C : m.why === "liq" ? LIQ_C : "#c9ced6", text: WHY[m.why] });
     }
     c.setTradeMarkers(out);
@@ -1147,7 +1208,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     "details.tr-set",
     h("summary", "⚙ 수수료 · 처음 선 위치 · 최대 레버리지 · 체결 창"),
     row("체결 창 띄우기", onOff(() => T.fillbox !== false, (v) => setNum("fillbox", v), "켜 두기")),
-    h("p.tr-hint", "켬(기본): 포지션이 있으면 매매하는 차트 왼쪽 위에 체결 창이 떠요. 몇 개를 얼마에 샀는지 보이고, 개수·금액으로 털기·더 사기(지금 가격)와 목표 평단·손익 계산을 할 수 있어요. 제목줄을 끌어 옮기고, 두 번 누르면 제자리로 가요."),
+    h("p.tr-hint", "켬(기본): 포지션이 있으면 매매하는 차트 왼쪽 위에 체결 창이 떠요. 손익·평단·본전(수수료 포함)을 보고, 지금 가격으로 더 들어가거나 털고, 가격에 닿으면 일부만 터는 예약을 걸 수 있어요. 줄을 누르면 레버리지·버틴 기록·체결 내역·계산기가 펼쳐져요. 제목줄을 끌어 옮기고, 두 번 누르면 제자리로 가요."),
     row("익절·손절선 처음에", onOff(() => !!T.tpsl_on, (v) => setNum("tpsl_on", v), "켜 두기")),
     h("p.tr-hint", "끔(기본): 들어가면 선이 회색 점선으로 깔리고 닿아도 정리되지 않아요. 끌어서 자리를 잡은 뒤 선을 오른쪽 클릭(또는 포지션 칸의 켜짐/꺼짐)으로 켜세요."),
     row("최대 레버리지", stepper(() => T.max_lev, (v) => setNum("max_lev", v), { step: 1, min: 1, max: 50, fmt: (v) => `${v}배`, parse: parseFloat })),
@@ -1615,7 +1676,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     /** 보이는 프로필의 지금 판: 매매하는 칸·들고 있는 것·대기선 (replay.js ⏩ 다음 신호가 체결을 알아챈다) */
     get stake() {
       if (!ses) return null;
-      return { cell: ses.cell, live: !!ses.live, holding: pos ? `${ses.info.label.replace(/ 24h$/, "")} ${pos.side > 0 ? "롱" : "숏"}` : null, pending: !!pend };
+      return { resvN: ses.resvN ?? 0, cell: ses.cell, live: !!ses.live, holding: pos ? `${ses.info.label.replace(/ 24h$/, "")} ${pos.side > 0 ? "롱" : "숏"}` : null, pending: !!pend };
     },
     /**
      * 리플레이를 새로 시작하기 전 (🎲·📍, main.js confirmEnd "new"): 도는 판이나 멈춘 판에 포지션·대기선이 있으면 묻는다.
@@ -1674,6 +1735,8 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     enter,
     closeNow,
     closePart,
+    addResv,
+    delResv,
     fillbox,
     setLevel,
     placePlan,

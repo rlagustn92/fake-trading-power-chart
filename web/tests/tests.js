@@ -1048,46 +1048,299 @@ section("모의매매 체결 규칙 (기획서 §6·§12)");
     check("목표 손익 (수수료·미끄러짐 있음): 그 개수면 +$30 이상 · 하나 덜 털면 모자람 · 털기 미리보기 값과 같음", [qp.net >= 30 ? 1 : 0, E.previewReduce(pv, qp.q - 0.001, 104, rf).net < 30 ? 1 : 0, qp.net], [1, 1, E.previewReduce(pv, qp.q, 104, rf).net], 1e-12);
     check("금액 ↔ 개수: $2,000 @ 47,255.9 → 0.042개 · 0.3개 @ 100 → $30 · 0이나 음수 → 0", [E.qtyFromUsd(2000, 47255.9), E.usdFromQty(0.3, 100), E.qtyFromUsd(-5, 100), E.qtyFromUsd(30, 100)], [0.042, 30, 0, 0.3], 1e-12);
 
-    // 체결 창 화면 (web/trade/fillbox.js): 가짜 칸 위에 그려 본다
-    const { createFillbox } = await import("../trade/fillbox.js");
+    // 체결 창 화면 (web/trade/fillbox.js, 0.68.0 거래소 모양): 가짜 칸 위에 그려 본다
+    const FB = await import("../trade/fillbox.js");
+    check("슬라이더 눈금: '80, 25, 50' → 25 · 50 · 80 / 0 · 100 · 다섯 개 · 글자는 안 됨", [is(String(FB.cleanTicks("80, 25, 50")), "25,50,80"), ...["0, 50", "100", "10,20,30,40,50", "abc"].map((x) => is(FB.cleanTicks(x), null))], [1, 1, 1, 1, 1]);
+    check("바로 추가 개수: '5, 10, 20' → 셋 / 두 개 · 0이 든 것은 안 됨", [is(String(FB.cleanQuick("5, 10, 20")), "5,10,20"), is(FB.cleanQuick("5, 10"), null), is(FB.cleanQuick("0, 1, 2"), null)], [1, 1, 1]);
+    check("바로 추가 기본 = 첫 진입의 ×0.5 · ×1 · ×2를 보기 좋게: 14 → 7 · 15 · 30 / 0.341 → 0.15 · 0.3 · 0.7 / 0.001 → 안 겹치게", [...FB.quickOf(14), ...FB.quickOf(0.341), ...FB.quickOf(0.001)], [7, 15, 30, 0.15, 0.3, 0.7, 0.001, 0.002, 0.003], 1e-12);
+    check("보유 시간: 1시간 12분 · 1일 5분 (0시간은 뺌) · 30초", [is(FB.heldText(4320), "1시간 12분째"), is(FB.heldText(86700), "1일 5분째"), is(FB.heldText(30), "1분 안 됨")], [1, 1, 1]);
+    check("종목 이름 · 단위: 선물은 'NVDA 무기한' / NVDA, OKX는 단위에서 (OKX)를 뺀다, 주식은 주", [is(FB.nameOf({ label: "NVDA 24h", kind: "perp" }).name, "NVDA 무기한"), is(FB.nameOf({ label: "BTC (OKX)", kind: "perp" }).unit, "BTC"), is(FB.nameOf({ label: "삼성전자", kind: "kr" }).unit, "주")], [1, 1, 1]);
     const fakeRoot = document.createElement("div");
     const fakeBody = document.createElement("div");
     fakeBody.className = "cell-body";
-    fakeBody.style.cssText = "position:relative;width:800px;height:600px";
+    fakeBody.style.cssText = "position:relative;width:800px;height:1200px";
     fakeRoot.append(fakeBody);
-    fakeRoot.style.cssText = "position:absolute;left:-9999px;top:0";
+    fakeRoot.style.cssText = "position:absolute;left:0;top:0;visibility:hidden";
     document.body.append(fakeRoot);
     const pf1 = E.open({ side: 1, price: 100, margin: 100, lev: 5, t: 1000, tick: 0.01, r: rf });
     for (let i = 0; i < 11; i++) E.add(pf1, { price: 100 - i * 0.1, margin: 10, lev: 5, tick: 0.01, r: rf, t: 1000 + 60 * (i + 1) });
     const Tf = { fillbox: true };
     const calls = [];
-    const fbState = { pos: pf1, cell: { root: fakeRoot }, price: 99.5, d: 2, tick: 0.01, r: rf, room: 1000 };
-    const fb = createFillbox({ T: Tf, save: () => {}, toast: () => {}, state: () => fbState, reduce: (q) => calls.push(["r", q]), add: (q) => calls.push(["a", q]) });
+    const fbState = { pos: pf1, cell: { root: fakeRoot }, info: { id: "bn:T", label: "TEST", kind: "perp" }, price: 99.5, now: 1000 + 4320, d: 2, tick: 0.01, r: rf, room: 1000, cash: 2000 };
+    const fb = FB.createFillbox({
+      T: Tf,
+      save: () => {},
+      toast: () => {},
+      state: () => fbState,
+      reduce: (q) => calls.push(["r", q]),
+      add: (q) => calls.push(["a", q]),
+      addResv: (o) => {
+        const g = E.makeResv(pf1, o, { price: fbState.price, tick: 0.01, r: rf, beFee: Tf.fillbox_be_fee !== false });
+        if (g.resv) pf1.resv = [...(pf1.resv ?? []), g.resv];
+        return g;
+      },
+      delResv: (id) => (pf1.resv = pf1.resv.filter((x) => x.id !== id)),
+    });
     fb.paint();
     const el = fb.el;
-    const more = el.querySelector(".fb-more");
-    check("체결 창: 포지션이 있으면 칸에 뜬다 · 체결 12개 중 최근 8개 · '앞의 4개 더 보기'", [el.parentNode === fakeBody ? 1 : 0, el.hidden ? 0 : 1, el.querySelectorAll(".fb-fill").length, is(more.textContent, "앞의 4개 더 보기")], [1, 1, 8, 1]);
+    const $1 = (q) => el.querySelector(q);
+    const type = (x, v) => {
+      x.value = v;
+      x.dispatchEvent(new Event("input"));
+    };
+    const key = (k) => $1(`[data-k="${k}"]`);
+    const uNow = E.netAt(pf1, E.marketExit(pf1, 99.5, rf), "close", rf);
+    check("체결 창: 포지션이 있으면 칸에 뜬다 · 제목 'TEST 무기한' '▲ 롱 5배' · 평가 손익 = 지금 다 털 때의 돈", [el.parentNode === fakeBody ? 1 : 0, el.hidden ? 0 : 1, is($1(".fb-name").textContent, "TEST 무기한"), is($1(".fb-chip").textContent, "▲ 롱 5배"), is($1(".fb-pnl").textContent, `−${Math.abs(uNow).toFixed(2)}`), $1(".fb-pnl").classList.contains("down") ? 1 : 0], [1, 1, 1, 1, 1, 1]);
+    check("접는 상자 넷은 처음에 접혀 있고 요약이 보인다", ["lev", "rec", "fill", "calc"].map((k) => (key(k).querySelector(".fb-fbody").hidden && !key(k).querySelector(".fb-fs").hidden && key(k).querySelector(".fb-fs").textContent ? 1 : 0)), [1, 1, 1, 1]);
+    check("레버리지 요약: 실 레버리지 = 크기 ÷ (잔고 2,000 + 평가 손익)", is(key("lev").querySelector(".fb-fs").textContent.split(" · ")[0], `실 ${((pf1.qty * 99.5) / (2000 + uNow)).toFixed(2)}배`), 1);
+    key("fill").querySelector(".fb-fr").click();
+    const more = $1(".fb-more");
+    check("체결 내역을 누르면 펼쳐지고 기억한다 · 체결 12개 중 최근 8건 · '앞의 4건 더 보기'", [key("fill").querySelector(".fb-fbody").hidden ? 0 : 1, is(Tf.fillbox_folds.fill, false), el.querySelectorAll(".fb-fill").length, is(more.textContent, "앞의 4건 더 보기")], [1, 1, 8, 1]);
     more.click();
-    check("더 보기를 누르면 12개 다", el.querySelectorAll(".fb-fill").length, 12);
-    const [qIn, uIn, pIn] = el.querySelectorAll("input.fb-in");
-    qIn.value = "2";
-    qIn.dispatchEvent(new Event("input"));
-    check("개수 2를 넣으면 금액 칸 = 2 × 지금 가격 99.5 = $199.00 · 가격 칸 = 지금 가격 · 미리보기 두 줄", [is(uIn.value, "199.00"), is(pIn.value, "99.50"), el.querySelectorAll(".fb-pv b").length >= 1 ? 1 : 0], [1, 1, 1]);
-    uIn.value = "50";
-    uIn.dispatchEvent(new Event("input"));
-    check("금액 $50을 넣으면 개수 = 50 ÷ 99.5 → 0.502개", qIn.value, 0.502, 1e-12);
-    pIn.value = "101";
-    pIn.dispatchEvent(new Event("input"));
-    check("가격 칸을 101로 고치면 그 가격 기준 (개수 0.495) · '실제로는 지금 가격으로 체결돼요'", [qIn.value, el.querySelector(".fb-real").hidden ? 0 : 1], [0.495, 1], 1e-12);
-    el.querySelector(".fb-dump").click();
-    el.querySelector(".fb-row.fb-btns button").click(); // 25%
-    const q25 = +qIn.value;
-    el.querySelector(".fb-add").click();
-    check("털기 → reduce(0.495) · 25% → 들고 있는 개수의 25% · 더 사기 → add(그 개수)", [calls[0][1], q25, calls[1][1]], [0.495, Math.floor(pf1.qty * 0.25 * 1000 + 1e-6) / 1000, q25], 1e-12);
+    check("더 보기를 누르면 12건 다", el.querySelectorAll(".fb-fill").length, 12);
+    key("fill").querySelector(".fb-fr").click();
+    check("다시 누르면 접힌다", [key("fill").querySelector(".fb-fbody").hidden ? 1 : 0, is(Tf.fillbox_folds.fill, true)], [1, 1]);
+
+    const be1 = E.breakEven(pf1, rf);
+    const beTxt = () => parseFloat($1(".fb-bev").textContent.replace(/,/g, ""));
+    const be1Shown = beTxt();
+    $1(".fb-sw").click();
+    check("본전: 수수료 포함(기본 켬) = breakEven · 끄면 평단 + 노란 설명", [be1Shown, beTxt(), $1(".fb-bev").closest(".fb-card").querySelector(".fb-note").classList.contains("fb-warn") ? 1 : 0], [+be1.toFixed(2), +pf1.entry.toFixed(2), 1], 1e-9);
+    $1(".fb-sw").click();
+
+    const [qIn] = el.querySelectorAll(".fb-inp:not(.sm) input");
+    const unit = $1(".fb-inp:not(.sm) .fb-unit");
+    type(qIn, "2");
+    const two = [is($1(".fb-conv").textContent, "≈ $199.00 (포지션 크기 · 증거금 아님)"), is($1(".fb-add").textContent, "2 TEST 롱 추가"), is($1(".fb-dump").textContent, "2 TEST 털기")];
+    unit.click();
+    check("수량 2 → '≈ $199.00' · 단추 글 · ⇄를 누르면 같은 수량이 $199.00으로", [...two, is(qIn.value, "199.00"), is(unit.textContent, "$ ⇄")], [1, 1, 1, 1, 1]);
+    type(qIn, "50");
+    $1(".fb-dump").click();
+    check("$50을 넣고 털기 → reduce(50 ÷ 99.5 → 0.502) · 누른 뒤 칸은 비운다", [calls.length, is(calls[0][0], "r"), calls[0][1], is(qIn.value, "")], [1, 1, 0.502, 1], 1e-12);
+    unit.click();
+    type(qIn, "9999");
+    check("들고 있는 것보다 많이 넣으면 '전부 털기'", is($1(".fb-dump").textContent, "전부 털기"), 1);
+    type(qIn, "1");
+    $1(".fb-add").click();
+    check("추가 → add(1)", [is(calls[1][0], "a"), calls[1][1]], [1, 1]);
+
+    const quick = [...el.querySelectorAll(".fb-qa .fb-unit")];
+    const q0 = FB.quickOf(pf1.fills[0].qty);
+    quick[1].click();
+    Tf.fillbox_quick = { "bn:T": [5, 10, 20] };
+    fb.paint();
+    quick[2].click();
+    check("바로 추가: 기본은 첫 진입 수량 · 종목에 기억한 개수가 있으면 그것 (+20)", [calls[2][1], calls[3][1], is(quick[0].textContent, "+5")], [q0[1], 20, 1], 1e-12);
+
+    const trk = $1(".fb-trk");
+    const tr0 = trk.getBoundingClientRect();
+    const slide = (pct) => {
+      trk.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, clientX: tr0.left + (tr0.width * pct) / 100 }));
+      trk.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+      return parseFloat(qIn.value.replace(/,/g, ""));
+    };
+    const part = (f) => Math.floor(pf1.qty * f * 1000 + 1e-6) / 1000;
+    const nCalls = calls.length;
+    check("슬라이더: 48%를 누르면 50% 눈금에 붙고 · 40%는 그대로 · 99%는 전부 · 매매는 안 한다", [slide(48), Math.abs(slide(40) - part(0.4)) < pf1.qty * 0.005 ? 1 : 0, slide(99), calls.length], [part(0.5), 1, pf1.qty, nCalls], 1e-12);
+
+    const [rPx, rQty] = el.querySelectorAll(".fb-radds input");
+    const [rBe, rUnit, rAdd] = el.querySelectorAll(".fb-radds button");
+    const errs = [];
+    const tryAdd = () => (rAdd.click(), errs.push($1(".fb-rerr").textContent));
+    tryAdd();
+    type(rPx, "101");
+    type(rQty, "");
+    tryAdd();
+    type(rQty, "120");
+    tryAdd();
+    type(rPx, "99.5");
+    type(rQty, "50");
+    tryAdd();
+    check("예약 칸이 잘못되면 노란 글씨로 이유", errs.map((x, i) => is(x, ["가격을 넣거나 본전을 눌러 주세요", "털 수량을 넣어 주세요", "100%까지만 돼요", "지금 가격과 달라야 해요"][i])), [1, 1, 1, 1]);
+    rBe.click();
+    type(rQty, "80");
+    rAdd.click();
+    const row0 = $1(".fb-rv:not(.head)");
+    const first = [pf1.resv[0].be ? 1 : 0, pf1.resv[0].pct, pf1.resv[0].dir, is(row0.children[2].textContent, "≈ $0"), is($1(".fb-rerr").textContent, "")];
+    type(rPx, "98");
+    rUnit.click();
+    type(rQty, "1.5");
+    rAdd.click();
+    check("[본전] 80% 예약 → 본전 따라감(+1) · 예상 손익 ≈ $0 · 98에 1.5개 예약 → −1", [...first, pf1.resv[1].px, pf1.resv[1].qty, pf1.resv[1].dir, el.querySelectorAll(".fb-rv:not(.head)").length], [1, 80, 1, 1, 1, 98, 1.5, -1, 2]);
+    const keep = $1(".fb-rv:not(.head)");
+    E.add(pf1, { price: 97, margin: 60, tick: 0.01, r: rf, t: 5000 });
+    fb.paint();
+    check("더 사서 평단이 내려가면 본전 따라감 줄의 가격도 같이 · 줄은 새로 만들지 않는다 (누르는 사이 안 바뀌게)", [parseFloat(keep.children[0].lastChild.textContent), $1(".fb-rv:not(.head)") === keep ? 1 : 0], [+E.breakEven(pf1, rf).toFixed(2), 1], 1e-9);
+    keep.querySelector(".fb-x").click();
+    check("✕를 누르면 그 예약만 지운다", [pf1.resv.length, el.querySelectorAll(".fb-rv:not(.head)").length, pf1.resv[0].px], [1, 1, 98]);
+
+    $1(".fb-icon").click(); // 🧮
+    const [cPx, cAvg, cPnl] = key("calc").querySelectorAll("input");
+    const goals = key("calc").querySelectorAll(".fb-goal");
+    type(cPx, "95");
+    type(cAvg, "97");
+    const want = E.qtyForAvg(pf1, 97, 95, rf, 0.01).q;
+    const shown = goals[0].textContent.startsWith(`→ ${Number(want.toFixed(3)).toLocaleString("en-US", { maximumFractionDigits: 3 })} TEST`) ? 1 : 0;
+    goals[0].querySelector("button").click();
+    const filled = parseFloat(qIn.value.replace(/,/g, ""));
+    type(cAvg, "120");
+    type(cPnl, "50");
+    check("계산기: 🧮로 펼침 · 95에서 평단 97 → n개 [칸에 넣기] → 수량 칸 · 안 되는 평단 · 손실인데 수익을 원함", [key("calc").querySelector(".fb-fbody").hidden ? 0 : 1, shown, filled, goals[0].textContent.includes("사이만 돼요") ? 1 : 0, goals[1].textContent.includes("수익으로는 못 털어요") ? 1 : 0], [1, 1, want, 1, 1], 1e-12);
+
+    const down = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    quick[0].dispatchEvent(down);
+    check("단추는 포커스를 안 갖는다 (누른 뒤 Space로 재생할 때 또 눌리지 않게)", down.defaultPrevented ? 1 : 0, 1);
+    const oldP = { side: -1, qty: 3, entry: 100, fee: 0.27, margin: 300, marginIn: 300, lev: 1, liq: 190, tp: 90, sl: 110, hi: 100, lo: 100, t: 5 };
+    fbState.pos = oldP;
+    fb.paint();
+    check("다른 포지션으로 바뀌면 넣던 값을 지운다 · 옛 포지션의 버틴 기록은 — · 숏이면 추가가 아래 색", [is(qIn.value, ""), is(rQty.value, "50"), is(key("rec").querySelector(".fb-fs").textContent, "—"), is(el.style.getPropertyValue("--fb-add"), (await import("../core/colors.js")).downColor())], [1, 1, 1, 1]);
     fbState.pos = null;
     fb.paint();
     check("포지션이 없으면 사라진다", el.hidden ? 1 : 0, 1);
+    // 창 밑으로 손절선이 지나가는 높이의 단추를 눌러도 선이 잡히지 않는다 (선은 칸에서 먼저 누르기를 받는다)
+    const { createOrderLines } = await import("../trade/orderlines.js");
+    const none = () => {};
+    const fakeSeries = { priceToCoordinate: () => 60, coordinateToPrice: () => 99, createPriceLine: () => ({ applyOptions: none }), removePriceLine: none, attachPrimitive: none, detachPrimitive: none, applyOptions: none, priceScale: () => ({ applyOptions: none }) };
+    const fakeCell = { root: fakeRoot, main: fakeSeries, chart: { applyOptions: none, timeScale: () => ({ options: () => ({ rightOffset: 6 }), applyOptions: none, width: () => 800 }) } };
+    const ol = createOrderLines({ list: () => [{ key: "sl", price: 99, color: "#fff", text: "손절", drag: true, toggle: true }], onDrag: none, onToggle: none });
+    ol.attach(fakeCell);
+    const bodyTop = fakeBody.getBoundingClientRect().top;
+    const press = (target) => {
+      target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, clientX: 30, clientY: bodyTop + 60 }));
+      const on = ol.dragging;
+      target.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 30, clientY: bodyTop + 60 }));
+      return on ? 1 : 0;
+    };
+    check("체결 창 밑을 지나는 손절선: 창의 단추를 누르면 선이 안 잡히고, 차트를 누르면 잡힌다", [press($1(".fb-add")), press(fakeBody)], [0, 1]);
+    ol.detach();
     fakeRoot.remove();
+  }
+
+  // 0.68.0 예약 정리 · 수수료 포함 본전 · 버틴 기록
+  {
+    const is = (v, want) => (v === want ? 1 : 0);
+    // (1) 예약이 없으면 0.67.0과 똑같다: 씨앗을 고정한 6,000봉 매매(진입·추가·일부 정리·익절·손절·청산)를 돌려
+    //     0.67.0 엔진(커밋 5e44f4b)으로 같은 매매를 돌려 적어 둔 값과 비교한다
+    const sim = (En, onBar) => {
+      let seed = 79;
+      const rnd = () => {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let v = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        v = (v + Math.imul(v ^ (v >>> 7), 61 | v)) ^ v;
+        return ((v ^ (v >>> 14)) >>> 0) / 4294967296;
+      };
+      const r = En.rules({ fee_taker: 0.09, fee_maker: 0.03, slip: 0.01, max_lev: 20 });
+      const recs = [];
+      let px = 1000;
+      let p = null;
+      let liqSum = 0;
+      for (let i = 0; i < 6000; i++) {
+        const t = i * 60;
+        if (!p) {
+          p = En.open({ side: rnd() < 0.5 ? 1 : -1, price: px, margin: 500, lev: 1 + Math.floor(rnd() * 20), t, tick: 0.01, r, exact: rnd() < 0.3, maker: rnd() < 0.3 });
+          p.tp = rnd() < 0.9 ? En.roundTick(p.entry * (1 + p.side * 0.01 * (0.3 + rnd())), 0.01) : null;
+          p.sl = rnd() < 0.75 ? En.roundTick(p.entry * (1 - p.side * 0.02 * (0.3 + rnd())), 0.01) : null;
+        } else if (rnd() < 0.06) En.add(p, { price: px, margin: 50 + rnd() * 400, tick: 0.01, r, exact: rnd() < 0.5, maker: rnd() < 0.5, t });
+        else if (rnd() < 0.05 && En.reduce(p, p.qty * rnd() * 0.8, En.marketExit(p, px, r), "close", r, t)) p.liq = En.liqPrice(p, r);
+        const o = px * (1 + (rnd() < 0.05 ? (rnd() - 0.5) * 0.02 : 0));
+        const c = o * (1 + (rnd() - 0.5) * 0.014);
+        const b = { t, o, c, h: Math.max(o, c) * (1 + rnd() * 0.003), l: Math.min(o, c) * (1 - rnd() * 0.003), brk: rnd() < 0.02 };
+        px = c;
+        liqSum += p.liq ?? 0;
+        const x = onBar(En, p, b, r);
+        if (x) {
+          recs.push(En.close(p, { price: x.price, why: x.why, t: t + 60, sym: "T", r }));
+          p = null;
+        } else En.track(p, b, r);
+      }
+      const sum = (k) => recs.reduce((a, x) => a + (x[k] ?? 0), 0);
+      const n = (w) => recs.filter((x) => x.why === w).length;
+      return { recs, digest: [recs.length, n("tp"), n("sl"), n("liq"), sum("net"), sum("fees"), sum("entry"), sum("exit"), sum("qty"), sum("roe"), sum("mfe"), sum("mae"), liqSum] };
+    };
+    const GOLD_0670 = [172, 115, 51, 6, -13.165019045386472, 2411.9007359040243, 171230.14171240563, 171141.4007111877, 1927.4070000000004, -131.99692862188772, 164.5674702016941, -237.84214277869472, 6029318.440135441];
+    const now = sim(E, (En, p, b, r) => {
+      const l = En.fillsOnBar(p, b, r);
+      return l.length ? l[l.length - 1] : null;
+    });
+    check("예약 없음 = 0.67.0: 같은 매매 6,000봉 → 거래 수 · 익절 · 손절 · 청산 · 손익 · 수수료 · 평단 · 나간 가격 · 수량 · 수익률 · MFE · MAE · 청산가 합계가 0.67.0 값 그대로", now.digest, GOLD_0670, 1e-6);
+    const same = sim(E, (En, p, b, r) => {
+      const a = En.exitOnBar(p, b, r);
+      const l = En.fillsOnBar(p, b, r);
+      if (l.length !== (a ? 1 : 0) || (a && (l[0].price !== a.price || l[0].why !== a.why || l[0].q !== p.qty || !l[0].all))) throw new Error("fillsOnBar ≠ exitOnBar");
+      return a;
+    });
+    check("예약 없음: 봉마다 체결 목록 = 예전 판정(exitOnBar) 하나 그대로, 거래 기록도 같다", is(JSON.stringify(same.recs), JSON.stringify(now.recs)), 1);
+
+    // (2) 수수료 포함 본전
+    const rf = E.rules({ fee_taker: 0.09, fee_maker: 0.03, slip: 0.01, max_lev: 20 });
+    const mk = (side, px = 100, t = 0) => E.open({ side, price: px, margin: 1000, lev: 10, t, tick: 0.01, r: rf });
+    const zero = (p) => E.netAt(p, E.marketExit(p, E.breakEven(p, rf), rf), "sl", rf);
+    const bL = mk(1);
+    const bS = mk(-1);
+    check("본전에서 시장가로 다 털면 0원: 롱 · 숏", [zero(bL), zero(bS)], [0, 0], 1e-9);
+    check("본전은 롱이면 평단 위 · 숏이면 평단 아래", [E.breakEven(bL, rf) > bL.entry ? 1 : 0, E.breakEven(bS, rf) < bS.entry ? 1 : 0], [1, 1]);
+    for (const p of [bL, bS]) E.add(p, { price: p.side > 0 ? 98 : 102, margin: 700, tick: 0.01, r: rf, exact: true, maker: true, t: 60 });
+    check("지정가로 더한 몫(싼 수수료)이 섞여도 0원: 롱 · 숏", [zero(bL), zero(bS)], [0, 0], 1e-9);
+    const be0 = E.breakEven(bL, rf);
+    for (const p of [bL, bS]) E.reduce(p, 60, p.side > 0 ? 103 : 97, "close", rf, 120);
+    check("일부 정리한 뒤에도 0원 · 본전은 남은 수량 기준이라 그대로", [zero(bL), zero(bS), E.breakEven(bL, rf)], [0, 0, be0], 1e-9);
+    check("스위치를 끄면 본전 = 평단 · 수수료와 미끄러짐이 0이면 켜도 평단", [E.bePrice(bL, rf, false), E.bePrice({ side: -1, qty: 2, entry: 50, fee: 0 }, E.rules({ fee_taker: 0, slip: 0 }), true)], [bL.entry, 50], 1e-12);
+    check("실 레버리지: 155개 × 46,700 ÷ 계좌 972,463.5 = 7.44배 · 계좌가 0 아래면 없음", [+E.realLev(155, 46700, 972463.5).toFixed(2), is(E.realLev(1, 100, -5), null)], [7.44, 1]);
+
+    // (3) 예약 정리 (미끄러짐·수수료 0으로 손으로 푼 값)
+    const rz = E.rules({ fee_taker: 0, fee_maker: 0, slip: 0, max_lev: 20 });
+    const P = (side, resv, o = {}) => ({ side, qty: 100, entry: 100, fee: 0, margin: 10000, marginIn: 10000, lev: 1, liq: null, tp: null, sl: null, hi: 100, lo: 100, t: 0, resv, ...o });
+    const bar = (o, h, l, c = o) => ({ t: 0, o, h, l, c, brk: false });
+    const flat = (l) => l.map((x) => `${x.why}${x.id ?? ""}:${x.q}@${+x.price.toFixed(4)}${x.all ? "*" : ""}`).join(" ");
+    const run = (p, b, r = rz, o) => flat(E.fillsOnBar(p, b, r, o));
+    const half = { id: 1, px: 105, dir: 1, pct: 50 };
+    check("롱 105에 50% 예약: 안 닿으면 없음 · 딱 닿으면 50개 @105 · 시가가 106으로 넘어 열리면 106", [is(run(P(1, [half]), bar(104, 104.9, 103)), ""), is(run(P(1, [half]), bar(104, 105, 103)), "resv1:50@105"), is(run(P(1, [half]), bar(106, 107, 105.5)), "resv1:50@106")], [1, 1, 1]);
+    check("미끄러짐 1%면 불리하게 밀린다: 롱 105 → 103.95 · 숏 95 → 95.95", [E.fillsOnBar(P(1, [half]), bar(104, 106, 103), { ...rz, slip: 0.01 })[0].price, E.fillsOnBar(P(-1, [{ id: 1, px: 95, dir: -1, pct: 50 }]), bar(96, 97, 94), { ...rz, slip: 0.01 })[0].price], [103.95, 95.95], 1e-9);
+    check("%는 체결되는 순간 들고 있는 수량의 %: 105에 50%, 106에 50% → 50개 다음 25개", is(run(P(1, [{ id: 2, px: 106, dir: 1, pct: 50 }, half]), bar(104, 107, 103)), "resv1:50@105 resv2:25@106"), 1);
+    check("같은 봉: 불리한 쪽(98) 먼저, 그다음 유리한 쪽(105) · 같은 쪽은 시가에 가까운 것부터", [is(run(P(1, [half, { id: 2, px: 98, dir: -1, qty: 10 }]), bar(100, 106, 97)), "resv2:10@98 resv1:45@105"), is(run(P(-1, [{ id: 1, px: 90, dir: -1, qty: 5 }, { id: 2, px: 95, dir: -1, qty: 7 }, { id: 3, px: 103, dir: 1, qty: 9 }]), bar(100, 104, 89)), "resv3:9@103 resv2:7@95 resv1:5@90")], [1, 1]);
+    check("손절·청산이 같은 봉에 닿으면 예약은 안 보고 전부 손절 · 청산", [is(run(P(1, [half], { sl: 97 }), bar(100, 106, 96)), "sl:100@97*"), is(run(P(1, [half], { liq: 96 }), bar(100, 106, 95)), "liq:100@96*")], [1, 1]);
+    check("예약과 전부 익절선이 같은 봉에 닿으면 예약 먼저, 남은 50개에 익절", is(run(P(1, [half], { tp: 107 }), bar(104, 108, 103)), "resv1:50@105 tp:50@107*"), 1);
+    check("개수 예약이 들고 있는 것보다 크면 전부 · 100%도 전부 → 남은 예약과 익절은 안 본다", [is(run(P(1, [{ id: 1, px: 105, dir: 1, qty: 999 }, { id: 2, px: 106, dir: 1, pct: 50 }], { tp: 107 }), bar(104, 108, 103)), "resv1:100@105*"), is(run(P(1, [{ id: 1, px: 105, dir: 1, pct: 100 }]), bar(104, 108, 103)), "resv1:100@105*")], [1, 1]);
+    check("대기선이 체결된 봉: 불리한 쪽 예약만 (익절·유리한 예약은 다음 봉부터) · 순환매 추가가 체결된 봉은 예약을 아예 안 본다", [is(run(P(1, [half, { id: 2, px: 98, dir: -1, qty: 10 }], { tp: 107 }), bar(100, 108, 97), rz, { entry: true }), "resv2:10@98"), is(run(P(1, [half, { id: 2, px: 98, dir: -1, qty: 10 }]), bar(100, 108, 97), rz, { entry: true, cyc: true }), "")], [1, 1]);
+    const tiny = P(1, [{ id: 1, px: 105, dir: 1, pct: 50 }], { qty: 0.001 });
+    check("아주 작은 수량(0.001개)의 50% → 0.001개 (전부)", is(run(tiny, bar(104, 106, 103)), "resv1:0.001@105*"), 1);
+    check("155개의 80% = 124개 · 10개의 33% = 3.3개 · 1개의 33.33% = 0.333개 (내림)", [E.resvQty({ pct: 80 }, 155), E.resvQty({ pct: 33 }, 10), E.resvQty({ pct: 33.33 }, 1)], [124, 3.3, 0.333], 1e-12);
+
+    // 본전 따라감: 평단이 바뀌면 같이, 방향은 넣을 때 그대로
+    const fS = mk(-1, 100);
+    const put = (p, o, price, k = {}) => E.makeResv(p, o, { price, tick: 0.01, r: rf, ...k });
+    const g1 = put(fS, { be: true, pct: 80 }, 101);
+    fS.resv = [g1.resv];
+    const beA = E.resvPx(fS, fS.resv[0], rf);
+    E.add(fS, { price: 102, margin: 1000, tick: 0.01, r: rf, t: 60 });
+    const beB = E.resvPx(fS, fS.resv[0], rf);
+    check("본전 따라감: 더 팔아 평단이 오르면 예약 가격도 같이 · 방향은 그대로(−1) · 스위치를 끄면 평단", [beB > beA ? 1 : 0, beB, fS.resv[0].dir, E.resvPx(fS, fS.resv[0], rf, false)], [1, E.breakEven(fS, rf), -1, fS.entry], 1e-12);
+    const q0 = fS.qty;
+    const hit = E.fillsOnBar({ ...fS, tp: null, sl: null }, bar(101.5, 101.6, beB - 0.5), rf); // 익절·손절선은 꺼진 채 (panel.js armed)
+    const netBe = E.reduce(fS, hit[0].q, hit[0].price, "resv", rf, 120);
+    const lastF = fS.fills[fS.fills.length - 1];
+    check("본전 따라감이 체결되면 확정 손익 ≈ 0 · 80%만 줄고 · 체결 기록은 '정리' + why 'resv'", [netBe, fS.qty, is(lastF.kind, "정리"), is(lastF.why, "resv")], [0, +(q0 - Math.floor(q0 * 0.8 * 1000 + 1e-6) / 1000).toFixed(3), 1, 1], 1e-9);
+    check("예약 넣기 검사: 가격 없음 · 수량 없음 · 101% · 지금 가격과 같음 · 가격 모름", [put(fS, { px: 0, pct: 50 }, 101).why, put(fS, { px: 99, pct: 0 }, 101).why, put(fS, { px: 99, pct: 101 }, 101).why, put(fS, { px: 101.004, pct: 50 }, 101).why, put(fS, { px: 99, pct: 50 }, null).why].map((v, i) => is(v, ["px", "qty", "pct", "same", "wait"][i])), [1, 1, 1, 1, 1]);
+    check("예약은 5개까지 · 번호는 안 겹친다 · 지금 가격 위면 +1", [is(put({ ...fS, resv: [1, 2, 3, 4, 5].map((id) => ({ id })) }, { px: 99, pct: 50 }, 101).why, "max"), put({ ...fS, resv: [{ id: 7 }] }, { px: 103, qty: 2.5 }, 101).resv.id, put(fS, { px: 103, qty: 2.5 }, 101).resv.dir], [1, 8, 1]);
+    const rec5 = E.close(P(1, [half]), { price: 101, why: "resv", t: 60, sym: "T", r: rz });
+    check("예약은 거래 기록에 남지 않는다 · 저장했다 읽어도 예약이 그대로", [is(rec5.resv, undefined), is(JSON.stringify(JSON.parse(JSON.stringify(P(1, [half]))).resv), JSON.stringify([half]))], [1, 1]);
+
+    // (4) 버틴 기록
+    const w = E.open({ side: -1, price: 100, margin: 1000, lev: 10, t: 0, tick: 0.01, r: rz });
+    const w0 = [w.maxQty, is(w.worst, null)];
+    E.track(w, { t: 60, o: 100, h: 102, l: 99, c: 101 }, rz);
+    E.track(w, { t: 120, o: 101, h: 101.5, l: 98, c: 99 }, rz);
+    E.add(w, { price: 101, margin: 1010, tick: 0.01, r: rz, t: 130 });
+    const maxW = w.maxQty;
+    E.reduce(w, 150, 100.5, "close", rz, 140);
+    check("버틴 기록: 숏 100개는 고가 102에서 −$200 (그 봉 시각 60) · 더 얕은 봉은 안 바꿈 · 최대 보유는 정리해도 그대로 200개", [...w0, w.worst.usd, w.worst.t, maxW, w.maxQty], [100, 1, -200, 60, 200, 200], 1e-9);
+    const wr = E.close(w, { price: 110, why: "sl", t: 200, sym: "T", r: rz });
+    check("손절로 더 깊게 끝나면 그 값(50개 × −9.5 = −$475)이 가장 깊은 평가손 · 기록에 같이 남는다", [wr.worst.usd, wr.worst.t, wr.maxQty], [-475, 200, 200], 1e-9);
+    const old = { side: 1, qty: 3, entry: 50, fee: 0, margin: 150, marginIn: 150, lev: 1, hi: 50, lo: 50, t: 5 };
+    E.track(old, { t: 60, o: 50, h: 51, l: 40, c: 45 }, rz);
+    E.add(old, { price: 45, margin: 45, tick: 0.01, r: rz, t: 70 });
+    const oldR = E.close(old, { price: 46, why: "close", t: 80, sym: "T", r: rz });
+    check("옛 포지션(값 없음)은 끝까지 모르는 채로 → 기록에도 없다 (화면에 —)", [is(oldR.maxQty, undefined), is(oldR.worst, undefined)], [1, 1]);
   }
 
   // 미리 깔기 (대기 주문) · 손절 기준 수량 (0.4.0)
@@ -1112,6 +1365,7 @@ section("모의매매 체결 규칙 (기획서 §6·§12)");
 
   // 📒 매매 일지 (web/trade/journal.js, 시안 A + C)
   const J = await import("../trade/journal.js");
+  check("📒 버틴 기록 한 줄: 값이 있으면 개수 · 돈 · 시각, 옛 기록은 —", [J.heldLine({ maxQty: 155, worst: { usd: -66900.5, t: 1764593220 }, tf: "5m" }).startsWith("최대 155개 · 가장 깊은 평가손 −$66,900.50 (") ? 1 : 0, J.heldLine({}) === "최대 — · 가장 깊은 평가손 —" ? 1 : 0, J.RESULT.resv?.[0] === "예약 정리" ? 1 : 0], [1, 1, 1]);
   const tl = [
     { sym: "bn:NVDAUSDT", side: 1, net: 5, ses: 2, why: "tp" },
     { sym: "bn:NVDAUSDT", side: -1, net: -3, ses: 2, why: "sl" },

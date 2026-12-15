@@ -12,7 +12,7 @@ import * as E from "./engine.js";
 import { upColor, downColor } from "../core/colors.js";
 
 /** 결과 딱지: 짧은 이름 + 색 이름 */
-export const RESULT = { tp: ["익절", "tp"], sl: ["손절", "sl"], liq: ["청산", "liq"], close: ["종료", "ex"], end: ["끝냄", "ex"], live: ["실시간 끝", "ex"] };
+export const RESULT = { tp: ["익절", "tp"], sl: ["손절", "sl"], liq: ["청산", "liq"], close: ["종료", "ex"], end: ["끝냄", "ex"], live: ["실시간 끝", "ex"], resv: ["예약 정리", "ex"] };
 const OLD = "old"; // 판 표시가 없는 예전 기록
 
 export const usd = (n) => `${n >= 0 ? "+" : "−"}$${num(Math.abs(n), 2)}`;
@@ -29,6 +29,12 @@ export function whenText(tr, t = tr.t1) {
   const d = new Date(t * 1000);
   const p = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/** 버틴 기록 한 줄 (0.68.0): "최대 155개 · 가장 깊은 평가손 −$66,900.12 (12-01 21:47)". 값이 없는 옛 기록은 — */
+export function heldLine(tr) {
+  const w = tr.worst;
+  return `최대 ${tr.maxQty != null ? `${Number((+tr.maxQty).toFixed(3)).toLocaleString("en-US", { maximumFractionDigits: 3 })}개` : "—"} · 가장 깊은 평가손 ${w ? `${usd(w.usd)}${w.t != null ? ` (${whenText(tr, w.t).slice(5)})` : ""}` : "—"}`;
 }
 
 /** 연습 판 목록 (새것부터): [{id, label, n, net, t}] — 🎲 시작 한 번 = 한 판 */
@@ -269,15 +275,16 @@ export function createJournal(root, { getTrades, getTitle = () => "", onReview, 
     return h(
       "div.jr-fills",
       { onclick: (e) => e.stopPropagation() },
+      h("div.jr-held", heldLine(tr)),
       ...E.fillsOf(tr).map((x, i) => {
         const why = x.kind === "정리" && x.why && x.why !== "close" ? (RESULT[x.why] ?? [x.why])[0] : "";
         return h(
           "div.jr-fill",
           h("span.jr-fdim", `${i + 1}`),
-          h("span", x.old ? `${x.kind} (${x.kind === "정리" ? "평균" : "평단"}으로)` : why ? `${x.kind}·${why}` : x.kind),
+          h("span", x.old ? `${x.kind} (${x.kind === "정리" ? "평균" : "평단"}으로)` : x.why === "resv" ? "정리(예약)" : why ? `${x.kind}·${why}` : x.kind),
           h("b", `${Number((+x.qty).toFixed(3))}개`),
           h("span", `@ ${num(x.px, d)}`),
-          x.net != null ? h(`span.${cls(x.net)}`, usd(x.net)) : h("span"),
+          x.net == null ? h("span") : Math.abs(x.net) < 0.005 ? h("span", "≈ $0") : h(`span.${cls(x.net)}`, usd(x.net)), // 본전 예약은 0원 근처
           h("span.jr-fdim", x.t != null ? whenText(tr, x.t) : "")
         );
       })

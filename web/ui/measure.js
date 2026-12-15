@@ -3,6 +3,7 @@
 // - 드래그 또는 두 번 클릭(A → B). 측정 모드가 아니어도 Shift + 드래그로 바로 잰다
 // - 결과는 다음 측정이나 ✕ 전까지 그 자리(봉 위치·가격)에 고정된다
 import { signed, duration } from "./format.js";
+import { onFloating } from "./dom.js";
 
 function el(cls, parent) {
   const e = document.createElement("div");
@@ -121,7 +122,7 @@ export function createMeasure({ chart, getSeries, box, getBars, isDaily, getDeci
   box.addEventListener(
     "pointerdown",
     (e) => {
-      if (e.target === close || e.button !== 0) return;
+      if (e.target === close || e.button !== 0 || onFloating(e)) return;
       shiftDrag = !on && e.shiftKey && e.pointerType === "mouse";
       if (!on && !shiftDrag) return;
       const p = point(e);
@@ -174,7 +175,7 @@ export function createMeasure({ chart, getSeries, box, getBars, isDaily, getDeci
   box.addEventListener(
     "contextmenu",
     (e) => {
-      if (!on && !dragging) return;
+      if ((!on && !dragging) || onFloating(e)) return;
       e.stopPropagation();
       e.preventDefault();
       if (dragging || waitingB) api.clear();

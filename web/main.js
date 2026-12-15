@@ -621,7 +621,7 @@ const replay = createReplay($("#replaybar"), {
   onPlan: (pl) => trading?.placePlan(pl),
   stakeOf: () => {
     const s = trading?.stake;
-    return s ? `${s.holding ?? ""}|${s.pending}` : "";
+    return s ? `${s.holding ?? ""}|${s.pending}|${s.resvN}` : ""; // resvN: 예약 정리가 체결돼도 멈춘다 (0.68.0)
   },
 });
 

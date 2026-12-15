@@ -12,6 +12,9 @@
 // - 분할 매수(같은 방향으로 더 들어가기) → 평단은 수량 가중 평균. 일부 정리 → 그 몫만큼 손익 확정
 // - 체결 기록 (0.67.0): open·add·reduce가 p.fills에 {t, kind: "진입"|"추가"|"정리", qty, px, fee}를 하나씩 남긴다 (정리는 net·why도).
 //   기록만 할 뿐 평단·수량·손익·청산가 계산은 그대로다. fills가 없는 옛 포지션·기록은 fillsOf가 "평단으로 1건"을 만들어 보여 준다
+// - 예약 정리 (0.68.0): p.resv = [{id, px | be: true, dir, pct | qty}]. 가격에 닿으면 그 수량만 시장가로 턴다 (fillsOnBar).
+//   resv가 없으면 fillsOnBar는 exitOnBar와 똑같다 (평단·수량·손익이 0.67.0 그대로, 시험 "예약 없음 = 0.67.0")
+// - 버틴 기록 (0.68.0): p.maxQty(가장 많이 든 개수) · p.worst = {usd, t}(가장 깊었던 평가 손익). 기록만 한다. 옛 포지션은 값이 없어서 "—"
 
 /** 기본값 (trade.xyz 수수료를 가정, 확정 아님 — 설정 cfg.trade에서 바꾼다) */
 export const DEFAULTS = {
@@ -29,6 +32,7 @@ export const DEFAULTS = {
   fee_maker: 0.03, // %
   slip: 0.01, // % 시장가 체결이 불리하게 밀리는 정도
   fillbox: true, // 0.67.0 포지션이 있으면 차트 위에 체결 창 띄우기 (💰 ⚙에서 끔)
+  fillbox_be_fee: true, // 0.68.0 체결 창 본전에 수수료·미끄러짐을 넣을지 (끄면 본전 = 평단). "본전 따라감" 예약도 이 값을 따른다
 };
 
 /** 설정(%) → 계산용 비율 */
@@ -42,6 +46,7 @@ export const roundTick = (p, tick) => {
   return +(Math.round(p / tick) * tick).toFixed(d);
 };
 const q3 = (x) => Math.round(x * 1000) / 1000; // 수량은 소수 셋째 자리까지
+const floor3 = (x) => Math.floor(x * 1000 + 1e-6) / 1000; // 0.001 단위로 내림 (155 × 0.8 = 124.00000000000001 같은 찌꺼기는 봐준다)
 
 /**
  * 들어가기 → 포지션. price = 지금 가격(마지막 1분봉 종가), margin = 증거금, lev = 레버리지.
@@ -66,6 +71,8 @@ export function open({ side, price, margin, lev = 1, t, tick, r, exact = false, 
     sl: sl ?? roundTick(entry * (1 - side * r.sl), tick),
     hi: entry, // 들고 있는 동안 가장 높이·낮게 간 가격 (거래 뒤 분석 MFE·MAE)
     lo: entry,
+    maxQty: qty, // 0.68.0 버틴 기록: 가장 많이 든 개수 · 가장 깊었던 평가 손익 {usd, t} (아직 본 봉이 없으면 null)
+    worst: null,
   };
   p.fills = [{ t: t ?? null, kind: "진입", qty, px: entry, fee: p.fee }];
   p.liq = liqPrice(p, r);
@@ -97,6 +104,7 @@ export function add(p, { price, margin, lev = p.lev, tick, r, exact = false, mak
   const qty = q3(p.qty + q);
   p.entry = (p.entry * p.qty + fill * q) / qty;
   p.qty = qty;
+  if (p.maxQty != null) p.maxQty = Math.max(p.maxQty, qty); // 옛 포지션(값 없음)은 모르는 채로 둔다
   p.margin += (fill * q) / lev;
   p.marginIn += (fill * q) / lev;
   p.lev = (p.entry * p.qty) / p.margin; // 실제 배율 (같은 배율로 더하면 그대로)
@@ -175,10 +183,21 @@ export function exitOnBar(p, b, r) {
   return null;
 }
 
-/** 들고 있는 동안 최고·최저 기록 */
-export function track(p, b) {
+/** 들고 있는 동안 최고·최저 기록. r을 주면 가장 깊었던 평가 손익도 (0.68.0 버틴 기록) */
+export function track(p, b, r = null) {
   if (b.h > p.hi) p.hi = b.h;
   if (b.l < p.lo) p.lo = b.l;
+  if (r) trackWorst(p, b, r);
+}
+
+/** 그 봉의 불리한 끝(롱 저가, 숏 고가)에서 시장가로 다 털 때의 돈이 지금까지보다 낮으면 {usd, t}로 남긴다 */
+export function trackWorst(p, b, r) {
+  noteWorst(p, marketExit(p, p.side > 0 ? b.l : b.h, r), "close", r, b.t ?? null);
+}
+function noteWorst(p, price, why, r, t) {
+  if (p.worst === undefined) return; // 0.67.0까지의 옛 포지션: 앞부분을 모르므로 끝까지 "—"
+  const usd = netAt(p, price, why, r);
+  if (p.worst == null || usd < p.worst.usd) p.worst = { usd, t };
 }
 
 const exitFee = (price, qty, why, r) => price * qty * (why === "tp" ? r.maker : r.taker);
@@ -198,6 +217,7 @@ export const marketExit = (p, price, r) => price * (1 - p.side * r.slip);
 export function reduce(p, q, price, why, r, t = null) {
   q = Math.min(q3(q), p.qty);
   if (!(q > 0)) return 0;
+  noteWorst(p, price, why, r, t); // 손절·청산 봉은 track이 안 보므로 나간 가격으로 (0.68.0, 기록만)
   const f = q / p.qty;
   const entryFee = p.fee * f;
   const fee = exitFee(price, q, why, r);
@@ -243,6 +263,8 @@ export function record(p, { why, t, sym }) {
     rr: rrOf(p),
     armed: !!(p.tpOn && p.slOn), // 0.42.0: 익절·손절선을 둘 다 켠 채 끝났나 (켠 것만 '계획한 손익비'로 센다)
     ...(Array.isArray(p.fills) ? { fills: p.fills.map((f) => ({ ...f })) } : {}), // 0.67.0 체결 목록 (📒 일지에서 펼쳐 봄)
+    ...(p.maxQty != null ? { maxQty: p.maxQty } : {}), // 0.68.0 버틴 기록 (옛 포지션에는 없다)
+    ...(p.worst ? { worst: { ...p.worst } } : {}),
   };
 }
 
@@ -250,6 +272,95 @@ export function record(p, { why, t, sym }) {
 export function close(p, { price, why, t, sym, r }) {
   const last = reduce(p, p.qty, price, why, r, t);
   return { ...record(p, { why, t, sym }), last };
+}
+
+// ── 본전 · 예약 정리 (0.68.0, 순수 함수 · 시험) ──
+
+/**
+ * 수수료 포함 본전: 남은 수량을 시장가로 다 털어 손에 쥐는 돈이 0이 되는 지금 가격 P (앞서 확정한 손익은 넣지 않는다, 거래소의 손익분기 가격과 같음).
+ * 개당 진입 수수료 efc = fee ÷ qty (지정가로 더한 몫은 싸서 평단 × taker가 아니다), 체결가 X = P × (1 − 방향 × slip):
+ *   방향 × (X − 평단) − efc − X × taker = 0  →  X = (방향 × 평단 + efc) ÷ (방향 − taker)
+ */
+export function breakEven(p, r) {
+  if (!(p?.qty > 0)) return null;
+  const x = (p.side * p.entry + p.fee / p.qty) / (p.side - r.taker);
+  return x / (1 - p.side * r.slip);
+}
+/** 본전 가격: withFee = 스위치 "수수료 포함" (끄면 평단) */
+export const bePrice = (p, r, withFee = true) => (withFee ? breakEven(p, r) : p.entry);
+
+/** 실 레버리지 = 포지션 크기(개수 × 지금 가격) ÷ 내 계좌(잔고 + 평가 손익). 계좌가 0 아래면 null */
+export const realLev = (qty, px, equity) => (equity > 0 && px > 0 ? (qty * px) / equity : null);
+
+export const RESV_MAX = 5;
+/** 예약의 지금 가격 (본전 따라감이면 지금 본전) */
+export const resvPx = (p, x, r, beFee = true) => (x.be ? bePrice(p, r, beFee) : x.px);
+/** 예약 하나가 qty개를 들고 있을 때 터는 개수: % = 그 순간 수량의 % (0.001 단위로 내림, 적어도 0.001), 개수 = 그 개수 (많으면 전부) */
+export function resvQty(x, qty) {
+  if (x.pct != null) return x.pct >= 100 ? qty : Math.min(qty, Math.max(0.001, floor3((qty * x.pct) / 100)));
+  return Math.min(q3(x.qty), qty);
+}
+
+/**
+ * 예약 넣기 전 검사 → {resv} | {why}. o = {be: true | px, pct | qty}, price = 지금 가격
+ * why: "px"(가격이 없음) · "qty"(수량이 없음) · "pct"(100% 넘음) · "max"(5개까지) · "wait"(지금 가격을 모름) · "same"(지금 가격과 같음)
+ * dir = 넣을 때 그 가격이 지금 가격 아래면 −1(내려와서 닿으면), 위면 +1. 넣은 뒤에는 안 바뀐다 (본전 따라감도)
+ */
+export function makeResv(p, o, { price, tick, r, beFee = true }) {
+  if (!o.be && !(o.px > 0)) return { why: "px" };
+  if (o.pct != null ? !(o.pct > 0) : !(o.qty >= 0.001)) return { why: "qty" };
+  if (o.pct > 100) return { why: "pct" };
+  const list = p.resv ?? [];
+  if (list.length >= RESV_MAX) return { why: "max" };
+  if (!(price > 0)) return { why: "wait" };
+  const x = { id: list.reduce((m, v) => Math.max(m, v.id), 0) + 1 };
+  if (o.be) x.be = true;
+  else x.px = roundTick(o.px, tick);
+  const at = resvPx(p, x, r, beFee);
+  if (Math.abs(at - price) < tick / 2) return { why: "same" };
+  x.dir = at < price ? -1 : 1;
+  if (o.pct != null) x.pct = o.pct;
+  else x.qty = floor3(o.qty);
+  return { resv: x };
+}
+
+/** 이 봉에서 닿은 예약 → [{x, price(체결가)}] 체결 차례대로. 불리한 쪽(롱은 내려와서) 먼저, 같은 쪽은 시가가 이미 넘은 것 → 시가에 가까운 것 */
+function resvHits(p, b, r, beFee, badOnly) {
+  const hits = [];
+  for (const x of p.resv ?? []) {
+    const px = resvPx(p, x, r, beFee);
+    const bad = p.side * x.dir < 0;
+    if (!(px > 0) || (badOnly && !bad)) continue;
+    if (!(x.dir < 0 ? b.l <= px : b.h >= px)) continue;
+    const gap = x.dir < 0 ? b.o <= px : b.o >= px; // 봉이 이미 넘어서 열렸다 → 시가로
+    hits.push({ x, price: marketExit(p, gap ? b.o : px, r), bad, gap, far: Math.abs(px - b.o) });
+  }
+  return hits.sort((a, c) => c.bad - a.bad || c.gap - a.gap || a.far - c.far);
+}
+
+/**
+ * 봉 하나 → 이 포지션에 생기는 체결 목록 (차례대로, 포지션은 안 바꾼다): [{why, price, q, all(다 나감), id(예약)}]
+ *  1) 손절·청산이 닿으면 그것만 (불리한 쪽 먼저, 전부)  2) 예약 정리 — 시장가라 밀린다  3) 익절선 (남은 전부)
+ * p = 꺼진 선을 뺀 포지션 (tp·sl = null). 예약이 없으면 exitOnBar 하나와 똑같다.
+ * entry = 이 봉에서 대기선이 체결됐다: 익절은 안 본다 (체결 전에 갔을 수 있다). 예약도 불리한 쪽만,
+ * cyc = 그 대기선이 순환매 세트의 추가였다 → 예약은 아예 안 본다 (회의 규칙)
+ */
+export function fillsOnBar(p, b, r, { beFee = true, entry = false, cyc = false } = {}) {
+  const x = exitOnBar(p, b, r);
+  if (x && x.why !== "tp") return [{ ...x, q: p.qty, all: true }];
+  const out = [];
+  let left = p.qty;
+  if (p.resv?.length && !(entry && cyc)) {
+    for (const h of resvHits(p, b, r, beFee, entry)) {
+      const q = resvQty(h.x, left);
+      const all = q >= left - 0.0005;
+      out.push({ why: "resv", price: h.price, q: all ? left : q, all, id: h.x.id });
+      if (all) return out;
+      left = q3(left - q);
+    }
+  }
+  if (x && !entry) out.push({ ...x, q: left, all: true });
+  return out;
 }
 
 // ── 체결 창 계산기 (0.67.0, 순수 함수 · 시험) ──

@@ -9,6 +9,8 @@
 //   늘어난 눈금이 선을 더 밀어 올리는" 일이 반복돼 선이 끝없이 도망갔다 (사용자가 겪은 차트 사라짐, 2026-10-30)
 // - 오른쪽 클릭 = 그 선 켜기·끄기 (onToggle). 꺼진 익절·손절선은 체결되지 않는다
 
+import { onFloating } from "../ui/dom.js";
+
 const FONT = '600 15px "Segoe UI", "Malgun Gothic", sans-serif';
 const LABEL_H = 30;
 const GAP = 32; // 선끼리 가까우면 이름표를 위에서부터 이만큼씩 비켜 놓는다 (선은 제자리)
@@ -18,7 +20,7 @@ const REACH = 0.5; // 봉 범위(높이)의 이만큼 바깥까지의 선만 자
 
 /**
  * @param list     () => [{key, price, color, text, drag, style, scale, toggle}]  지금 그릴 선 (화면 갱신 때마다 부른다).
- *                 scale: false = 자동 눈금에 안 넣음, toggle: true = 오른쪽 클릭으로 켜고 끔
+ *                 scale: false = 자동 눈금에 안 넣음, toggle: true = 오른쪽 클릭으로 켜고 끔, width = 선 굵기 (기본 2, 예약·본전 점선은 1)
  * @param onDrag   (key, price) => void  끄는 동안 (가격 정리·제한은 받는 쪽이)
  * @param onToggle (key) => void  오른쪽 클릭
  */
@@ -115,7 +117,7 @@ export function createOrderLines({ list, onDrag, onToggle }) {
       }
     }
     for (const [key, L] of want) {
-      const o = { price: L.price, color: L.color, lineWidth: 2, lineStyle: L.style ?? 0, axisLabelVisible: true, title: "" };
+      const o = { price: L.price, color: L.color, lineWidth: L.width ?? 2, lineStyle: L.style ?? 0, axisLabelVisible: true, title: "" };
       if (lines.has(key)) lines.get(key).applyOptions(o);
       else lines.set(key, main.createPriceLine(o));
     }
@@ -148,7 +150,7 @@ export function createOrderLines({ list, onDrag, onToggle }) {
   }
 
   function onDown(e) {
-    if (!cell || !body()?.contains(e.target)) return;
+    if (!cell || !body()?.contains(e.target) || onFloating(e)) return; // 창 위의 단추를 누른 것이면 밑의 선을 잡지 않는다
     if (e.button !== 0 && e.button !== 2) return;
     const p = local(e);
     if (p.x > cell.chart.timeScale().width()) return; // 가격 눈금 위는 차트에 맡긴다
@@ -183,7 +185,7 @@ export function createOrderLines({ list, onDrag, onToggle }) {
   }
   // 선 위에서 오른쪽 클릭 메뉴가 뜨지 않게
   function onMenu(e) {
-    if (!cell || !body()?.contains(e.target)) return;
+    if (!cell || !body()?.contains(e.target) || onFloating(e)) return;
     const p = local(e);
     if (hitKey(p.x, p.y)) {
       e.preventDefault();
