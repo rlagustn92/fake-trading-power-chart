@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>체결 창 시안 B (2026-12-15 회의)</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3/dist/tabler-icons.min.css">
+<style>
+:root{--bg-neutral:#e9ebee}
+body{margin:0;padding:24px;font-family:"Malgun Gothic",system-ui,sans-serif;background:#f4f5f7}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+button{font-family:inherit}
+#allBtn{background:#fff;border:1px solid #c9ced6;border-radius:6px;cursor:pointer}
+</style>
+</head>
+<body>
+<p style="max-width:372px;margin:0 auto 12px;font-size:13px;color:#555">2026-12-15 회의에서 고른 체결 창 시안 B입니다. 숫자는 예시이고, 눌러 볼 수 있지만 매매는 안 됩니다. 규칙은 같은 이름의 .md 메모에 있습니다.</p>
+<style>
+.fx{width:372px;margin:0 auto;background:#12151a;border:1px solid #2a3038;border-radius:10px;color:#f2f4f7;font-size:14px;line-height:1.45;overflow:hidden}
+.fx .sec{padding:10px 14px 12px;border-top:1px solid #22272e}
+.fx .mu{color:#8a919b}.fx .up{color:#ff4d4f}.fx .dn{color:#3d8bff}.fx .wn{color:#ffb020}
+.fx .chip{font-size:12px;padding:1px 7px;border-radius:4px;background:#2c333d;color:#e8eaed}
+.fx .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 6px}
+.fx .l{font-size:12px;color:#8a919b;border-bottom:1px dashed #3a414b;display:inline-block;line-height:1.3}
+.fx .box{background:#1b2028;border-radius:8px;padding:9px 12px;margin-top:8px}
+.fx .sw{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;color:#c9ced6;user-select:none}
+.fx .sw i{width:28px;height:16px;border-radius:8px;background:#3a414b;position:relative;display:inline-block}
+.fx .sw i::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#8a919b;transition:left .15s}
+.fx .sw.on i{background:#c9ced6}.fx .sw.on i::after{left:14px;background:#12151a}
+.fx .in{display:flex;align-items:center;gap:6px;background:#0b0d10;border:1px solid #2c333d;border-radius:8px;height:40px;padding:0 6px 0 10px;box-sizing:border-box}
+.fx .in input{flex:1;min-width:0;width:auto;height:100%;background:transparent;border:0;box-shadow:none;color:#f2f4f7;font-size:16px;font-weight:500;outline:none;padding:0}
+.fx .in.sm{height:32px}.fx .in.sm input{font-size:14px}
+.fx .unit,.fx .put,.fx .qa button{height:28px;padding:0 8px;background:#1b2028;border:1px solid #2c333d;color:#e8eaed;border-radius:6px;font-size:13px;cursor:pointer;white-space:nowrap}
+.fx .qa{display:flex;align-items:center;gap:6px;margin-top:8px}
+.fx .trk{position:relative;height:20px;margin:12px 7px 0;cursor:pointer;touch-action:none}
+.fx .bar{position:absolute;left:0;right:0;top:8px;height:4px;background:#2c333d;border-radius:2px}
+.fx .nd{position:absolute;top:6px;width:8px;height:8px;margin-left:-5px;background:#12151a;border:1px solid #5b6573;transform:rotate(45deg)}
+.fx .nd.on{background:#e8eaed;border-color:#e8eaed}
+.fx .knob{position:absolute;top:2px;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:#e8eaed;border:3px solid #12151a;box-sizing:border-box}
+.fx .bb{width:100%;height:40px;border:0;border-radius:8px;color:#fff;font-size:15px;font-weight:500;cursor:pointer}
+.fx .st{display:flex;justify-content:space-between;font-size:12px;padding:1px 2px}
+.fx .rv{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,0.9fr) 18px;gap:6px;align-items:center;font-size:13px;padding:6px 0;border-bottom:1px solid #22272e}
+.fx .fh{display:grid;grid-template-columns:112px 34px minmax(0,1fr) minmax(0,1fr);gap:6px;font-size:12px;padding:3px 0;border-bottom:1px solid #1b2028}
+.fx .fh span:nth-child(n+3){text-align:right}
+.fx .fr{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:#c9ced6;user-select:none}
+.fx .fs{margin-left:auto;font-size:12px;color:#8a919b;white-space:nowrap}
+.fx .cv{font-size:15px;color:#8a919b;transition:transform .15s}
+.fx [data-k].open .cv{transform:rotate(180deg)}.fx [data-k].open .fs{display:none}
+.fx .cr{display:flex;align-items:center;gap:6px;font-size:13px;margin-top:8px;flex-wrap:wrap}
+</style>
+<h2 class="sr-only">최종 시안 B: 손익, 본전, 수량 단추, 예약 정리는 펼쳐 두고 레버리지, 버틴 기록, 체결 내역, 계산기는 한 줄 요약으로 접어 둔 체결 창</h2>
+<div style="background:var(--bg-neutral);border-radius:12px;padding:12px 0 20px">
+<div style="width:372px;margin:0 auto 8px;display:flex;justify-content:flex-end"><button id="allBtn" style="font-size:12px;height:28px;padding:0 10px">모두 펼쳐 보기</button></div>
+<div class="fx" id="fx">
+  <div style="padding:10px 14px 0;display:flex;align-items:center;gap:6px">
+    <span style="font-weight:500">BTC 무기한</span><span class="chip">▼ 숏 20배</span>
+    <span style="margin-left:auto;display:flex;gap:12px;color:#8a919b;align-items:center"><i class="ti ti-calculator" id="calcIco" aria-label="계산기 열기" style="font-size:17px;cursor:pointer"></i><span>─</span></span>
+  </div>
+  <div class="mu" style="padding:2px 14px 0;font-size:12px">진입 2026-12-01 20:58 · 보유 1시간 12분째</div>
+  <div style="padding:10px 14px 12px">
+    <div style="display:flex;justify-content:space-between"><span class="l">평가 손익 ($)</span><span class="l">수익률 (증거금 대비)</span></div>
+    <div style="display:flex;justify-content:space-between;align-items:baseline"><span class="dn" style="font-size:26px;font-weight:500" id="upnl"></span><span class="dn" style="font-size:17px;font-weight:500" id="roe"></span></div>
+    <div class="grid" style="margin-top:12px">
+      <div><div class="l">포지션 크기</div><div>155 BTC</div><div class="mu" style="font-size:12px">$7,238,500</div></div>
+      <div><div class="l">평단</div><div>46,611.0</div></div>
+      <div style="text-align:right"><div class="l">지금 가격</div><div>46,700.0</div></div>
+      <div><div class="l">증거금</div><div>$361,235</div></div>
+      <div><div class="l">청산가</div><div>48,698.0</div><div class="mu" style="font-size:12px">4.3% 위</div></div>
+      <div style="text-align:right"><div class="l">확정 손익</div><div>0.00</div></div>
+    </div>
+    <div class="box" style="margin-top:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center"><span class="l">본전</span><span class="sw on" id="feeSw"><i></i>수수료 포함</span></div>
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:2px"><span style="font-size:20px;font-weight:500" id="beV"></span><span id="beD" style="font-size:13px"></span></div>
+      <div class="mu" style="font-size:11px;margin-top:2px" id="beN"></div>
+    </div>
+    <div class="box" data-k="lev">
+      <div class="fr"><span>레버리지</span><span class="fs" id="levS"></span><i class="ti ti-chevron-down cv" aria-hidden="true"></i></div>
+      <div class="fbody" hidden>
+        <div style="display:flex;justify-content:space-between;align-items:flex-end;margin-top:8px">
+          <div><div class="l">설정 배율</div><div style="font-size:18px;font-weight:500">20배</div></div>
+          <div style="text-align:right"><div class="l">실 레버리지 (내 계좌 대비)</div><div style="font-size:18px;font-weight:500" id="rlV"></div></div>
+        </div>
+        <div style="height:6px;background:#2c333d;border-radius:3px;margin:8px 0 6px;overflow:hidden"><div style="width:37%;height:100%;background:#e8eaed"></div></div>
+        <div style="display:flex;justify-content:space-between;font-size:12px"><span>증거금으로 계좌의 37% 사용</span><span class="mu">남은 돈 $638,765</span></div>
+      </div>
+    </div>
+    <div class="box" data-k="rec">
+      <div class="fr"><span>버틴 기록</span><span class="fs" id="recS"></span><i class="ti ti-chevron-down cv" aria-hidden="true"></i></div>
+      <div class="fbody" hidden>
+        <div class="grid" style="margin-top:8px">
+          <div><div class="l">최대 보유</div><div>155 BTC</div></div>
+          <div><div class="l">가장 깊은 평가손</div><div class="dn" id="mlV"></div><div class="mu" style="font-size:11px">12-01 21:47</div></div>
+          <div style="text-align:right"><div class="l">횟수</div><div>추가 16 · 정리 0</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="sec">
+    <div style="display:flex;justify-content:space-between;font-size:12px" class="mu"><span>수량</span><span>시장가 · 지금 가격으로 체결</span></div>
+    <div class="in" style="margin-top:4px"><input id="qIn" inputmode="decimal" aria-label="수량"><button class="unit" id="unitBtn">BTC ⇄</button></div>
+    <div class="mu" id="conv" style="font-size:12px;text-align:right;margin-top:3px"></div>
+    <div class="qa"><span class="mu" style="font-size:12px">바로 숏 추가</span><button data-a="5">+5</button><button data-a="10">+10</button><button data-a="20">+20</button><span class="mu" style="margin-left:auto;font-size:15px;cursor:pointer"><i class="ti ti-settings" aria-label="바로 추가 개수 바꾸기"></i></span></div>
+    <div id="qaMsg" style="font-size:12px;min-height:17px;margin-top:3px;color:#c9ced6"></div>
+    <div class="trk" id="trk"><div class="bar"></div><div class="bar" id="fillBar" style="background:#e8eaed;right:auto;width:0"></div><span class="nd" data-p="0" style="left:0%"></span><span class="nd" data-p="25" style="left:25%"></span><span class="nd" data-p="50" style="left:50%"></span><span class="nd" data-p="80" style="left:80%"></span><span class="nd" data-p="100" style="left:100%"></span><span class="knob" id="knob"></span></div>
+    <div class="mu" style="position:relative;height:16px;font-size:11px;margin:2px 7px 0"><span style="position:absolute;left:0">0</span><span style="position:absolute;left:25%;transform:translateX(-50%)">25%</span><span style="position:absolute;left:50%;transform:translateX(-50%)">50%</span><span style="position:absolute;left:80%;transform:translateX(-50%)">80%</span><span style="position:absolute;right:-7px">전부 <i class="ti ti-settings" aria-label="눈금 바꾸기"></i></span></div>
+    <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:10px">
+      <div><button class="bb" id="bA" style="background:#2f6fe0">숏 추가</button><div id="sA" style="margin-top:6px"></div></div>
+      <div><button class="bb" id="bD" style="background:#d9363e">털기</button><div id="sD" style="margin-top:6px"></div></div>
+    </div>
+  </div>
+  <div class="sec">
+    <div style="font-size:13px;color:#c9ced6">예약 정리</div>
+    <div class="mu" style="font-size:11px;margin-bottom:4px">가격에 닿으면 그 수량만 시장가로 털어요 · 차트에 점선으로 보여요</div>
+    <div class="rv mu" style="font-size:11px;padding:2px 0"><span>가격</span><span>수량</span><span style="text-align:right">예상 손익</span><span></span></div>
+    <div id="rList"></div>
+    <div style="display:flex;gap:6px;align-items:center;margin-top:8px">
+      <div class="in sm" style="width:108px"><input id="rP" placeholder="가격" aria-label="예약 가격"></div><button class="put" id="rBe">본전</button>
+      <div class="in sm" style="width:64px"><input id="rQ" value="50" aria-label="예약 수량"></div><button class="unit" id="rU">%</button>
+      <button class="put" id="rAdd" style="margin-left:auto;background:#2c333d">예약</button>
+    </div>
+    <div id="rErr" class="wn" style="font-size:12px;min-height:16px;margin-top:3px"></div>
+    <div class="mu" style="font-size:11px">전부 정리하는 익절·손절선은 💰 창에 그대로 있어요</div>
+  </div>
+  <div class="sec" data-k="fill" style="padding-top:9px;padding-bottom:9px">
+    <div class="fr"><span>체결 내역 17건</span><span class="fs">추가 16 · 정리 0 · 수수료 $6,502</span><i class="ti ti-chevron-down cv" aria-hidden="true"></i></div>
+    <div class="fbody" hidden>
+      <div class="mu" style="font-size:12px;margin-top:6px">진입 1 · 추가 16 · 정리 0 · 수수료 $6,502</div>
+      <div class="fh mu" style="font-size:11px;margin-top:6px"><span>시간</span><span>구분</span><span>수량</span><span>가격</span></div>
+      <div id="fMore"></div>
+      <div id="fList"></div>
+    </div>
+  </div>
+  <div class="sec" data-k="calc" style="padding-top:9px;padding-bottom:9px">
+    <div class="fr"><span><i class="ti ti-calculator" aria-hidden="true" style="vertical-align:-2px"></i> 계산기</span><span class="fs">목표 평단 · 목표 손익</span><i class="ti ti-chevron-down cv" aria-hidden="true"></i></div>
+    <div class="fbody" hidden>
+      <div class="cr">평단을<div class="in sm" style="width:100px"><input id="cA" value="46,650" aria-label="목표 평단"></div>에 맞추려면</div>
+      <div id="cAr" style="font-size:13px;margin-top:4px"></div>
+      <div class="cr" style="margin-top:12px">지금 털어서 확정 손익을<div class="in sm" style="width:90px"><input id="cP" value="-5,000" aria-label="목표 손익"></div>로 하려면</div>
+      <div id="cPr" style="font-size:13px;margin-top:4px"></div>
+    </div>
+  </div>
+</div>
+</div>
+<script>
+const SIDE=-1,HOLD=155,AVG=46611,NOW=46700,LEV=20,T=0.0009,SL=0.0001,EFC=AVG*T,CASH=1000000,MARGIN=HOLD*AVG/LEV;
+let feeOn=true,q=31,usdMode=false,rFollow=false,rUnit="%",showAll=false;
+let resv=[{be:true,pct:80,unit:"%"}];
+const $=id=>document.getElementById(id);
+const f=(n,d)=>n.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});
+const fq=n=>(+n.toFixed(3)).toLocaleString("en-US",{maximumFractionDigits:3});
+const num=s=>parseFloat(String(s).replace(/[,$\s+]/g,"").replace("−","-"));
+const usd=n=>(Math.abs(n)<0.5?"≈ $0":(n>=0?"+":"−")+"$"+f(Math.abs(n),2));
+const cl=n=>n>0.5?"up":n<-0.5?"dn":"";
+const ex=P=>P*(1-SIDE*SL);
+const per=P=>SIDE*(ex(P)-AVG)-EFC-ex(P)*T;
+const beFee=(AVG+SIDE*EFC)/(1-SIDE*T)/(1-SIDE*SL);
+const be=()=>feeOn?beFee:AVG;
+const UPNL=HOLD*per(NOW),EQ=CASH+UPNL;
+const rl=(qty,eq)=>(qty*NOW/eq).toFixed(2)+"배";
+const st=(a,b,c="")=>`<div class="st"><span class="mu">${a}</span><span class="${c}">${b}</span></div>`;
+$("upnl").textContent=(UPNL<0?"−":"+")+f(Math.abs(UPNL),2);
+$("roe").textContent=(UPNL<0?"−":"+")+f(Math.abs(UPNL/MARGIN*100),2)+"%";
+$("rlV").textContent=rl(HOLD,EQ);
+$("levS").textContent=`실 ${rl(HOLD,EQ)} · 계좌 37% 사용`;
+const sizes=[4,5,5,6,6,7,7,8,8,9,9,10,10,12,15,20];
+const base=sizes.map((_,i)=>46150+i*700/15);
+const dd=(AVG*HOLD-14*45980-sizes.reduce((a,s,i)=>a+s*base[i],0))/141;
+const hm=m=>`2026-12-01 ${String(Math.floor(m/60)).padStart(2,"0")}:${String(m%60).padStart(2,"0")}`;
+const fills=[{t:hm(1258),k:"진입",q:14,px:45980}].concat(sizes.map((s,i)=>({t:hm(1258+3*(i+1)),k:"추가",q:s,px:Math.round((base[i]+dd)*10)/10})));
+const ML=Math.abs(HOLD*per(fills[16].px+20));
+$("mlV").textContent="−$"+f(ML,0);
+$("recS").textContent=`최대 155개 · 최저 −${(ML/10000).toFixed(1)}만 달러`;
+function paintFills(){
+  const hid=showAll?0:fills.length-8;
+  $("fMore").innerHTML=`<div style="text-align:center;margin:4px 0"><button class="put" id="moreBtn" style="font-size:12px;height:24px">${showAll?"최근 8건만 보기":`앞의 ${hid}건 더 보기`}</button></div>`;
+  $("fList").innerHTML=fills.slice(hid).map(x=>`<div class="fh"><span>${x.t}</span><span>${x.k}</span><span>${x.q}</span><span>${f(x.px,1)}</span></div>`).join("");
+}
+function paintBe(){
+  $("feeSw").classList.toggle("on",feeOn);
+  const b=be();
+  $("beV").textContent=f(b,1);
+  $("beD").innerHTML=`<span class="mu">지금보다</span> ${f(Math.abs(NOW-b)/NOW*100,2)}% ${b<NOW?"아래":"위"}`;
+  $("beN").innerHTML=feeOn?`평단 ${f(AVG,1)}에서 수수료·미끄러짐 개당 $${f(AVG-beFee,1)}만큼 내려와야 0이에요`:`<span class="wn">끄면 본전 = 평단이에요. 여기서 다 털면 ${usd(HOLD*per(AVG))} (수수료)</span>`;
+}
+function rowOf(r,i){
+  const px=r.be?be():r.px,qq=r.unit==="%"?Math.floor(HOLD*r.pct/100*1000)/1000:Math.min(r.q,HOLD),n=qq*per(px);
+  return `<div class="rv"><span>${r.be?`<span class="chip" style="font-size:11px">본전 따라감</span><br>`:""}${f(px,1)}</span><span>${r.unit==="%"?`${r.pct}% · ${fq(qq)}`:fq(qq)} BTC</span><span class="${cl(n)}" style="text-align:right">${usd(n)}</span><span class="mu" data-x="${i}" style="cursor:pointer;text-align:right" aria-label="예약 지우기">✕</span></div>`;
+}
+function paintResv(){
+  $("rList").innerHTML=resv.length?resv.map(rowOf).join(""):`<div class="mu" style="font-size:12px;padding:6px 0">예약이 없어요</div>`;
+  if(rFollow&&document.activeElement!==$("rP"))$("rP").value="본전 "+f(be(),1);
+  $("rU").textContent=rUnit;
+}
+function paint(){
+  if(document.activeElement!==$("qIn"))$("qIn").value=q>0?(usdMode?f(q*NOW,2):fq(q)):"";
+  $("unitBtn").textContent=usdMode?"$ ⇄":"BTC ⇄";
+  $("conv").textContent=q>0?(usdMode?`≈ ${fq(q)} BTC`:`≈ $${f(q*NOW,2)} (포지션 크기 · 증거금 아님)`):"";
+  const pct=Math.min(100,q/HOLD*100);
+  $("fillBar").style.width=pct+"%";$("knob").style.left=pct+"%";
+  document.querySelectorAll(".nd").forEach(n=>n.classList.toggle("on",+n.dataset.p<=pct+0.01));
+  if(q>=0.001){
+    const fl=NOW*(1+SIDE*SL),na=(HOLD*AVG+q*fl)/(HOLD+q);
+    $("sA").innerHTML=st("새 평단",f(na,1))+st("청산가",f(na*1.05/1.005,1))+st("증거금","+$"+f(q*fl/LEV,0))+st("실 레버리지",`→ ${rl(HOLD+q,EQ-q*fl*T)}`);
+    $("bA").textContent=`${fq(q)} BTC 숏 추가`;
+    const qd=Math.min(q,HOLD),all=qd>=HOLD-1e-9,n=qd*per(NOW);
+    $("sD").innerHTML=st("확정 손익",usd(n),cl(n))+st("남는 수량",all?"없음":fq(HOLD-qd)+" BTC")+st("실 레버리지",`→ ${all?"0배":rl(HOLD-qd,EQ)}`)+st("평단",all?"포지션 끝":"그대로");
+    $("bD").textContent=all?"전부 털기":`${fq(qd)} BTC 털기`;
+  }else{$("sA").innerHTML=$("sD").innerHTML="";$("bA").textContent="숏 추가";$("bD").textContent="털기";}
+}
+const FL=NOW*(1+SIDE*SL),PN=per(NOW);
+const putBtn=v=>`<button class="put" data-q="${v}" style="margin-left:6px">칸에 넣기 ↑</button>`;
+function paintCalc(){
+  const a=num($("cA").value),p=num($("cP").value);
+  if(!(a>0))$("cAr").innerHTML=`<span class="mu">목표 평단을 넣어 주세요</span>`;
+  else if(a<=AVG||a>=FL)$("cAr").innerHTML=`<span class="wn">숏 추가로는 ${f(AVG,1)} ~ ${f(FL,1)} 사이만 돼요</span>`;
+  else{const v=Math.ceil(HOLD*(a-AVG)/(FL-a)*1000)/1000;$("cAr").innerHTML=`→ <b style="font-weight:500">${fq(v)} BTC</b> 숏 추가하면 돼요${putBtn(v)}`;}
+  if(isNaN(p))$("cPr").innerHTML=`<span class="mu">목표 손익을 넣어 주세요</span>`;
+  else if(p>=0)$("cPr").innerHTML=`<span class="wn">지금 가격에선 개당 ${usd(PN)}라 수익으로는 못 털어요</span>`;
+  else if(p<HOLD*PN)$("cPr").innerHTML=`<span class="wn">다 털어도 ${usd(HOLD*PN)}까지예요</span>`;
+  else{const v=Math.floor(p/PN*1000)/1000;$("cPr").innerHTML=`→ <b style="font-weight:500">${fq(v)} BTC</b> 털면 돼요 <span class="mu">(개당 ${usd(PN)})</span>${putBtn(v)}`;}
+}
+const all=()=>{paintBe();paintResv();paint();};
+$("feeSw").addEventListener("click",()=>{feeOn=!feeOn;all();});
+const trk=$("trk");
+function fromX(x){const r=trk.getBoundingClientRect();let p=Math.max(0,Math.min(100,(x-r.left)/r.width*100));for(const s of[0,25,50,80,100])if(Math.abs(p-s)<3)p=s;q=p>=99.5?HOLD:Math.floor(HOLD*p/100*1000)/1000;$("qIn").blur();paint();}
+trk.addEventListener("pointerdown",e=>{trk.setPointerCapture(e.pointerId);fromX(e.clientX);});
+trk.addEventListener("pointermove",e=>{if(trk.hasPointerCapture(e.pointerId))fromX(e.clientX);});
+$("qIn").addEventListener("input",e=>{const v=num(e.target.value)||0;q=usdMode?Math.floor(v/NOW*1000)/1000:v;paint();});
+$("qIn").addEventListener("blur",paint);
+$("unitBtn").addEventListener("click",()=>{usdMode=!usdMode;paint();});
+document.querySelectorAll(".qa button").forEach(b=>b.addEventListener("click",()=>{const a=+b.dataset.a,na=(HOLD*AVG+a*FL)/(HOLD+a);$("qaMsg").textContent=`+${a} BTC 숏 추가 → 새 평단 ${f(na,1)} (그림이라 위 숫자는 그대로예요)`;}));
+$("rBe").addEventListener("click",()=>{rFollow=true;$("rP").blur();$("rErr").textContent="";paintResv();});
+$("rP").addEventListener("input",()=>{rFollow=false;$("rErr").textContent="";});
+$("rP").addEventListener("focus",()=>{if(rFollow){rFollow=false;$("rP").value="";}});
+$("rQ").addEventListener("input",()=>{$("rErr").textContent="";});
+$("rU").addEventListener("click",()=>{rUnit=rUnit==="%"?"BTC":"%";paintResv();});
+$("rAdd").addEventListener("click",()=>{
+  const pv=num($("rP").value),qv=num($("rQ").value);
+  if(!rFollow&&!(pv>0))return $("rErr").textContent="가격을 넣거나 본전을 눌러 주세요";
+  if(!(qv>0))return $("rErr").textContent="털 수량을 넣어 주세요";
+  if(rUnit==="%"&&qv>100)return $("rErr").textContent="100%까지만 돼요";
+  if(resv.length>=5)return $("rErr").textContent="예약은 5개까지예요";
+  resv.push(rFollow?{be:true,pct:qv,q:qv,unit:rUnit}:{be:false,px:pv,pct:qv,q:qv,unit:rUnit});
+  rFollow=false;$("rP").value="";paintResv();
+});
+$("rList").addEventListener("click",e=>{const x=e.target.closest("[data-x]");if(!x)return;resv.splice(+x.dataset.x,1);paintResv();});
+$("fMore").addEventListener("click",e=>{if(e.target.closest("#moreBtn")){showAll=!showAll;paintFills();}});
+const folds=[...document.querySelectorAll("[data-k]")];
+const setOpen=(b,o)=>{b.classList.toggle("open",o);b.querySelector(".fbody").hidden=!o;};
+const syncAll=()=>{$("allBtn").textContent=folds.every(b=>b.classList.contains("open"))?"기본으로 접기":"모두 펼쳐 보기";};
+folds.forEach(b=>b.querySelector(".fr").addEventListener("click",()=>{setOpen(b,!b.classList.contains("open"));syncAll();}));
+$("allBtn").addEventListener("click",()=>{const o=!folds.every(b=>b.classList.contains("open"));folds.forEach(b=>setOpen(b,o));syncAll();});
+$("calcIco").addEventListener("click",()=>{setOpen(folds.find(b=>b.dataset.k==="calc"),true);syncAll();});
+["cA","cP"].forEach(id=>$(id).addEventListener("input",paintCalc));
+$("fx").addEventListener("click",e=>{const b=e.target.closest("[data-q]");if(!b)return;q=+b.dataset.q;usdMode=false;paint();b.textContent="넣었어요 ✓";});
+paintFills();paintCalc();all();
+</script>
+</body>
+</html>
