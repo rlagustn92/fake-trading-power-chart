@@ -14,6 +14,8 @@
 //   기록만 할 뿐 평단·수량·손익·청산가 계산은 그대로다. fills가 없는 옛 포지션·기록은 fillsOf가 "평단으로 1건"을 만들어 보여 준다
 // - 예약 정리 (0.68.0): p.resv = [{id, px | be: true, dir, pct | qty}]. 가격에 닿으면 그 수량만 시장가로 턴다 (fillsOnBar).
 //   resv가 없으면 fillsOnBar는 exitOnBar와 똑같다 (평단·수량·손익이 0.67.0 그대로, 시험 "예약 없음 = 0.67.0")
+// - 추가 예약 (0.69.0): p.radd = [{id, px, qty, type: "limit" | "stop"}]. 가격에 닿으면 그 개수를 더 들어간다 (nextAdd · 체결 규칙은 대기선 fillPending 그대로).
+//   거래소처럼 걸 때 그만큼 돈을 묶어 둔다 (addCost · lockedOf). 포지션이 끝나면 같이 없어진다
 // - 버틴 기록 (0.68.0): p.maxQty(가장 많이 든 개수) · p.worst = {usd, t}(가장 깊었던 평가 손익). 기록만 한다. 옛 포지션은 값이 없어서 "—"
 
 /** 기본값 (trade.xyz 수수료를 가정, 확정 아님 — 설정 cfg.trade에서 바꾼다) */
@@ -32,6 +34,8 @@ export const DEFAULTS = {
   fee_maker: 0.03, // %
   slip: 0.01, // % 시장가 체결이 불리하게 밀리는 정도
   fillbox: true, // 0.67.0 포지션이 있으면 차트 위에 체결 창 띄우기 (💰 ⚙에서 끔)
+  posbar: true, // 0.69.0 포지션이 있으면 차트 맨 위에 한 줄 (종목 · 배율 · 수량 · 가격들 · 손익). 💰 ⚙에서 끔
+  posbar_fold: false, // 그 한 줄을 접었는지 (접으면 차트가 원래 높이로, 머리줄에 [열기]만)
   fillbox_be_fee: true, // 0.68.0 체결 창 본전에 수수료·미끄러짐을 넣을지 (끄면 본전 = 평단). "본전 따라감" 예약도 이 값을 따른다
 };
 
@@ -96,7 +100,7 @@ export function fillsOf(x) {
 }
 
 /** 분할 매수: 같은 방향으로 더 들어가기 (평단 = 수량 가중 평균, 익절·손절선은 그대로) → 더한 수량 (못 하면 0). t = 체결 시각 (기록용) */
-export function add(p, { price, margin, lev = p.lev, tick, r, exact = false, maker = false, t = null }) {
+export function add(p, { price, margin, lev = p.lev, tick, r, exact = false, maker = false, t = null, why = null }) {
   const fill = roundTick(exact ? price : price * (1 + p.side * r.slip), tick);
   const q = Math.floor(((margin * lev) / fill) * 1000) / 1000;
   if (!(q > 0)) return 0;
@@ -112,7 +116,7 @@ export function add(p, { price, margin, lev = p.lev, tick, r, exact = false, mak
   p.fee += fee;
   p.adds = (p.adds ?? 0) + 1;
   p.liq = liqPrice(p, r);
-  p.fills.push({ t, kind: "추가", qty: q, px: fill, fee });
+  p.fills.push({ t, kind: "추가", qty: q, px: fill, fee, ...(why ? { why } : {}) });
   return q;
 }
 
@@ -132,6 +136,17 @@ export function liqPrice(p, r) {
  * 롱은 현재가 아래 = 지정가(내려오면 사기), 위 = 돌파(올라가면 사기). 숏은 반대
  */
 export const pendingType = (side, price, cur) => ((side > 0) === (price < cur) ? "limit" : "stop");
+
+/**
+ * 대기선을 처음 놓는 가격: 현재가에서 pct% 떨어진 곳 (롱은 아래, 숏은 위).
+ * 1달러대 코인처럼 한 칸(0.01)이 0.3%보다 크면 반올림이 지금 가격에 붙으므로, 그때는 한 칸 떼어 놓는다 (0.69.0)
+ */
+export function startPx(side, c, pct, tick) {
+  const p = roundTick(c * (1 - (side * pct) / 100), tick);
+  if ((c - p) * side >= tick / 2) return p;
+  const q = roundTick(c - side * tick, tick);
+  return q > 0 ? q : p;
+}
 
 /**
  * 대기 주문이 이 봉에서 체결되나 → {price, maker} | null.  b.brk = 거래가 끊겼다 다시 시작된 첫 봉
@@ -363,10 +378,65 @@ export function fillsOnBar(p, b, r, { beFee = true, entry = false, cyc = false }
   return out;
 }
 
+// ── 추가 예약 (0.69.0, 순수 함수 · 시험) ──
+
+/** 추가 예약 하나에 드는 돈 = 증거금 + 들어갈 때 수수료 (돌파는 시장가라 미끄러짐도) */
+export function addCost(x, lev, r) {
+  const stop = x.type === "stop";
+  const size = x.qty * x.px * (stop ? 1 + r.slip : 1);
+  return size / lev + size * (stop ? r.taker : r.maker);
+}
+/** 추가 예약에 묶인 돈 합계 (주문 가능한 돈에서 뺀다 — 거래소와 같다) */
+export const lockedOf = (p, r) => (p?.radd ?? []).reduce((a, x) => a + addCost(x, p.lev, r), 0);
+
+/**
+ * 추가 예약 넣기 전 검사 → {add} | {why, max}. o = {px, qty}, price = 지금 가격, room = 새로 넣을 수 있는 돈
+ * why: "px" · "qty" · "max"(5개까지) · "wait" · "same" · "money"(돈이 모자람, max = 그 가격에서 걸 수 있는 개수)
+ * 종류(지정가 · 돌파)는 넣을 때 지금 가격과 견주어 정하고 그 뒤로는 안 바뀐다
+ */
+export function makeAdd(p, o, { price, tick, r, room }) {
+  if (!(o.px > 0)) return { why: "px" };
+  if (!(o.qty >= 0.001)) return { why: "qty" };
+  const list = p.radd ?? [];
+  if (list.length >= RESV_MAX) return { why: "max" };
+  if (!(price > 0)) return { why: "wait" };
+  const px = roundTick(o.px, tick);
+  if (!(px > 0)) return { why: "px" };
+  if (Math.abs(px - price) < tick / 2) return { why: "same" };
+  const x = { id: list.reduce((m, v) => Math.max(m, v.id), 0) + 1, px, qty: floor3(o.qty), type: pendingType(p.side, px, price) };
+  if (addCost(x, p.lev, r) > room + 0.005) return { why: "money", max: floor3(Math.max(0, room) / addCost({ ...x, qty: 1 }, p.lev, r)) };
+  return { add: x };
+}
+
+/**
+ * 이 봉에서 다음에 체결될 추가 예약 → {x, price, maker} | null. 하나 채우고(포지션이 바뀌고) 다시 부른다.
+ * 돌파(유리한 쪽) 먼저, 그다음 지정가(불리한 쪽)는 가까운 것부터 → 포지션이 커진 채로 불리한 쪽을 맞게 (보수적).
+ * 손절 · 청산가가 그 예약보다 먼저 닿으면 채우지 않는다 (그 전에 포지션이 끝났다). p = 꺼진 선을 뺀 포지션
+ */
+export function nextAdd(p, b, r) {
+  if (!p.radd?.length) return null;
+  const long = p.side > 0;
+  const far = (a, c) => (long ? a > c : a < c); // a가 c보다 먼저 닿나 (불리한 쪽으로 갈 때)
+  const bad = [p.sl, p.liq].filter((v) => v != null).reduce((m, v) => (m == null || far(v, m) ? v : m), null);
+  const hit = bad != null && (long ? b.l <= bad : b.h >= bad);
+  const gap = bad != null && (long ? b.o <= bad : b.o >= bad); // 시가가 이미 손절을 넘었다 → 돌파까지 갈 수 없다
+  const list = [];
+  for (const x of p.radd) {
+    const f = fillPending({ side: p.side, price: x.px, type: x.type }, b, r);
+    if (!f || (x.type === "stop" ? gap : hit && far(bad, x.px))) continue;
+    list.push({ x, ...f });
+  }
+  list.sort((a, c) => (c.x.type === "stop") - (a.x.type === "stop") || ((a.x.type === "stop") === long ? a.x.px - c.x.px : c.x.px - a.x.px));
+  return list[0] ?? null;
+}
+
+/** 체결될 때 낼 수 있는 만큼으로 줄인 개수 (걸어 둔 뒤에 손실이 나서 돈이 줄었을 때). fee = 수수료 비율 */
+export const fitQty = (qty, price, lev, fee, room) => Math.min(qty, floor3(Math.max(0, room + 0.005) / (price / lev + price * fee)));
+
 // ── 체결 창 계산기 (0.67.0, 순수 함수 · 시험) ──
 // 실제 털기·더 사기와 같은 식: 털기 = 시장가(미끄러짐) + 시장가 수수료로 reduce, 더 사기 = 시장가로 add (개수 → 증거금)
 
-/** 금액 ↔ 개수: 금액은 포지션 크기 (증거금 아님). 개수는 0.001 단위로 내림 */
+/** 금액 ↔ 개수: 금액은 포지션 크기 (내 돈으로 넣으면 부르는 쪽이 배율을 곱해서 준다). 개수는 0.001 단위로 내림 */
 export const qtyFromUsd = (usd, px) => (usd > 0 && px > 0 ? Math.floor((usd / px) * 1000 + 1e-6) / 1000 : 0);
 export const usdFromQty = (q, px) => (q > 0 && px > 0 ? q * px : 0);
 
@@ -391,15 +461,16 @@ export function previewReduce(p, q, px, r) {
 
 /**
  * 가격 px에서 q개를 더 사면 (시장가) → {q, price(체결가), entry(새 평단), qty(새 개수), liq(새 청산가), margin(더 드는 증거금), fee}
- * 실제 더 사기와 같은 add를 복사본에 돌린다
+ * 실제 더 사기와 같은 add를 복사본에 돌린다. limit = 지정가로 (추가 예약: 그 가격 그대로 · 지정가 수수료)
  */
-export function previewAdd(p, q, px, r, tick) {
+export function previewAdd(p, q, px, r, tick, limit = false) {
   if (!(q3(q) > 0) || !(px > 0)) return null;
   const c = { ...p, fills: [] };
-  const margin = marginForQty(p, q, px, r, tick);
-  const got = add(c, { price: px, margin, lev: p.lev, tick, r });
+  const price = roundTick(limit ? px : px * (1 + p.side * r.slip), tick);
+  const margin = limit ? ((q3(q) * price) / p.lev) * (1 + 1e-9) : marginForQty(p, q, px, r, tick);
+  const got = add(c, { price: px, margin, lev: p.lev, tick, r, exact: limit, maker: limit });
   if (!got) return null;
-  return { q: got, price: roundTick(px * (1 + p.side * r.slip), tick), entry: c.entry, qty: c.qty, liq: c.liq, margin: c.margin - p.margin, fee: c.fee - p.fee };
+  return { q: got, price, entry: c.entry, qty: c.qty, liq: c.liq, margin: c.margin - p.margin, fee: c.fee - p.fee };
 }
 
 /**

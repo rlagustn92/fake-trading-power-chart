@@ -45,8 +45,12 @@
 .fb-box button.fb-icon:hover { border-color: #3a414b; color: #e8eaed; }
 
 .fb-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3a414b transparent; }
-.fb-meta { padding: 0 14px; font-size: 12px; color: #8a919b; }
-.fb-main { padding: 10px 14px 12px; }
+.fb-pin { flex: 0 0 auto; padding: 0 14px 7px; }
+.fb-meta { font-size: 12px; color: #8a919b; margin-top: 6px; }
+.fb-have { margin: 2px 0 5px; white-space: nowrap; }
+.fb-hold { margin-left: 6px; font-size: 16px; }
+.fb-main { padding: 0 14px 9px; }
+.fb-main > .fb-card { margin-top: 0; }
 .fb-two { display: flex; justify-content: space-between; gap: 8px; }
 .fb-two.base { align-items: baseline; }
 .fb-two.mid { align-items: center; }
@@ -54,14 +58,14 @@
 .fb-pnl { font-size: 26px; font-weight: 500; white-space: nowrap; }
 .fb-roe { font-size: 17px; font-weight: 500; white-space: nowrap; }
 .fb-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 6px; }
-.fb-main > .fb-grid { margin-top: 12px; margin-bottom: 10px; }
+.fb-main > .fb-grid { margin-top: 10px; row-gap: 6px; }
 .fb-v { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fb-sub { font-size: 12px; color: #8a919b; }
 .fb-sub:empty { display: none; }
 
 /* 본전 · 레버리지 · 버틴 기록 상자 */
-.fb-card { background: #1b2028; border-radius: 8px; padding: 9px 12px; margin-top: 8px; }
-.fb-bev { font-size: 20px; font-weight: 500; }
+.fb-card { background: #1b2028; border-radius: 8px; padding: 6px 12px; margin-top: 8px; }
+.fb-own { color: #f2f4f7; font-weight: 500; }
 .fb-note { font-size: 11px; color: #8a919b; margin-top: 2px; word-break: keep-all; }
 .fb-note.fb-warn { color: #ffb020; }
 .fb-box button.fb-sw { display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; border: 0; background: transparent; font-size: 12px; line-height: 16px; color: #c9ced6; }
@@ -82,7 +86,7 @@
 .fb-ct { display: inline-flex; align-items: center; gap: 5px; }
 
 /* 수량 */
-.fb-sec { padding: 10px 14px 12px; border-top: 1px solid #22272e; }
+.fb-sec { padding: 9px 14px 10px; border-top: 1px solid #22272e; }
 .fb-sec.slim { padding-top: 9px; padding-bottom: 9px; }
 .fb-inp { display: flex; align-items: center; gap: 6px; background: #0b0d10; border: 1px solid #2c333d; border-radius: 8px; height: 40px; padding: 0 6px 0 10px; margin-top: 4px; }
 .fb-inp:focus-within { border-color: #5b6573; }
@@ -91,12 +95,12 @@
 .fb-box .fb-inp.sm input.fb-in { font-size: 14px; }
 .fb-box button.fb-unit { height: 28px; padding: 0 8px; background: #1b2028; border: 1px solid #2c333d; color: #e8eaed; border-radius: 6px; font-size: 13px; line-height: 26px; }
 .fb-box button.fb-unit:hover:not(:disabled) { border-color: #4a525e; }
-.fb-conv { font-size: 12px; color: #8a919b; text-align: right; margin-top: 3px; min-height: 17px; }
+.fb-conv { display: flex; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; }
 .fb-qa { display: flex; align-items: center; gap: 6px; margin-top: 6px; white-space: nowrap; }
 .fb-box button.fb-gear { display: inline-grid; place-items: center; padding: 3px; background: transparent; border: 0; color: #8a919b; font-size: 15px; line-height: 1; }
 .fb-box button.fb-gear:hover { color: #e8eaed; }
 .fb-qa .fb-gear { margin-left: auto; }
-.fb-trk { position: relative; height: 20px; margin: 14px 7px 0; cursor: pointer; touch-action: none; }
+.fb-trk { position: relative; height: 20px; margin: 8px 7px 0; cursor: pointer; touch-action: none; }
 .fb-bar { position: absolute; left: 0; right: 0; top: 8px; height: 4px; background: #2c333d; border-radius: 2px; }
 .fb-bar.fill { right: auto; width: 0; background: #e8eaed; }
 .fb-nd { position: absolute; top: 6px; width: 8px; height: 8px; margin-left: -5px; background: #12151a; border: 1px solid #5b6573; transform: rotate(45deg); }
@@ -107,7 +111,7 @@
 .fb-ticks > .mid { transform: translateX(-50%); }
 .fb-ticks > .end { right: -10px; display: inline-flex; align-items: center; gap: 1px; }
 .fb-ticks .fb-gear { font-size: 13px; padding: 2px; }
-.fb-act { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-top: 10px; }
+.fb-act { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-top: 6px; }
 /* 사는 쪽 = 위 색, 파는 쪽 = 아래 색 (--fb-add · --fb-dump는 fillbox.js가 그릴 때 정한다). 흰 글자가 읽히게 조금 어둡게 */
 .fb-box button.fb-bb { width: 100%; height: 40px; padding: 0 6px; border: 0; border-radius: 8px; color: #fff; font-size: 15px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
 .fb-box button.fb-add { background: color-mix(in srgb, var(--fb-add) 84%, #000); }
@@ -118,17 +122,26 @@
 .fb-st { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; padding: 1px 2px; white-space: nowrap; }
 
 /* 예약 정리 */
-.fb-cap { font-size: 13px; color: #c9ced6; }
-.fb-rv { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.2fr) minmax(0, 0.95fr) 20px; gap: 6px; align-items: center; font-size: 13px; padding: 6px 0; border-bottom: 1px solid #22272e; }
-.fb-rv.head { margin-top: 4px; font-size: 11px; padding: 2px 0; color: #8a919b; }
+.fb-rtop { display: flex; gap: 6px; margin-top: 5px; }
+.fb-rtop > .fb-kind { flex: 1 1 0; }
+.fb-box button.fb-kind.on { background: #e8eaed; border-color: #e8eaed; color: #12151a; font-weight: 500; }
+.fb-rpv { font-size: 12.5px; margin-top: 5px; }
+.fb-rv { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1.05fr) 18px; gap: 6px; align-items: center; font-size: 13px; padding: 6px 0; border-top: 1px solid #22272e; }
+.fb-rvs { margin-top: 6px; }
 .fb-rv > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fb-none { padding: 6px 0; }
 .fb-box button.fb-x { padding: 0; height: 22px; background: transparent; border: 0; color: #8a919b; font-size: 13px; line-height: 22px; text-align: right; }
 .fb-box button.fb-x:hover { color: #f2f4f7; }
-.fb-radds { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
-.fb-radds .fb-unit { flex: 0 0 auto; }
-.fb-box button.fb-radd { margin-left: auto; background: #2c333d; }
-.fb-rerr { font-size: 12px; min-height: 17px; margin-top: 3px; }
+.fb-radds { margin-top: 7px; }
+/* 한 줄 = 이름표 + 칸. 이름표 폭이 같아서 칸들이 한 줄로 선다 */
+.fb-rl { display: flex; align-items: center; gap: 6px; margin-top: 5px; }
+.fb-rl > span:first-child { flex: 0 0 34px; font-size: 13px; color: #c9ced6; }
+.fb-rl > .fb-inp { flex: 1 1 0; margin: 0; padding-right: 2px; }
+.fb-rl .fb-unit { flex: 0 0 auto; }
+.fb-rq { flex: 1 1 0; min-width: 0; display: flex; gap: 6px; }
+.fb-rq > .fb-unit { flex: 1 1 0; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-box button.fb-radd { display: block; width: 100%; height: 34px; margin-top: 7px; background: #2c333d; font-size: 14px; font-weight: 500; }
+.fb-rhead { margin-bottom: 3px; }
+.fb-rerr { font-size: 12px; margin-top: 5px; }
 
 /* 체결 내역 */
 .fb-fh { display: grid; grid-template-columns: 110px 56px minmax(0, 0.7fr) minmax(0, 1fr); gap: 6px; font-size: 12px; padding: 3px 0; border-bottom: 1px solid #1b2028; white-space: nowrap; }
@@ -141,6 +154,7 @@
 .fb-cr { display: flex; align-items: center; gap: 6px; font-size: 13px; margin-top: 8px; white-space: nowrap; }
 .fb-cr.gap { margin-top: 12px; }
 .fb-goal { font-size: 13px; margin-top: 4px; min-height: 28px; line-height: 28px; }
+.fb-goal .fb-two { line-height: 18px; }
 .fb-box button.fb-put { margin-left: 6px; font-size: 12px; height: 26px; line-height: 24px; }
 
 /* 📒 일지: 거래를 펼치면 체결 목록 (작게, 처음엔 접힘) */

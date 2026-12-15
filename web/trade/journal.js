@@ -281,7 +281,7 @@ export function createJournal(root, { getTrades, getTitle = () => "", onReview, 
         return h(
           "div.jr-fill",
           h("span.jr-fdim", `${i + 1}`),
-          h("span", x.old ? `${x.kind} (${x.kind === "정리" ? "평균" : "평단"}으로)` : x.why === "resv" ? "정리(예약)" : why ? `${x.kind}·${why}` : x.kind),
+          h("span", x.old ? `${x.kind} (${x.kind === "정리" ? "평균" : "평단"}으로)` : x.why === "resv" ? `${x.kind}(예약)` : why ? `${x.kind}·${why}` : x.kind),
           h("b", `${Number((+x.qty).toFixed(3))}개`),
           h("span", `@ ${num(x.px, d)}`),
           x.net == null ? h("span") : Math.abs(x.net) < 0.005 ? h("span", "≈ $0") : h(`span.${cls(x.net)}`, usd(x.net)), // 본전 예약은 0원 근처

@@ -13,17 +13,21 @@ import { onFloating } from "../ui/dom.js";
 
 const FONT = '600 15px "Segoe UI", "Malgun Gothic", sans-serif';
 const LABEL_H = 30;
-const GAP = 32; // 선끼리 가까우면 이름표를 위에서부터 이만큼씩 비켜 놓는다 (선은 제자리)
+const SMALL_H = 20; // 작은 이름표 (예약·본전, 0.69.0: 큰 이름표가 일곱 개까지 쌓여 정신없었다)
+const SMALL_FONT = '500 12px "Segoe UI", "Malgun Gothic", sans-serif';
+const GAP = 2; // 선끼리 가까우면 이름표를 위에서부터 이만큼 띄워 비켜 놓는다 (선은 제자리)
+const MOVED = 4; // 이 픽셀 넘게 움직여야 "끌었다" (손떨림으로 1~2픽셀 흔들려 준비 중인 대기선이 켜지지 않게)
 const GRAB = 7; // 선 위아래 이 픽셀 안을 누르면 잡힌다
 const ROOM = 40; // 이름표 자리: 마지막 봉 오른쪽을 이만큼(봉 수) 비워 둔다 (원래 칸은 6)
 const REACH = 0.5; // 봉 범위(높이)의 이만큼 바깥까지의 선만 자동 눈금에 넣는다
 
 /**
  * @param list     () => [{key, price, color, text, drag, style, scale, toggle}]  지금 그릴 선 (화면 갱신 때마다 부른다).
- *                 scale: false = 자동 눈금에 안 넣음, toggle: true = 오른쪽 클릭으로 켜고 끔, width = 선 굵기 (기본 2, 예약·본전 점선은 1)
+ *                 scale: false = 자동 눈금에 안 넣음, toggle: true = 오른쪽 클릭으로 켜고 끔, width = 선 굵기 (기본 2, 예약·본전 점선은 1),
+ *                 small = 작은 이름표, axis: false = 눈금 쪽 가격 꼬리표 없음
  * @param onDrag   (key, price) => void  끄는 동안 (가격 정리·제한은 받는 쪽이)
  * @param onToggle (key) => void  오른쪽 클릭
- * @param onDrop   () => void  끌던 선을 놓았다 (저장할 때, 0.68.1)
+ * @param onDrop   (key, moved) => void  끌던 선을 놓았다 (저장할 때, 0.68.1). moved = 실제로 움직였나 (누르기만 했으면 false)
  */
 export function createOrderLines({ list, onDrag, onToggle, onDrop }) {
   let cell = null;
@@ -51,6 +55,8 @@ export function createOrderLines({ list, onDrag, onToggle, onDrop }) {
     },
   };
 
+  const hOf = (L) => (L.small ? SMALL_H : LABEL_H);
+
   function draw(target) {
     if (!cell || !main) return;
     target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
@@ -74,23 +80,25 @@ export function createOrderLines({ list, onDrag, onToggle, onDrop }) {
         })
         .filter(Boolean)
         .sort((a, b) => a.ly - b.ly);
-      for (let k = 1; k < items.length; k++) items[k].ly = Math.max(items[k].ly, items[k - 1].ly + GAP);
+      for (let k = 1; k < items.length; k++) items[k].ly = Math.max(items[k].ly, items[k - 1].ly + (hOf(items[k - 1]) + hOf(items[k])) / 2 + GAP);
       for (const L of items) {
         const text = L.off + (L.drag ? "⇕ " : "") + L.text;
-        const w = ctx.measureText(text).width + 22;
+        const lh = hOf(L);
+        ctx.font = L.small ? SMALL_FONT : FONT;
+        const w = ctx.measureText(text).width + (L.small ? 14 : 22);
         const x = Math.max(4, mediaSize.width - w - 8);
-        const y = L.ly - LABEL_H / 2;
+        const y = L.ly - lh / 2;
         ctx.fillStyle = "rgba(18, 21, 26, 0.94)";
         ctx.strokeStyle = L.color;
         ctx.lineWidth = L.drag ? 2 : 1;
         ctx.beginPath();
-        if (ctx.roundRect) ctx.roundRect(x, y, w, LABEL_H, 7);
-        else ctx.rect(x, y, w, LABEL_H);
+        if (ctx.roundRect) ctx.roundRect(x, y, w, lh, L.small ? 5 : 7);
+        else ctx.rect(x, y, w, lh);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = L.color;
-        ctx.fillText(text, x + 9, L.ly + 1);
-        if (L.drag) boxes.push({ key: L.key, x, y, w, h: LABEL_H });
+        ctx.fillText(text, x + (L.small ? 7 : 9), L.ly + 1);
+        if (L.drag) boxes.push({ key: L.key, x, y, w, h: lh });
       }
     });
   }
@@ -118,7 +126,7 @@ export function createOrderLines({ list, onDrag, onToggle, onDrop }) {
       }
     }
     for (const [key, L] of want) {
-      const o = { price: L.price, color: L.color, lineWidth: L.width ?? 2, lineStyle: L.style ?? 0, axisLabelVisible: true, title: "" };
+      const o = { price: L.price, color: L.color, lineWidth: L.width ?? 2, lineStyle: L.style ?? 0, axisLabelVisible: L.axis !== false, title: "" };
       if (lines.has(key)) lines.get(key).applyOptions(o);
       else lines.set(key, main.createPriceLine(o));
     }
@@ -164,7 +172,7 @@ export function createOrderLines({ list, onDrag, onToggle, onDrop }) {
       if (list().find((L) => L.key === key)?.toggle) onToggle?.(key);
       return;
     }
-    drag = { key };
+    drag = { key, y0: p.y };
     try {
       cell.root.setPointerCapture(e.pointerId);
     } catch {} // 펜·터치 등에서 못 잡아도 끌기는 된다
@@ -176,14 +184,17 @@ export function createOrderLines({ list, onDrag, onToggle, onDrop }) {
     // 차트 높이 안으로만 (창 밖까지 끌어도 맨 위·맨 아래 가격에서 멈춘다)
     const y = Math.min(Math.max(local(e).y, 1), Math.max(1, (paneH || body().clientHeight) - 1));
     const price = main.coordinateToPrice(y);
-    if (ok(price)) onDrag(drag.key, price);
+    if (!ok(price)) return;
+    if (Math.abs(y - drag.y0) >= MOVED) drag.moved = true;
+    onDrag(drag.key, price);
   }
   function onUp(e) {
     if (!drag) return;
     e.stopImmediatePropagation();
+    const { key, moved } = drag;
     drag = null;
     lockChart(false);
-    onDrop?.();
+    onDrop?.(key, !!moved && e.type !== "pointercancel");
   }
   // 선 위에서 오른쪽 클릭 메뉴가 뜨지 않게
   function onMenu(e) {
@@ -272,6 +283,10 @@ export function createOrderLines({ list, onDrag, onToggle, onDrop }) {
     },
     get dragging() {
       return !!drag;
+    },
+    /** 지금 끌고 있는 선 (없으면 null). 대기선을 끄는 동안에는 체결하지 않는다 (0.69.0) */
+    get dragKey() {
+      return drag?.key ?? null;
     },
     hitKey,
   };

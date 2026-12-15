@@ -1,6 +1,8 @@
 // 🧾 체결 창: 포지션이 있을 때만 매매하는 칸 위에 떠 있는 작은 창.
 // 0.67.0 처음 (docs/회의/2026-12-14_1700_체결창.md) → 0.68.0 거래소 모양으로 새로 (docs/회의/2026-12-15_1126_체결창시안B.md, 그림은 같은 이름 _그림.html)
-// 위에서 아래로: 손익 · 6칸 · 본전(수수료 포함 켜고 끄기) · [레버리지] · [버틴 기록] · 수량(한 칸 · 바로 추가 · 슬라이더 · 단추 · 미리보기) · 예약 정리 · [체결 내역] · [계산기]
+//   → 0.69.0 짧게 정리 (사용자: 정신없다 · 내 돈인지 배율 곱한 돈인지 모르겠다 · 예약으로 더 들어가고 싶다)
+// 위에서 아래로: [늘 보임] 보유 수량 · 내 돈 · 손익 / [굴림] 포지션 크기 · 6칸(본전 포함) · 수량(한 칸 · 바로 추가 · 슬라이더 · 단추 · 넣었을 때만 미리보기) · 예약(추가 | 정리 → 가격 → 수량 → 한 번에 넣는 단추 → 걸기) · [계산기] · [체결 내역] · [레버리지]
+// 돈은 늘 "내 돈 $… · n배 → 포지션 $…"으로 쓴다 (moneyText). $로 넣는 칸도 내 돈 기준 (💰 창과 같게)
 //   [ ] = 접는 상자 (기본 접힘, 접히면 오른쪽에 요약 한 줄). 접힘은 앱 전체에 하나로 기억 (cfg.trade.fillbox_folds)
 // - 털기 · 추가는 시장가만 (💰 창의 closePart · enter와 같은 길 → 미끄러짐·수수료 같음). 계산은 모두 engine.js의 순수 함수
 // - 🐋 창처럼 제목줄을 끌어 옮기고 자리를 기억(fillbox_pos), 제목을 두 번 누르면 제자리(왼쪽 위). ─ 접기(fillbox_fold)
@@ -60,14 +62,16 @@ const abs$ = (n, d) => `$${num(Math.abs(n), d ?? (Math.abs(n) >= 1000 ? 0 : 2))}
 const usd = (n, d = 2) => `${n >= 0 ? "+" : "−"}${abs$(n, d)}`;
 /** 0원 근처는 "≈ $0" (본전 따라감 예약) */
 const usd0 = (n) => (Math.abs(n) < 0.005 ? "≈ $0" : usd(n));
-const cls = (n) => (n >= 0.005 ? "up" : n <= -0.005 ? "down" : "");
-const fq = (q) => Number((+q).toFixed(3)).toLocaleString("en-US", { maximumFractionDigits: 3 });
-/** 요약 줄의 큰돈: −67,000 → "−6.7만 달러", 1만 아래는 "−$4,321" */
-const man = (n) => (Math.abs(n) >= 1e4 ? `${n >= 0 ? "+" : "−"}${num(Math.abs(n) / 1e4, 1)}만 달러` : usd(n, Math.abs(n) >= 100 ? 0 : 2));
+export const cls = (n) => (n >= 0.005 ? "up" : n <= -0.005 ? "down" : "");
+export const fq = (q) => Number((+q).toFixed(3)).toLocaleString("en-US", { maximumFractionDigits: 3 });
 const parseNum = (s) => parseFloat(String(s ?? "").replace(/[,$\s]/g, "").replace(/^\+/, "").replace(/^−/, "-"));
 const floor3 = (q) => Math.floor(q * 1000 + 1e-6) / 1000;
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
-const levText = (v) => `${Number((v ?? 1).toFixed(2))}배`;
+export const levText = (v) => `${Number((v ?? 1).toFixed(2))}배`;
+/** 개수 q를 가격 px에서: "내 돈 $91.60" + "10배 → 포지션 $916.00" (1배면 뒤는 "1배") */
+export const moneyText = (q, px, lev) => [`내 돈 ${abs$((q * px) / lev)}`, lev > 1.001 ? `${levText(lev)} → 포지션 ${abs$(q * px)}` : "1배"];
+/** 좁은 목록의 개수: 1,000개부터는 소수를 뗀다 */
+const fqs = (q) => (q >= 1000 ? num(Math.round(q), 0) : fq(q));
 const p2 = (n) => String(n).padStart(2, "0");
 /** 초 → "YYYY-MM-DD HH:MM" (PC 시각, 📒 일지와 같음) */
 const stamp = (t) => {
@@ -75,6 +79,8 @@ const stamp = (t) => {
   const d = new Date(t * 1000);
   return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
 };
+/** 1배 롱은 청산가가 0 근처의 찌꺼기 수라서 '없음'으로 본다 */
+export const hasLiq = (p) => p.liq != null && p.liq > p.entry * 1e-6;
 /** 글자 + 클래스 */
 const put = (el, text, name) => {
   setText(el, text);
@@ -94,14 +100,15 @@ const icon = (name, sel = "span.fb-i") => {
   return el;
 };
 
-const RESV_WHY = { px: "가격을 넣거나 본전을 눌러 주세요", qty: "털 수량을 넣어 주세요", pct: "100%까지만 돼요", max: `예약은 ${E.RESV_MAX}개까지예요`, same: "지금 가격과 달라야 해요", wait: "아직 가격을 받는 중이에요 · 잠깐 뒤에 다시 눌러 주세요" };
+const RESV_WHY = { px: "가격을 넣어 주세요", qty: "수량을 넣어 주세요", pct: "100%까지만 돼요", max: `예약은 ${E.RESV_MAX}개까지예요`, same: "지금 가격과 달라야 해요", wait: "아직 가격을 받는 중이에요 · 잠깐 뒤에 다시 눌러 주세요" };
 
 /**
  * state() → {pos, cell(매매하는 칸|null), info(종목), price(지금 가격|null), now(리플레이·실시간 시각, 초), d(소수 자리), tick, r(E.rules), room(새로 넣을 수 있는 돈), cash(잔고)}
  * reduce(q) = 💰 closePart(q) (전부면 closeNow) · add(q) = 💰 enter(같은 방향, {qty: q})
  * addResv({be | px, pct | qty}) → {resv} | {why} (E.makeResv) · delResv(id) · repaint() = 차트 선까지 다시 그리기
+ * addMore({px, qty}) → {add} | {why, max} (E.makeAdd, 0.69.0 추가 예약) · delMore(id)
  */
-export function createFillbox({ T, save, toast, state, reduce, add, addResv = () => ({ why: "wait" }), delResv = () => {}, repaint = null }) {
+export function createFillbox({ T, save, toast, state, reduce, add, addResv = () => ({ why: "wait" }), delResv = () => {}, addMore = () => ({ why: "wait" }), delMore = () => {}, repaint = null }) {
   document.head.append(h("link", { rel: "stylesheet", href: new URL("./fillbox.css", import.meta.url).href }));
 
   // 수량 칸: 마지막으로 넣은 값과 그 단위. 칸에는 usdMode 단위로 보인다 ($로 넣으면 가격이 움직여도 그 돈을 지킨다)
@@ -109,7 +116,8 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
   let usdMode = false;
   let pxFixed = null; // 계산기 가격: 사용자가 고친 값 (null = 지금 가격을 따라감)
   let rFollow = false; // 예약 가격 칸이 "본전 따라감"인가
-  let rUnit = "pct";
+  let rKind = "add"; // 예약 넣는 줄: "add" 추가 · "cut" 정리
+  let rUnit = "qty"; // 추가 = "qty" | "usd"(내 돈) · 정리 = "pct" | "qty"
   let showAll = false;
   let cell = null;
   let shown = null; // 지금 보여 주는 포지션 (바뀌면 넣던 값을 지운다)
@@ -142,7 +150,7 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
   calcBtn.addEventListener("click", () => {
     if (T.fillbox_fold) setFold(false);
     boxes.calc.set(true);
-    body.scrollTop = body.scrollHeight; // 계산기는 맨 아래
+    body.scrollTop = boxes.calc.el.offsetTop - body.offsetTop; // 창이 짧으면 계산기가 보이게 굴린다
   });
   const foldBtn = h("button.fb-icon", { onclick: () => setFold(!T.fillbox_fold) });
   const top = h("div.fb-top", { "data-tip-text": "끌어서 옮기기 · 두 번 누르면 제자리 (왼쪽 위)" }, nameEl, chipEl, foldQty, foldPnl, h("span.fb-grow"), calcBtn, foldBtn);
@@ -151,16 +159,20 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
   const metaEl = h("div.fb-meta");
   const pnlEl = h("span.fb-pnl");
   const roeEl = h("span.fb-roe");
+  // 들고 있는 수량 · 내가 실제로 넣은 돈은 맨 위에 붙박이, 배율을 곱한 크기는 그 아래 따로 (0.69.0, 사용자: "몇개들고있는지 어케알아?")
+  const holdV = h("b.fb-hold");
+  const ownV = h("b.fb-hold");
+  const sizeL = h("span");
+  const sizeV = h("span");
   const G = {
-    size: cellOf("포지션 크기", "들고 있는 개수와, 그 개수를 지금 가격으로 친 돈이에요\n내가 넣은 돈(증거금)이 아니라 배율까지 곱한 크기예요"),
     entry: cellOf("평단", "들어간 가격의 평균 (개수로 무게를 준 평균)\n더 들어가면 바뀌고, 털 때는 안 바뀌어요"),
-    now: cellOf("지금 가격", "마지막 1분봉 가격이에요", true),
-    margin: cellOf("증거금", "이 포지션에 묶인 내 돈이에요 (격리 증거금)"),
+    now: cellOf("지금 가격", "마지막 1분봉 가격이에요"),
+    be: cellOf("본전", "남은 수량을 다 털었을 때 0원이 되는 가격이에요\n앞서 일부 정리해 확정한 손익은 넣지 않아요 (거래소의 손익분기 가격과 같아요)"),
     liq: cellOf("청산가", "이 가격에 닿으면 강제로 정리돼요\n아래 %는 지금 가격에서 얼마나 떨어져 있는지예요"),
     real: cellOf("확정 손익", "이 포지션에서 지금까지 일부 정리해 확정된 손익이에요 (수수료 뺀 돈)", true),
   };
 
-  // ── 본전 ──
+  // ── 본전에 수수료를 넣을지 ──
   const beSw = h(
     "button.fb-sw",
     {
@@ -174,9 +186,7 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
     h("i"),
     "수수료 포함"
   );
-  const beV = h("span.fb-bev");
-  const beD = h("span.fb-bed");
-  const beN = h("div.fb-note");
+  const beN = h("div.fb-note.fb-warn", { hidden: true });
 
   // ── 접는 상자 ──
   const boxes = {};
@@ -217,10 +227,14 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
 
   // ── 수량 ──
   const qIn = field({ placeholder: "0", "aria-label": "수량" });
-  const unitBtn = h("button.fb-unit", { onclick: () => ((usdMode = !usdMode), paint()), "data-tip-text": "개수로 넣을지 $(포지션 크기)로 넣을지 바꿔요" });
-  const convEl = h("div.fb-conv");
+  const unitBtn = h("button.fb-unit", { onclick: () => ((usdMode = !usdMode), paint()), "data-tip-text": "개수로 넣을지, 내 돈($)으로 넣을지 바꿔요\n내 돈으로 넣으면 배율을 곱한 만큼 들어가요" });
+  const convEl = h("div.fb-conv", { hidden: true });
+  const convHint = h("span", "시장가 · 지금 가격으로 체결");
   const quickLab = h("span.fb-mu.fb-s12");
   const quickBtns = [0, 1, 2].map((i) => h("button.fb-unit", { onclick: () => quickAdd(i) }));
+  const convBig = h("span.fb-own");
+  const convSub = h("span.fb-mu");
+  convEl.append(convBig, convSub);
   const quickGear = icon("gear", "button.fb-gear");
   quickGear.dataset.tipText = "바로 추가 개수 바꾸기 (종목마다 따로 기억해요)";
   quickGear.addEventListener("click", () => editQuick());
@@ -236,15 +250,19 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
   // 단추 · 미리보기
   const addBtn = h("button.fb-bb.fb-add", { onclick: () => act("add"), "data-tip-text": "넣은 수량만큼 지금 가격(시장가)으로 더 들어가요 (같은 방향 · 지금 배율)\n평단이 바뀌어요" });
   const dumpBtn = h("button.fb-bb.fb-dump", { onclick: () => act("reduce"), "data-tip-text": "넣은 수량만큼 지금 가격(시장가)으로 정리해요\n들고 있는 것 전부면 포지션을 끝내요" });
-  const A = { entry: line("새 평단"), liq: line("청산가"), margin: line("증거금"), lev: line("실 레버리지") };
-  const D = { net: line("확정 손익"), left: line("남는 수량"), lev: line("실 레버리지"), entry: line("평단") };
+  const A = { entry: line("새 평단"), liq: line("청산가"), margin: line("내 돈") };
+  const D = { net: line("확정 손익"), left: line("남는 수량"), lev: line("실 레버리지") };
   const shortEl = h("div.fb-warn.fb-s12", { hidden: true });
+  const pvA = h("div.fb-pv", A.entry.el, A.liq.el, A.margin.el, shortEl);
+  const pvD = h("div.fb-pv", D.net.el, D.left.el, D.lev.el);
 
-  // ── 예약 정리 ──
-  const rList = h("div");
-  const rNone = h("div.fb-mu.fb-s12.fb-none", "예약이 없어요");
-  const rRows = new Map(); // 예약 id → 줄 (한 번만 만든다)
-  const rPx = field({ placeholder: "가격", "aria-label": "예약 가격" });
+  // ── 예약 (추가 · 정리) ──
+  const rListA = h("div"); // 추가 예약
+  const rList = h("div"); // 정리 예약
+  const rRows = new Map(); // "a번호" · "r번호" → 줄 (한 번만 만든다)
+  const kindBtn = (k, text, tip) => h("button.fb-unit.fb-kind", { onclick: () => setKind(k), "data-tip-text": tip }, text);
+  const rKinds = { add: kindBtn("add", "추가 예약", "가격에 닿으면 그만큼 더 들어가요 (같은 방향 · 지금 배율)\n걸 때 그만큼 내 돈이 묶여요 · 지우면 풀려요"), cut: kindBtn("cut", "정리 예약", "가격에 닿으면 그 수량만 시장가로 털어요\n전부 정리하는 익절·손절선은 💰 창에 그대로 있어요") };
+  const rPx = field({ placeholder: "얼마에 닿으면", "aria-label": "예약 가격" });
   const rBe = h(
     "button.fb-unit",
     {
@@ -258,10 +276,16 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
     },
     "본전"
   );
-  const rQty = field({ value: "50", "aria-label": "예약 수량" });
-  const rUnitBtn = h("button.fb-unit", { onclick: () => flipResvUnit(), "data-tip-text": "%: 닿는 순간 들고 있는 수량의 몇 %\n개수: 그 개수 (들고 있는 것보다 크면 전부)" });
-  const rAdd = h("button.fb-unit.fb-radd", { onclick: () => putResv() }, "예약");
+  const rQty = field({ placeholder: "몇 개", "aria-label": "예약 수량" });
+  const rUnitBtn = h("button.fb-unit", { onclick: () => flipResvUnit(), "data-tip-text": "수량을 넣는 방법을 바꿔요\n추가: 개수 ↔ 내 돈($)\n정리: 닿는 순간 들고 있는 수량의 % ↔ 개수" });
+  const rChips = [0, 1, 2, 3].map((i) => h("button.fb-unit", { onclick: () => pickResv(i) })); // 한 번 누르면 수량 칸이 채워진다
+  const rAdd = h("button.fb-unit.fb-radd", { onclick: () => putResv() });
+  const rHead = h("div.fb-mu.fb-s12.fb-rhead");
   const rErr = h("div.fb-warn.fb-rerr");
+  const rOwn = h("span.fb-own");
+  const rOwn2 = h("span.fb-mu");
+  const rTell = h("div.fb-mu");
+  const rPv = h("div.fb-rpv", h("div.fb-two", rOwn, rOwn2), rTell);
 
   // ── 체결 내역 ──
   const fillTitle = h("span");
@@ -280,18 +304,31 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
     const pre = h("span");
     const q = h("b");
     const post = h("span");
-    const btn = h("button.fb-unit.fb-put", { "data-tip-text": "이 수량을 위 수량 칸에 넣어요 (매매는 단추로 직접)" }, "칸에 넣기 ↑");
+    const btn = h("button.fb-unit.fb-put");
+    const own = h("span.fb-own");
+    const own2 = h("span.fb-mu");
+    const money = h("div.fb-two.fb-s12", own, own2);
     let timer = 0;
+    let resv = null; // 다른 가격에서 계산했으면 그 가격에 거는 함수, 지금 가격이면 null → 수량 칸에 넣기
+    const label = () => (resv ? "이 가격에 예약" : "칸에 넣기 ↑");
     btn.addEventListener("click", () => {
-      setQty(+btn.dataset.q);
-      btn.textContent = "넣었어요 ✓";
+      if (resv) {
+        const g = resv(+btn.dataset.q);
+        if (g?.why) return toast(whyText(g), 4000);
+      } else setQty(+btn.dataset.q);
+      btn.textContent = resv ? "걸었어요 ✓" : "넣었어요 ✓";
       clearTimeout(timer);
-      timer = setTimeout(() => (btn.textContent = "칸에 넣기 ↑"), 1500);
+      timer = setTimeout(() => ((timer = 0), (btn.textContent = label())), 1500);
     });
     return {
-      el: h("div.fb-goal", pre, q, post, btn),
-      /** {q, unit, post} = 답 · {msg, warn} = 안내 글 */
+      el: h("div.fb-goal", h("div", pre, q, post, btn), money),
+      /** {q, unit, post, money: [내 돈, 포지션] | null, resv} = 답 · {msg, warn} = 안내 글 */
       set(x) {
+        resv = x.resv ?? null;
+        if (!timer) setText(btn, label());
+        btn.dataset.tipText = resv ? "그 가격에 닿으면 저절로 체결되게 예약을 걸어요" : "이 수량을 위 수량 칸에 넣어요 (매매는 단추로 직접)";
+        money.hidden = !(x.q && x.money);
+        if (x.q && x.money) (setText(own, x.money[0]), setText(own2, x.money[1]));
         put(pre, x.q ? "→ " : x.msg ?? "", x.warn ? "fb-warn" : x.q ? "" : "fb-mu");
         setText(q, x.q ? `${fq(x.q)} ${x.unit}` : "");
         setText(post, x.q ? x.post : "");
@@ -304,52 +341,48 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
   const gPnl = goal();
 
   const box = (el, w) => h("div.fb-inp.sm", { style: `width:${w}px` }, el);
+  // 손익은 늘 보이게 위에 붙박이 (0.69.0: 낮은 화면에서 아래를 만지면 손익이 밀려 안 보였다)
+  const pin = h(
+    "div.fb-pin",
+    h("div.fb-two.base.fb-have", h("span", lab("보유", "지금 들고 있는 개수예요"), holdV), h("span", lab("내 돈", "이 포지션에 실제로 넣은 내 돈(증거금)이에요"), ownV)),
+    h("div.fb-two", lab("평가 손익", "지금 가격에 시장가로 다 털면 손에 쥐는 돈이에요 (수수료·미끄러짐 뺀 것)"), lab("수익률 (내 돈 대비)", "평가 손익 ÷ 이 포지션에 넣은 내 돈(증거금)")),
+    h("div.fb-two.base", pnlEl, roeEl),
+  );
   const body = h(
     "div.fb-body",
-    metaEl,
     h(
       "div.fb-main",
-      h("div.fb-two", lab("평가 손익 ($)", "지금 가격에 시장가로 다 털면 손에 쥐는 돈이에요 (수수료·미끄러짐 뺀 것)"), lab("수익률 (증거금 대비)", "평가 손익 ÷ 이 포지션에 묶인 증거금")),
-      h("div.fb-two.base", pnlEl, roeEl),
-      h("div.fb-grid", G.size.el, G.entry.el, G.now.el, G.margin.el, G.liq.el, G.real.el),
       h(
         "div.fb-card",
-        h("div.fb-two.mid", lab("본전", "남은 수량을 다 털었을 때 0원이 되는 가격이에요\n앞서 일부 정리해 확정한 손익은 넣지 않아요 (거래소의 손익분기 가격과 같아요)"), beSw),
-        h("div.fb-two.base", beV, h("span.fb-s13", h("span.fb-mu", "지금보다 "), beD)),
-        beN
+        h("div.fb-two.base.fb-s13", h("span.fb-mu", { "data-tip-text": "내 돈에 배율을 곱한 크기예요 (개수 × 지금 가격)\n손익은 이 크기만큼 움직여요" }, sizeL), sizeV)
       ),
-      foldBox(
-        "lev",
-        "div.fb-card",
-        h("span", "레버리지"),
-        h("div.fb-two.fb-mt6", h("div", lab("설정 배율", "들어갈 때 고른 배율이에요 (증거금 × 배율 = 포지션 크기)"), levSet), h("div.fb-r", lab("실 레버리지 (내 계좌 대비)", "포지션 크기 ÷ 내 계좌(잔고 + 평가 손익)\n계좌 전체로 보면 몇 배를 쓰고 있는지예요"), levReal)),
-        h("div.fb-prog", levBar),
-        h("div.fb-two.fb-s12", levUse, levRoom)
-      ),
-      foldBox("rec", "div.fb-card", h("span", "버틴 기록"), h("div.fb-grid.fb-mt6", R.max.el, R.worst.el, R.count.el))
+      h("div.fb-grid", G.entry.el, G.now.el, G.real.el, G.be.el, G.liq.el, h("div.fb-r", beSw)),
+      beN
     ),
     h(
       "div.fb-sec",
-      h("div.fb-two.fb-mu.fb-s12", h("span", "수량"), h("span", "시장가 · 지금 가격으로 체결")),
+      h("div.fb-two.fb-mu.fb-s12", h("span", "수량"), convHint, convEl), // 수량을 넣으면 안내 글 자리에 내 돈 · 포지션 크기가 뜬다
       h("div.fb-inp", qIn, unitBtn),
-      convEl,
-      h("div.fb-qa", quickLab, ...quickBtns, quickGear),
+      h("div.fb-qa", quickLab, ...quickBtns, quickGear), // 한 번 누르면 바로 들어가는 단추 (0.68 자리 그대로)
       trk,
       tickLabs,
-      h("div.fb-act", h("div", addBtn, h("div.fb-pv", A.entry.el, A.liq.el, A.margin.el, A.lev.el, shortEl)), h("div", dumpBtn, h("div.fb-pv", D.net.el, D.left.el, D.lev.el, D.entry.el)))
+      h("div.fb-act", h("div", addBtn, pvA), h("div", dumpBtn, pvD))
     ),
     h(
       "div.fb-sec",
-      h("div.fb-cap", "예약 정리"),
-      h("div.fb-note", "가격에 닿으면 그 수량만 시장가로 털어요 · 차트에 점선으로 보여요"),
-      h("div.fb-rv.head", h("span", "가격"), h("span", "수량"), h("span.fb-r", "예상 손익"), h("span")),
-      rNone,
-      rList,
-      h("div.fb-radds", box(rPx, 104), rBe, box(rQty, 64), rUnitBtn, rAdd),
-      rErr,
-      h("div.fb-note", "전부 정리하는 익절·손절선은 💰 창에 그대로 있어요")
+      h("div.fb-two.fb-mu.fb-s12", h("span", "예약"), h("span", { "data-tip-text": "차트에 점선으로 보여요" }, "가격에 닿으면 저절로 체결")),
+      h("div.fb-rtop", rKinds.add, rKinds.cut),
+      h(
+        "div.fb-radds",
+        h("div.fb-rl", h("span", "가격"), h("div.fb-inp.sm", rPx), rBe),
+        h("div.fb-rl", h("span", "수량"), h("div.fb-inp.sm", rQty, rUnitBtn)),
+        h("div.fb-rl", h("span"), h("div.fb-rq", ...rChips)),
+        rPv,
+        rErr,
+        rAdd
+      ),
+      h("div.fb-rvs", rHead, rListA, rList)
     ),
-    foldBox("fill", "div.fb-sec.slim", fillTitle, fillSum, h("div.fb-fh.head", h("span", "시간"), h("span", "구분"), h("span", "수량"), h("span", "가격")), moreBtn, listEl),
     foldBox(
       "calc",
       "div.fb-sec.slim",
@@ -359,10 +392,19 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
       gAvg.el,
       h("div.fb-cr.gap", "그 가격에서 털어 확정 손익을", box(cPnl, 88), "로 하려면"),
       gPnl.el
+    ),
+    foldBox("fill", "div.fb-sec.slim", fillTitle, metaEl, h("div.fb-grid.fb-mt6", R.max.el, R.worst.el, R.count.el), fillSum, h("div.fb-fh.head", h("span", "시간"), h("span", "구분"), h("span", "수량"), h("span", "가격")), moreBtn, listEl),
+    foldBox(
+      "lev",
+      "div.fb-sec.slim",
+      h("span", "레버리지"),
+      h("div.fb-two.fb-mt6", h("div", lab("설정 배율", "들어갈 때 고른 배율이에요 (내 돈 × 배율 = 포지션 크기)"), levSet), h("div.fb-r", lab("실 레버리지 (내 계좌 대비)", "포지션 크기 ÷ 내 계좌(잔고 + 평가 손익)\n계좌 전체로 보면 몇 배를 쓰고 있는지예요"), levReal)),
+      h("div.fb-prog", levBar),
+      h("div.fb-two.fb-s12", levUse, levRoom)
     )
   );
   setText(boxes.calc.sum, "목표 평단 · 목표 손익");
-  const root = h("div.fb-box", { hidden: true }, top, body);
+  const root = h("div.fb-box", { hidden: true }, top, pin, body);
   // 창 위의 마우스·휠·키가 아래 차트로 가지 않게
   for (const ev of ["pointerdown", "mousedown", "wheel", "dblclick", "contextmenu", "keydown"]) root.addEventListener(ev, (e) => e.stopPropagation());
   // 단추가 포커스를 갖지 않게: 누른 뒤 Space(리플레이 재생)를 치면 방금 누른 "바로 추가"가 또 눌려 한 번 더 사게 된다
@@ -371,6 +413,7 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
     e.preventDefault();
     if (root.contains(document.activeElement)) document.activeElement.blur(); // 입력하던 칸은 놓는다 (값은 그대로)
   });
+  setKind(rKind, false);
 
   // ── 입력 ──
   for (const el of [qIn, rPx, rQty, cPx, cAvg, cPnl]) {
@@ -388,13 +431,21 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
   rPx.addEventListener("input", () => {
     rFollow = false;
     setErr("");
+    paint();
+    showSec(rPx);
   });
   rPx.addEventListener("focus", () => {
     if (!rFollow) return;
     rFollow = false;
     rPx.value = "";
   });
-  rQty.addEventListener("input", () => setErr(""));
+  rQty.addEventListener("input", () => (setErr(""), paint(), showSec(rQty)));
+  /** 이 칸이 든 구역의 아래 끝(미리보기)이 창 밖이면 그만큼 굴린다 (낮은 화면) */
+  function showSec(x) {
+    const sec = x.closest(".fb-sec");
+    const over = sec.offsetTop - body.offsetTop + sec.offsetHeight - body.scrollTop - body.clientHeight;
+    if (over > 0) body.scrollTop += Math.min(over, sec.offsetTop - body.offsetTop - body.scrollTop);
+  }
   cPx.addEventListener("input", () => {
     const v = parseNum(cPx.value);
     pxFixed = v > 0 ? v : null;
@@ -406,7 +457,7 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
   /** 수량 칸 → 개수 (0.001 단위로 내림) */
   function qtyNow(s) {
     if (!(amt.v > 0)) return 0;
-    return amt.unit === "usd" ? E.qtyFromUsd(amt.v, s.price) : floor3(amt.v);
+    return amt.unit === "usd" ? E.qtyFromUsd(amt.v * s.pos.lev, s.price) : floor3(amt.v); // $ = 내 돈 → 배율을 곱한 크기만큼
   }
   function setQty(q) {
     if (!(q > 0)) return;
@@ -506,34 +557,77 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
   // 예약
   function setErr(t) {
     setText(rErr, t);
+    rErr.hidden = !t;
+  }
+  function whyText(g) {
+    if (g?.why !== "money") return RESV_WHY[g?.why] ?? "예약하지 못했어요";
+    return g.max >= 0.001 ? `주문 가능한 내 돈이 모자라요 · 이 가격엔 ${fq(g.max)} ${nameOf(state().info).unit}까지 돼요` : "더 걸 돈이 없어요 (포지션과 예약에 다 묶였어요)";
+  }
+  /** 추가 ↔ 정리 (넣던 수량은 단위가 달라서 비운다, 가격은 그대로) */
+  function setKind(k, draw = true) {
+    if (draw && k === rKind) return;
+    rKind = k;
+    rUnit = k === "add" ? "qty" : "pct";
+    rQty.value = k === "add" ? "" : "50";
+    if (rFollow) ((rFollow = false), (rPx.value = ""));
+    for (const key of ["add", "cut"]) rKinds[key].classList.toggle("on", key === k);
+    rBe.hidden = k === "add";
+    setErr("");
+    if (draw) paint();
+  }
+  /** 예약 칸의 가격 (본전 따라감이면 본전) · 추가할 개수 */
+  const rPrice = (s) => (rFollow ? E.bePrice(s.pos, s.r, T.fillbox_be_fee !== false) : parseNum(rPx.value));
+  function moreQty(s) {
+    const v = parseNum(rQty.value);
+    if (!(v > 0)) return 0;
+    const at = rPrice(s);
+    return rUnit === "usd" ? E.qtyFromUsd(v * s.pos.lev, at > 0 ? at : s.price) : floor3(v);
   }
   function flipResvUnit() {
     const s = state();
     const v = parseNum(rQty.value);
-    const to = rUnit === "pct" ? "qty" : "pct";
-    // 넣어 둔 값은 지금 수량 기준으로 바꿔 준다 (50% ↔ 77.5개)
-    if (v > 0 && s.pos) rQty.value = String(to === "qty" ? E.resvQty({ pct: Math.min(100, v) }, s.pos.qty) : clamp(Math.round((v / s.pos.qty) * 100), 1, 100));
+    const to = rKind === "add" ? (rUnit === "qty" ? "usd" : "qty") : rUnit === "pct" ? "qty" : "pct";
+    // 넣어 둔 값도 같이 바꿔 준다 (정리 50% ↔ 77.5개 · 추가 0.02개 ↔ 내 돈 $94)
+    if (v > 0 && s.pos) {
+      const at = rPrice(s) > 0 ? rPrice(s) : s.price;
+      if (rKind === "add") rQty.value = String(to === "usd" ? +((v * at) / s.pos.lev).toFixed(2) : moreQty(s));
+      else rQty.value = String(to === "qty" ? E.resvQty({ pct: Math.min(100, v) }, s.pos.qty) : clamp(Math.round((v / s.pos.qty) * 100), 1, 100));
+    }
     rUnit = to;
     setErr("");
     paint();
+  }
+  const cutTicks = () => [...ticksNow().filter((n) => n < 100).slice(0, 3), 100];
+  /** 한 번에 넣는 단추: 추가 = 바로 추가와 같은 개수, 정리 = 슬라이더 눈금 % · 전부 */
+  function pickResv(i) {
+    const s = state();
+    if (!s.pos) return;
+    const v = rKind === "add" ? quickNow(s)[i] : cutTicks()[i];
+    if (!(v > 0)) return;
+    rUnit = rKind === "add" ? "qty" : "pct";
+    rQty.value = String(v);
+    setErr("");
+    paint();
+    showSec(rQty);
   }
   function putResv() {
     const s = state();
     if (!s.pos) return;
     const v = parseNum(rQty.value);
-    const g = addResv({ ...(rFollow ? { be: true } : { px: parseNum(rPx.value) }), ...(rUnit === "pct" ? { pct: v } : { qty: v }) });
-    if (!g?.resv) return setErr(RESV_WHY[g?.why] ?? "예약하지 못했어요");
+    const g = rKind === "add" ? addMore({ px: parseNum(rPx.value), qty: moreQty(s) }) : addResv({ ...(rFollow ? { be: true } : { px: parseNum(rPx.value) }), ...(rUnit === "pct" ? { pct: v } : { qty: v }) });
+    if (g?.why || !g) return setErr(whyText(g));
     setErr("");
     rFollow = false;
     rPx.value = "";
+    if (rKind === "add") rQty.value = ""; // 같은 단추를 또 눌러도 두 번 걸리지 않게
     paint();
   }
-  function resvRow(x) {
+  function resvRow(kind, x) {
     const px = h("span");
     const qty = h("span");
     const net = h("span");
-    const del = h("button.fb-x", { onclick: () => (delResv(x.id), paint()), "data-tip-text": "예약 지우기", "aria-label": "예약 지우기" }, "✕");
-    return { el: h("div.fb-rv", h("span", x.be ? h("div", h("span.fb-chip.fb-s11", "본전 따라감")) : null, px), qty, net, del), px, qty, net };
+    const del = h("button.fb-x", { onclick: () => ((kind === "추가" ? delMore : delResv)(x.id), paint()), "data-tip-text": "예약 지우기", "aria-label": "예약 지우기" }, "✕");
+    return { el: h("div.fb-rv", h("span.fb-chip.fb-s11", kind), px, qty, net, del), px, qty, net };
   }
 
   // ── 자리 (🐋 창과 같은 방식, 기억은 왼쪽 위 기준 {l, t}) ──
@@ -635,7 +729,6 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
     return need > can + 0.005 ? need - can : 0;
   };
   // 1배 롱은 청산가가 0 근처의 아주 작은 수로 나올 때가 있다 (소수 계산 찌꺼기) → "없음"
-  const hasLiq = (p) => p.liq != null && p.liq > p.entry * 1e-6;
 
   function paintFills(s) {
     const list = E.fillsOf(s.pos);
@@ -653,36 +746,84 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
     const hidden = showAll ? 0 : Math.max(0, list.length - SHOW);
     moreBtn.hidden = list.length <= SHOW;
     moreBtn.textContent = showAll ? `최근 ${SHOW}건만 보기` : `앞의 ${hidden}건 더 보기`;
-    const rows = list.slice(hidden).map((f) => h("div.fb-fh.fb-fill", h("span", stamp(f.t)), h("span", f.old ? "진입*" : f.why === "resv" ? "정리(예약)" : f.kind), h("span", fq(f.qty)), h("span", num(f.px, s.d), f.net != null ? h("span", { className: `fb-net ${cls(f.net)}` }, usd0(f.net)) : null)));
+    const rows = list.slice(hidden).map((f) => h("div.fb-fh.fb-fill", h("span", stamp(f.t)), h("span", f.old ? "진입*" : f.why === "resv" ? `${f.kind}(예약)` : f.kind), h("span", fq(f.qty)), h("span", num(f.px, s.d), f.net != null ? h("span", { className: `fb-net ${cls(f.net)}` }, usd0(f.net)) : null)));
     if (list.some((f) => f.old)) rows.push(h("div.fb-note", "* 체결을 따로 남기기 전에 들어간 것은 평단으로 한 줄이에요"));
     listEl.replaceChildren(...rows);
+  }
+
+  /** 예약 칸 밑 미리보기: 걸면 어떻게 되나 (추가 = 내 돈 · 종류 · 새 평단, 정리 = 예상 손익) */
+  function paintResvPv(s, px, dir) {
+    const p = s.pos;
+    const at = rPrice(s);
+    const c = s.price;
+    const v = parseNum(rQty.value);
+    const q = rKind === "add" ? moreQty(s) : rUnit === "pct" ? (v > 0 ? E.resvQty({ pct: Math.min(100, v) }, p.qty) : 0) : Math.min(v > 0 ? v : 0, p.qty);
+    const ok = at > 0 && q >= 0.001 && c != null && Math.abs(at - c) >= s.tick / 2;
+    rPv.hidden = !ok;
+    if (!ok) return;
+    const way = at > c ? "올라가면" : "내려오면";
+    if (rKind === "add") {
+      const limit = E.pendingType(p.side, at, c) === "limit";
+      const pa = E.previewAdd(p, q, at, s.r, s.tick, limit);
+      const [a, b] = moneyText(q, at, p.lev);
+      setText(rOwn, a);
+      setText(rOwn2, b);
+      put(rTell, `${limit ? `지정가 · ${way} ${dir} 추가` : `⚠ 돌파 · ${way} 시장가로 ${dir} 추가`}${pa ? ` → 새 평단 ${px(pa.entry)}` : ""}`, limit ? "fb-mu" : "fb-warn");
+    } else {
+      const net = E.previewReduce(p, q, at, s.r)?.net ?? 0;
+      setText(rOwn, `예상 손익 ${usd0(net)}`);
+      setText(rOwn2, `${fq(q)} ${nameOf(s.info).unit}`);
+      put(rTell, `${way} 시장가로 정리`, "fb-mu");
+    }
   }
 
   function paintResv(s, px, unit) {
     const p = s.pos;
     const feeOn = T.fillbox_be_fee !== false;
     const list = p.resv ?? [];
+    const more = p.radd ?? [];
     for (const [id, row] of rRows)
-      if (!list.some((x) => x.id === id)) {
+      if (!list.some((x) => `r${x.id}` === id) && !more.some((x) => `a${x.id}` === id)) {
         row.el.remove();
         rRows.delete(id);
       }
-    for (const x of list) {
-      let row = rRows.get(x.id);
+    const rowOf = (id, kind, x, at) => {
+      let row = rRows.get(id);
       if (!row) {
-        rRows.set(x.id, (row = resvRow(x)));
-        rList.append(row.el);
+        rRows.set(id, (row = resvRow(kind, x)));
+        at.append(row.el);
       }
+      return row;
+    };
+    for (const x of more) {
+      const row = rowOf(`a${x.id}`, "추가", x, rListA);
+      setText(row.px, px(x.px));
+      setText(row.qty, `${fqs(x.qty)} ${unit}`);
+      put(row.net, moneyText(x.qty, x.px, p.lev)[0], "fb-r");
+    }
+    for (const x of list) {
+      const row = rowOf(`r${x.id}`, "정리", x, rList);
       const at = E.resvPx(p, x, s.r, feeOn);
       const q = E.resvQty(x, p.qty);
       const net = E.previewReduce(p, q, at, s.r)?.net ?? 0;
-      setText(row.px, px(at));
-      setText(row.qty, `${x.pct != null ? `${x.pct}% · ` : ""}${fq(q)} ${unit}`);
+      setText(row.px, `${x.be ? "본전 " : ""}${px(at)}`);
+      setText(row.qty, `${x.pct != null ? `${x.pct}% · ` : ""}${fqs(q)} ${unit}`);
       put(row.net, usd0(net), `fb-r ${cls(net)}`);
     }
-    rNone.hidden = list.length > 0;
     if (rFollow && document.activeElement !== rPx) rPx.value = `본전 ${px(E.bePrice(p, s.r, feeOn))}`;
-    setText(rUnitBtn, rUnit === "pct" ? "%" : unit);
+    setText(rUnitBtn, `${rUnit === "pct" ? "%" : rUnit === "usd" ? "내 돈 $" : unit} ⇄`);
+    const dir = p.side > 0 ? "롱" : "숏";
+    setText(rKinds.add, `${dir} 추가 예약`);
+    const chips = rKind === "add" ? quickNow(s).map((n) => fq(n)) : cutTicks().map((n) => (n === 100 ? "전부" : `${n}%`));
+    rChips.forEach((b, i) => {
+      b.hidden = chips[i] == null;
+      setText(b, chips[i] ?? "");
+    });
+    setText(rAdd, rKind === "add" ? `${dir} 추가 예약 걸기` : "정리 예약 걸기");
+    const n = more.length + list.length;
+    rHead.hidden = !n;
+    setText(rHead, `걸어 둔 예약 ${n}건`);
+    paintResvPv(s, px, dir);
   }
 
   function paintCalc(s, px, dir, unit) {
@@ -695,16 +836,21 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
       gAvg.set({ msg: "가격을 기다리는 중이에요" });
       return gPnl.set({});
     }
+    // 다른 가격을 넣었으면 그 가격에 바로 예약을 걸 수 있다. 추가는 지정가 쪽이면 그 가격 그대로 체결된다 (미끄러짐 없음)
+    const off = pxFixed != null && s.price != null && Math.abs(P - s.price) >= s.tick / 2;
+    const limit = off && E.pendingType(p.side, P, s.price) === "limit";
     const target = parseNum(cAvg.value);
     if (!(target > 0)) gAvg.set({ msg: "목표 평단을 넣어 주세요" });
     else {
-      const g = E.qtyForAvg(p, target, P, s.r, s.tick);
+      const g = E.qtyForAvg(p, target, P, limit ? null : s.r, s.tick);
       if (g.q) {
-        const miss = shortOf(s, E.previewAdd(p, g.q, P, s.r, s.tick)?.margin ?? 0);
-        gAvg.set({ q: g.q, unit, post: ` ${dir} 추가하면 돼요${miss ? ` · ⚠ 증거금 ${abs$(miss)} 모자라요` : ""}` });
+        const miss = shortOf(s, E.previewAdd(p, g.q, P, s.r, s.tick, limit)?.margin ?? 0);
+        const money = moneyText(g.q, P, p.lev);
+        if (miss) money[1] = `⚠ 내 돈 ${abs$(miss)} 모자라요`;
+        gAvg.set({ q: g.q, unit, post: ` ${dir} 추가 `, money, resv: off ? (q) => addMore({ px: P, qty: q }) : null });
       } else if (g.why === "same") gAvg.set({ msg: "이미 그 평단이에요" });
       else {
-        const fill = E.roundTick(P * (1 + p.side * s.r.slip), s.tick);
+        const fill = E.roundTick(limit ? P : P * (1 + p.side * s.r.slip), s.tick);
         gAvg.set({ warn: true, msg: `${dir} 추가로는 ${px(Math.min(fill, p.entry))} ~ ${px(Math.max(fill, p.entry))} 사이만 돼요` });
       }
     }
@@ -712,7 +858,7 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
     if (!Number.isFinite(want) || want === 0) return gPnl.set({ msg: "목표 손익을 넣어 주세요 (손해는 -100처럼)" });
     const g = E.qtyForPnl(p, want, P, s.r);
     const each = usd(g.per ?? 0, clamp(s.d, 2, 4));
-    if (g.q) gPnl.set({ q: g.q, unit, post: ` 털면 돼요 (개당 ${each})` });
+    if (g.q) gPnl.set({ q: g.q, unit, post: " 정리 ", resv: off ? (q) => addResv({ px: P, qty: q }) : null });
     else if (g.why === "loss") gPnl.set({ warn: true, msg: `그 가격에선 개당 ${each}라 수익으로는 못 털어요` });
     else if (g.why === "gain") gPnl.set({ warn: true, msg: `그 가격에선 개당 ${each}라 손실로는 못 털어요` });
     else if (g.why === "over") gPnl.set({ warn: true, msg: `다 털어도 ${usd(g.max)}까지예요` });
@@ -724,10 +870,9 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
     shown = p;
     clearQty();
     for (const el of [rPx, cAvg, cPnl]) el.value = "";
-    rQty.value = "50";
-    rUnit = "pct";
     pxFixed = null;
     rFollow = false;
+    setKind(rKind, false);
     showAll = false;
     listKey = "";
     setErr("");
@@ -747,7 +892,7 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
     root.hidden = false;
     const fold = !!T.fillbox_fold;
     root.classList.toggle("folded", fold);
-    body.hidden = fold;
+    body.hidden = pin.hidden = fold;
     // 단추 색: 사는 쪽 = 위 색, 파는 쪽 = 아래 색 (한국식·미국식은 그릴 때 읽는다)
     const [buy, sell] = [upColor(), downColor()];
     root.style.setProperty("--fb-add", p.side > 0 ? buy : sell);
@@ -771,26 +916,27 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
     // 손익 · 6칸
     setText(metaEl, `진입 ${stamp(p.t)}${s.now != null && p.t != null ? ` · 보유 ${heldText(s.now - p.t)}` : ""}`);
     const roe = u != null && p.margin > 0 ? (u / p.margin) * 100 : null;
-    put(pnlEl, u != null ? `${u >= 0 ? "+" : "−"}${num(Math.abs(u), 2)}` : "가격 기다리는 중", `fb-pnl ${cls(u ?? 0)}`);
+    put(pnlEl, u != null ? `${u >= 0 ? "+" : "−"}${num(Math.abs(u), 2)} $` : "가격 기다리는 중", `fb-pnl ${cls(u ?? 0)}`);
     put(roeEl, roe != null ? `${roe >= 0 ? "+" : "−"}${num(Math.abs(roe), 2)}%` : "", `fb-roe ${cls(u ?? 0)}`);
-    setText(G.size.v, `${fq(p.qty)} ${unit}`);
-    setText(G.size.sub, c != null ? abs$(p.qty * c) : "");
+    setText(ownV, abs$(p.margin, 2));
+    setText(sizeL, `포지션 크기${p.lev > 1.001 ? ` (${levText(p.lev)} 적용)` : ""}`);
+    setText(sizeV, c != null ? abs$(p.qty * c) : "—");
+    setText(holdV, `${fq(p.qty)} ${unit}`);
     setText(G.entry.v, px(p.entry));
     setText(G.now.v, c != null ? px(c) : "—");
-    setText(G.margin.v, abs$(p.margin));
     setText(G.liq.v, hasLiq(p) ? px(p.liq) : "없음");
     setText(G.liq.sub, hasLiq(p) && c != null ? `${num(Math.abs(p.liq / c - 1) * 100, 1)}% ${p.liq >= c ? "위" : "아래"}` : "");
     const real = p.realized ?? 0;
-    put(G.real.v, cls(real) ? `${real > 0 ? "+" : "−"}${num(Math.abs(real), 2)}` : "0.00", `fb-v ${cls(real)}`);
+    put(G.real.v, cls(real) ? `${real > 0 ? "+" : "−"}${num(Math.abs(real), 2)} $` : "0.00 $", `fb-v ${cls(real)}`);
 
     // 본전
     const feeOn = T.fillbox_be_fee !== false;
     const be = E.bePrice(p, s.r, feeOn);
     beSw.classList.toggle("on", feeOn);
-    setText(beV, px(be));
-    setText(beD, c != null ? `${num((Math.abs(c - be) / c) * 100, 2)}% ${be < c ? "아래" : "위"}` : "—");
-    beN.className = feeOn ? "fb-note" : "fb-note fb-warn";
-    setText(beN, feeOn ? `평단 ${px(p.entry)}에서 수수료·미끄러짐 개당 $${px(Math.abs(p.entry - be))}만큼 ${p.side > 0 ? "올라가야" : "내려와야"} 0이에요` : `끄면 본전 = 평단이에요. 여기서 다 털면 ${usd(E.netAt(p, E.marketExit(p, p.entry, s.r), "close", s.r))} (수수료)`);
+    setText(G.be.v, px(be));
+    setText(G.be.sub, c != null ? `${num((Math.abs(c - be) / c) * 100, 2)}% ${be < c ? "아래" : "위"}` : "");
+    beN.hidden = feeOn;
+    if (!feeOn) setText(beN, `지금 본전 = 평단이에요. 여기서 다 털면 ${usd(E.netAt(p, E.marketExit(p, p.entry, s.r), "close", s.r))} (수수료)`);
 
     // 레버리지: 실 레버리지 = 포지션 크기 ÷ 지금 계좌 (잔고 + 평가 손익)
     const eq = (s.cash ?? 0) + (u ?? 0);
@@ -803,12 +949,12 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
     setText(levSet, levText(p.lev));
     setText(levReal, lv(p.qty));
     levBar.style.width = `${clamp(used ?? 100, 0, 100)}%`;
-    setText(levUse, used != null ? `증거금으로 계좌의 ${num(used, 0)}% 사용` : "계좌가 0 아래예요");
-    setText(levRoom, `남은 돈 ${abs$(Math.max(0, s.room))}`);
+    setText(levUse, used != null ? `내 돈으로 계좌의 ${num(used, 0)}% 사용` : "계좌가 0 아래예요");
+    const lock = E.lockedOf(p, s.r);
+    setText(levRoom, `${lock ? `예약에 ${abs$(lock)} · ` : ""}남은 돈 ${abs$(Math.max(0, s.room))}`);
 
     // 버틴 기록 (옛 포지션은 —)
     const w = p.worst;
-    setText(boxes.rec.sum, p.maxQty == null ? "—" : `최대 ${fq(p.maxQty)}개${w ? ` · 최저 ${man(w.usd)}` : ""}`);
     setText(R.max.v, p.maxQty != null ? `${fq(p.maxQty)} ${unit}` : "—");
     put(R.worst.v, w ? usd(w.usd, Math.abs(w.usd) >= 1000 ? 0 : 2) : "—", `fb-v ${w ? cls(w.usd) : ""}`);
     setText(R.worst.sub, w?.t != null ? stamp(w.t).slice(5) : "");
@@ -817,15 +963,19 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
     // 수량 칸
     const q = qtyNow(s);
     if (document.activeElement !== qIn) {
-      const v = !(amt.v > 0) ? "" : !usdMode ? (q > 0 ? fq(q) : "") : amt.unit === "usd" ? num(amt.v, 2) : c != null ? num(q * c, 2) : "";
+      const v = !(amt.v > 0) ? "" : !usdMode ? (q > 0 ? fq(q) : "") : amt.unit === "usd" ? num(amt.v, 2) : c != null ? num((q * c) / p.lev, 2) : "";
       if (qIn.value !== v) qIn.value = v;
     }
-    setText(unitBtn, usdMode ? "$ ⇄" : `${unit} ⇄`);
-    setText(convEl, q > 0 && c != null ? (usdMode ? `≈ ${fq(q)} ${unit}` : `≈ ${abs$(q * c)} (포지션 크기 · 증거금 아님)`) : "");
+    setText(unitBtn, usdMode ? "내 돈 $ ⇄" : `${unit} ⇄`);
+    const [own, big] = q > 0 && c != null ? moneyText(q, c, p.lev) : ["", ""];
+    convEl.hidden = !own;
+    convHint.hidden = !!own;
+    setText(convBig, own);
+    setText(convSub, own ? `${big}${usdMode ? ` · ${fq(q)} ${unit}` : ""}` : "");
     setText(quickLab, `바로 ${dir} 추가`);
     quickNow(s).forEach((n, i) => {
       setText(quickBtns[i], `+${fq(n)}`);
-      quickBtns[i].dataset.tipText = `누르면 확인 없이 바로 시장가로 더 들어가요 (+${fq(n)} ${unit})`;
+      quickBtns[i].dataset.tipText = `누르면 확인 없이 바로 시장가로 더 들어가요 (+${fq(n)} ${unit}${c != null ? ` · 내 돈 ${abs$((n * c) / p.lev)}` : ""})`;
     });
     paintTicks();
     const pct = Math.min(100, (q / p.qty) * 100);
@@ -840,17 +990,16 @@ export function createFillbox({ T, save, toast, state, reduce, add, addResv = ()
     setText(addBtn, ok ? `${fq(q)} ${unit} ${dir} 추가` : `${dir} 추가`);
     setText(dumpBtn, pr ? (pr.all ? "전부 털기" : `${fq(pr.q)} ${unit} 털기`) : "털기");
     addBtn.disabled = dumpBtn.disabled = !ok;
+    pvA.hidden = pvD.hidden = !ok; // 수량을 안 넣었으면 빈 줄(—)을 늘어놓지 않는다
     setText(A.entry.v, pa ? px(pa.entry) : "—");
     setText(A.liq.v, pa ? (hasLiq(pa) ? px(pa.liq) : "없음") : "—");
     setText(A.margin.v, pa ? `+${abs$(pa.margin)}` : "—");
-    setText(A.lev.v, pa ? `→ ${lv(pa.qty, eq - pa.fee)}` : "—");
     const miss = pa ? shortOf(s, pa.margin) : 0;
     shortEl.hidden = !miss;
-    if (miss) setText(shortEl, `⚠ 증거금 ${abs$(miss)} 모자라요`);
+    if (miss) setText(shortEl, `⚠ 내 돈 ${abs$(miss)} 모자라요`);
     put(D.net.v, pr ? usd(pr.net) : "—", pr ? cls(pr.net) : "");
-    setText(D.left.v, pr ? (pr.all ? "없음" : `${fq(pr.left)} ${unit}`) : "—");
+    setText(D.left.v, pr ? (pr.all ? "없음 (포지션 끝)" : `${fq(pr.left)} ${unit}`) : "—");
     setText(D.lev.v, pr ? `→ ${pr.all ? "0배" : lv(pr.left)}` : "—");
-    setText(D.entry.v, pr ? (pr.all ? "포지션 끝" : "그대로") : "—");
 
     paintResv(s, px, unit);
     paintFills(s);

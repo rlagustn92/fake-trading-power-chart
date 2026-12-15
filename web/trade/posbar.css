@@ -1,0 +1,38 @@
+/* 포지션 한 줄 (0.69.0) — posbar.js가 불러온다. 칸 머리줄과 차트 사이의 진짜 한 줄 (겹치지 않는다) */
+.pb {
+  flex: 0 0 auto;
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  padding: 4px 12px 5px;
+  background: #12151a;
+  border-top: 1px solid #22272e;
+  border-bottom: 1px solid #22272e;
+  white-space: nowrap;
+  overflow: hidden;
+  line-height: 1.35;
+  color: #f2f4f7;
+}
+.pb-c { flex: 0 0 auto; }
+.pb-c + .pb-c { margin-left: 24px; }
+.pb-sym { display: flex; align-items: center; gap: 6px; }
+.pb-name { font-size: 15px; font-weight: 500; }
+.pb-chip { font-size: 12px; padding: 1px 7px; border-radius: 4px; background: #2c333d; color: #e8eaed; }
+.pb-l { font-size: 11px; color: #8a919b; }
+.pb-v { font-size: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.pb-liq .pb-v { color: #ffb020; }
+
+/* 접기 · 열기 */
+button.pb-btn { flex: 0 0 auto; min-height: 0; min-width: 0; height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; line-height: 22px; font-weight: 400; color: #c9ced6; background: #1b2028; border-color: #2c333d; white-space: nowrap; }
+button.pb-btn:hover { color: #f2f4f7; }
+button.pb-fold { margin-left: auto; }
+button.pb-tab { flex: 0 1 auto; align-self: center; display: inline-flex; gap: 8px; overflow: hidden; font-size: 13px; color: #e8eaed; }
+.pb-tp { font-weight: 500; font-variant-numeric: tabular-nums; }
+.pb-open { color: #8a919b; }
+
+/* 칸이 좁으면 (화면 나누기) 먼저 사이를 좁히고, 그다음 덜 급한 것부터 뺀다: 지금 가격(머리줄에 있다) → 본전 → 평단. 수량 · 청산가 · 손익은 끝까지 남긴다 */
+@container (max-width: 860px) { .pb-c + .pb-c { margin-left: 16px; } .pb-fold > span { display: none; } }
+@container (max-width: 730px) { .pb-now { display: none; } }
+@container (max-width: 660px) { .pb-be { display: none; } }
+@container (max-width: 580px) { .pb-entry { display: none; } }
+@container (max-width: 500px) { .pb-name { display: none; } }
