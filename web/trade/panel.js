@@ -15,7 +15,7 @@ import * as HIS from "./history.js";
 import { onKey as onKisKey, extFor } from "../sources/kis.js";
 import { createOrderLines } from "./orderlines.js";
 import { createJournal, statTiles, tradeRow, whenText } from "./journal.js";
-import { createFillbox, nameOf } from "./fillbox.js";
+import { createFillbox, moneyText, nameOf, niceQty } from "./fillbox.js";
 import { createPosbar } from "./posbar.js";
 import { loadSeries, liveTail } from "../core/series.js";
 import { TF_NAME } from "../core/data.js";
@@ -148,17 +148,55 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
   /** 새로 넣을 수 있는 돈 = 잔고 − 지금 포지션에 묶인 증거금 − 추가 예약에 묶인 돈 (0.69.0, 거래소처럼 걸 때 묶는다) */
   const avail = () => acct.cash - (pos?.margin ?? 0) - E.lockedOf(pos, R());
   /** 지금 익절선에서 나가도 수수료 때문에 손해인가 */
-  const tpLossNow = () => !!pos && pos.tp != null && E.netAt(pos, pos.tp, "tp", R()) < 0;
+  const tpLossNow = () => !!pos && pos.tp != null && !pos.tpHid && E.netAt(pos, pos.tp, "tp", R()) < 0;
 
   /**
-   * 익절·손절선 켜기·끄기 (사용자 요청 2026-10-30): 빠르게 재생하면 모르는 사이에 정리돼 버려서,
-   * 처음에는 꺼진 채로 깔고(설정 tpsl_on으로 바꿈) 보다가 오른쪽 클릭이나 💰 창 버튼으로 켠다. 꺼진 선은 체결되지 않는다.
-   * 청산가는 늘 켜져 있다. 체결 판단에 넘기는 포지션 = 꺼진 선을 뺀 것
+   * 익절·손절선 (0.70.0, 사용자: "바로 나오는 게 아니라 우측 클릭으로 꺼내고, 그걸 다시 우측 클릭해야 작동, 그전까지는 선을 왔다 갔다 하며 고민"):
+   *  ① 들어가면 안 보인다 (tpHid·slHid) → ② 차트 빈 곳을 오른쪽 클릭하면 그 가격에 꺼진 채로 나온다 (putLine) → 끌면서 고민
+   *  → ③ 선을 오른쪽 클릭하면 켜진다 (toggleLine). 꺼진 선 · 안 꺼낸 선은 체결되지 않는다.
+   * 청산가는 늘 켜져 있다. 체결 판단에 넘기는 포지션 = 켜진 선만 남긴 것
    */
-  const armed = (p) => ({ ...p, tp: p.tpOn ? p.tp : null, sl: p.slOn ? p.sl : null });
+  const armed = (p) => ({ ...p, tp: p.tpOn && !p.tpHid ? p.tp : null, sl: p.slOn && !p.slHid ? p.sl : null });
+  /**
+   * 새로 들어갈 때 선의 처음 모습. 설정 "켜 두기"면 둘 다 켜서 보인다.
+   * 수량이 손절 기준이면 손절선만 꺼진 채로 보인다 (그 거리로 수량을 정했으므로)
+   */
+  const freshLines = () => (T.tpsl_on ? { tpOn: true, slOn: true } : { tpOn: false, slOn: false, tpHid: true, ...(T.size_mode === "risk" ? {} : { slHid: true }) });
+  /** 가격 at에서 손절선까지 거리 (손절 기준 수량). 손절선을 안 꺼냈으면 처음 손절 위치(%) */
+  const slDist = (o, at) => (o && !o.slHid ? Math.abs(at - o.sl) / at : R().sl);
+  /** 선의 주인: tp·sl = 포지션, ptp·psl = 대기선 */
+  const ownerOf = (key) => (key === "tp" || key === "sl" ? pos : key === "ptp" || key === "psl" ? (pend?.tp != null ? pend : null) : null);
+
+  /** 익절·손절선을 raw 가격에 꺼낸다 (꺼진 채로). 이미 나와 있으면 그리로 옮기기만. raw 없음 = 처음 선 위치 */
+  function putLine(key, raw = null) {
+    const o = ownerOf(key);
+    if (!o || (raw != null && !Number.isFinite(raw))) return paint();
+    if (cur() == null) return toast("아직 가격을 받는 중이에요 · 잠깐 뒤에 다시 눌러 주세요");
+    const k = key.slice(-2);
+    const fresh = !!o[`${k}Hid`];
+    if (fresh) {
+      delete o[`${k}Hid`];
+      o[`${k}On`] = !!T.tpsl_on;
+    }
+    setLevel(key, raw ?? o[k]);
+    save();
+    if (fresh && !o[`${k}On`]) toast(`${k === "tp" ? "익절" : "손절"}선을 꺼냈어요 · 아직 꺼져 있어서 닿아도 정리되지 않아요\n끌어서 자리를 잡고, 선을 오른쪽 클릭하면 켜져요`, 4500);
+  }
+  /** 익절·손절선 치우기 (꺼지고 안 보인다) */
+  function hideLine(key) {
+    const o = ownerOf(key);
+    if (!o) return;
+    const k = key.slice(-2);
+    o[`${k}On`] = false;
+    o[`${k}Hid`] = true;
+    toast(`${k === "tp" ? "익절" : "손절"}선을 지웠어요`, 2000);
+    save();
+    paint();
+  }
+
   function toggleLine(key) {
     if (key === "pend") return pend && (pend.hold ? armPend() : holdPend());
-    const target = key === "tp" || key === "sl" ? pos : key === "ptp" || key === "psl" ? pend : null;
+    const target = ownerOf(key);
     if (!target) return;
     const k = key.endsWith("tp") ? "tpOn" : "slOn";
     target[k] = !target[k];
@@ -172,14 +210,18 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
   }
 
   /**
-   * 대기선 켜기 · 끄기 (0.69.0). 새로 깐 대기선은 "준비 중"(pend.hold)이라 닿아도 체결되지 않고, 끌어다 놓거나 오른쪽 클릭해야 켜진다
+   * 대기선 켜기 · 끄기 (0.69.0). 새로 깐 대기선은 "준비 중"(pend.hold)이라 닿아도 체결되지 않고, 오른쪽 클릭해야 켜진다
    * (사용자: 움직이는 차트에서 깔면 현재가 바로 옆에 생겨서 옮기기도 전에 체결돼 버린다). 끄는 동안에도 체결하지 않는다 (judge).
+   * 0.70.0: 0.69.0에서는 끌어다 놓기만 해도 켜졌지만, 익절·손절선과 같은 규칙으로 (끌기 = 옮기기만, 켜기는 오른쪽 클릭)
    * 지정가 · 돌파는 켜는 순간의 지금 가격으로 정한다
    */
   function armPend() {
     const c = cur();
     if (!pend || c == null) return;
     delete pend.hold;
+    // 준비 중에는 대기선 한 줄만 보인다 (0.69.0). 처음부터 켜 두는 설정이거나 손절 기준 수량이면 그 선은 이때 나온다
+    if (pend.tpOn) delete pend.tpHid;
+    if (pend.slOn || T.size_mode === "risk") delete pend.slHid;
     pend.type = E.pendingType(pend.side, pend.price, c);
     const way = pend.price > c ? "올라가면" : "내려오면";
     toast(`${pend.side > 0 ? "롱" : "숏"}${pend.add ? " 추가" : ""} 대기선 켬 · ${px(pend.price)}까지 ${way} ${pend.type === "limit" ? "지정가로" : "시장가로 (돌파)"} 들어가요`, 3500);
@@ -188,30 +230,70 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
   }
   function holdPend() {
     pend.hold = true;
-    toast("대기선 끔 — 닿아도 들어가지 않아요 · 끌어다 놓거나 오른쪽 클릭하면 다시 켜져요", 3000);
+    toast("대기선 끔 — 닿아도 들어가지 않아요 · 다시 오른쪽 클릭하면 켜져요", 3000);
     save();
     paint();
   }
-  /** 끌던 선을 놓았다: 대기선은 이때 켜진다 (누르기만 하고 안 움직였으면 그대로) */
+  /** 끌던 선을 놓았다. 켜진 대기선은 옮긴 자리에서 지정가 · 돌파를 다시 정하고 알려 준다. 준비 중이면 옮기기만 (0.70.0) */
   function dropLine(key, moved) {
-    if (key === "pend" && moved) return armPend();
+    if (key === "pend" && moved && pend && !pend.hold) return armPend();
     // 안 움직이고 놓았어도, 잡고 있는 사이 가격이 선을 지나갔으면 방향을 다시 정한다 (지나간 가격에 체결되지 않게)
     if (key === "pend" && pend && !pend.hold && cur() != null) pend.type = E.pendingType(pend.side, pend.price, cur());
     save();
   }
 
   /**
-   * 넣을 증거금. 금액 기준이면 적어 둔 증거금, 손절 기준이면 "손절(dist)에 닿을 때 계좌의 risk_pct%만 잃는" 크기 ÷ 배율.
+   * 넣을 증거금. 금액 기준이면 적어 둔 증거금, 개수 기준이면 그 개수에 드는 만큼 (at의 가격으로),
+   * 손절 기준이면 "손절(dist)에 닿을 때 계좌의 risk_pct%만 잃는" 크기 ÷ 배율.
+   * at = {side, price, exact}: 들어갈 방향 · 가격, exact = 대기선 체결 (그 가격 그대로)
    * 모자라면 주문 가능한 만큼으로 줄인다 → {margin, risk, capped}
    */
-  function plannedMargin(lev, dist) {
+  function plannedMargin(lev, dist, at) {
     const r = R();
     const room = avail() / (1 + lev * r.taker); // 증거금 + 들어갈 때 수수료까지 낼 수 있는 만큼
+    if (T.size_mode === "qty") {
+      const q = sizeQty();
+      if (!(q > 0) || !(at?.price > 0)) return { margin: 0, capped: false };
+      const want = E.marginForEntry({ ...at, lev, qty: q, tick: tick(), r });
+      return { margin: Math.min(want, room), capped: want > room };
+    }
     if (T.size_mode !== "risk") return { margin: Math.min(T.amount, room), capped: T.amount > room };
     const risk = (acct.cash * T.risk_pct) / 100;
     const want = E.sizeForRisk(risk, dist, r) / lev;
     return { margin: Math.min(want, room), risk, capped: want > room };
   }
+  // ── 개수로 들어가기 (0.70.0, 사용자: "첫 모의매매 시작할 때 개수로 살 수 있나") ──
+  /** 수량을 정할 종목 · 가격: 하던 판의 것, 시작 전이면 고른 칸의 것 */
+  const sizeInfo = () => ses?.info ?? grid.current?.info ?? null;
+  const sizePrice = () => (ses ? cur() : (grid.current?.bars?.at(-1)?.c ?? null));
+  function setSizeQty(q) {
+    const id = sizeInfo()?.id;
+    if (id && q >= 0.001) {
+      T.size_qty = { ...(T.size_qty ?? {}), [id]: Math.floor(q * 1000 + 1e-6) / 1000 };
+      cfg.save();
+    }
+    return T.size_qty?.[id] ?? null;
+  }
+  /** 이 종목에 적어 둔 개수 (ETH 10개가 BTC 10개로 들어가지 않게 종목마다). 처음이면 "내 돈" 크기와 비슷한 깔끔한 개수로 정해 둔다 */
+  function sizeQty() {
+    const id = sizeInfo()?.id;
+    const had = id ? T.size_qty?.[id] : null;
+    if (had >= 0.001) return had;
+    const c = sizePrice();
+    return id && c > 0 ? setSizeQty(niceQty((T.amount * (pos?.lev ?? T.lev)) / c)) : null;
+  }
+  /** 개수 칸을 주문 가능한 돈의 p(0~1)만큼으로 */
+  function setQtyPart(p) {
+    const c = sizePrice();
+    if (!(c > 0)) return toast("아직 가격을 받는 중이에요 · 잠깐 뒤에 다시 눌러 주세요");
+    const r = R();
+    const lev = pos?.lev ?? T.lev;
+    const q = E.qtyFromUsd(((Math.max(0, avail()) * p) / (1 + lev * r.taker)) * lev, E.roundTick(c * (1 + r.slip), tick()));
+    if (!(q >= 0.001)) return toast("주문 가능한 돈이 모자라요");
+    setSizeQty(q);
+    paint();
+  }
+
   /** 개수로 더 사기 (0.67.0 체결 창): 그 개수에 드는 증거금. 모자라면 주문 가능한 만큼으로 줄인다 → {margin, capped} */
   function qtyMargin(q, price) {
     const r = R();
@@ -254,7 +336,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     if (!pos && !pend) memoIn.value = "";
     lines.attach(cell);
     loadM1(ses);
-    if (p) toast(`⏯ 지난 리플레이 판을 이어서 해요${pos ? ` · ${pos.side > 0 ? "롱" : "숏"} ${pos.qty}주 들고 있음` : ""}${pend ? " · 대기선 있음" : ""}`, 4000);
+    if (p) toast(`⏯ 지난 리플레이 판을 이어서 해요${pos ? ` · ${pos.side > 0 ? "롱" : "숏"} ${qtyUnit(pos.qty)} 들고 있음` : ""}${pend ? " · 대기선 있음" : ""}`, 4000);
     save();
     paint();
   }
@@ -820,10 +902,11 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     const r = R();
     const lev = pos ? pos.lev : T.lev;
     // 손절까지 거리: 새로 들어가면 처음 손절 위치(%), 더 들어가면 지금 가격에서 손절선까지
-    const dist = pos ? Math.abs(price - pos.sl) / price : r.sl;
-    const { margin, capped } = qty != null ? qtyMargin(qty, price) : plannedMargin(lev, dist);
+    const { margin, capped } = qty != null ? qtyMargin(qty, price) : plannedMargin(lev, slDist(pos, price), { side, price });
+    const byQty = qty != null || T.size_mode === "qty";
+    if (margin < 1 && !capped && byQty) return toast("개수가 너무 적어요 · 내 돈 $1어치부터 들어갈 수 있어요", 3500);
     if (margin < 1) return toast(pos ? "더 넣을 돈이 없어요 (증거금이 다 묶였어요)" : "잔고가 없어요 · ↺ 계좌 처음부터");
-    if (capped && (qty != null || T.size_mode === "risk")) toast(qty != null ? "주문 가능한 돈이 모자라서 개수를 줄였어요 (레버리지를 올리면 계획대로 들어가요)" : "주문 가능한 돈이 모자라서 수량을 줄였어요 (레버리지를 올리면 계획대로 들어가요)", 4000);
+    if (capped && (byQty || T.size_mode === "risk")) toast(byQty ? "주문 가능한 돈이 모자라서 개수를 줄였어요 (레버리지를 올리면 계획대로 들어가요)" : "주문 가능한 돈이 모자라서 수량을 줄였어요 (레버리지를 올리면 계획대로 들어가요)", 4000);
     if (pos) {
       const q = E.add(pos, { price, margin, lev, tick: tick(), r, t: ses.endT });
       if (!q) return toast("주문 금액이 너무 작아요");
@@ -832,9 +915,9 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     } else {
       pos = E.open({ side, price, margin, lev, t: ses.endT, tick: tick(), r });
       if (!pos) return toast("주문 금액이 너무 작아요");
-      pos.tpOn = pos.slOn = !!T.tpsl_on; // 처음엔 꺼진 채로 (설정에서 바꿈)
+      Object.assign(pos, freshLines()); // 처음엔 안 보인다 (설정에서 바꿈)
       ses.marks.push({ t: ses.endT - 1, kind: "in", side });
-      if (!T.tpsl_on) toast("익절·손절선은 꺼진 채로 깔렸어요 · 끌어서 자리를 잡고 오른쪽 클릭으로 켜세요", 4000);
+      if (!T.tpsl_on && !capped) toast(`${side > 0 ? "롱" : "숏"} ${qtyUnit(pos.qty)} ${px(pos.entry)}\n익절·손절선은 차트에서 원하는 가격을 오른쪽 클릭해서 꺼내요`, 4000);
     }
     save(); // 리플레이를 멈춘 채 들어가고 바로 앱을 꺼도 남게 (0.68.0: 전에는 다음 봉으로 넘어가야 저장됐다)
     paint();
@@ -848,10 +931,11 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
 
   /**
    * 원하는 가격에 미리 진입선 깔기 (기획서 §4-2): 처음엔 현재가에서 pend_pct% 떨어진 곳(롱은 아래, 숏은 위 = 지정가).
-   * 깔면 "준비 중"이고, 끌어다 놓아야 켜진다 (0.69.0, armPend). 놓은 자리가 현재가 위인지 아래인지에 따라 지정가 · 돌파로 정해진다.
-   * 포지션이 없으면 익절·손절 선도 같이 미리 깐다. 들고 있는 쪽이면 "추가 대기"(지정가 분할 매수)
+   * at을 주면 그 가격에 (0.70.0 차트 오른쪽 클릭). 깔면 "준비 중"이고, 선을 오른쪽 클릭해야 켜진다 (armPend).
+   * 켤 때의 자리가 현재가 위인지 아래인지에 따라 지정가 · 돌파로 정해진다.
+   * 포지션이 없으면 그 진입의 익절·손절 선도 정해 두되 안 보인다 (오른쪽 클릭으로 꺼냄). 들고 있는 쪽이면 "추가 대기"(지정가 분할 매수)
    */
-  function placePending(side) {
+  function placePending(side, at = null) {
     if (!ses) return toast("리플레이나 📡 실시간을 켜야 선을 깔 수 있어요");
     if (liveElsewhere()) return;
     if (pos && pos.side !== side) return toast(`${pos.side > 0 ? "롱" : "숏"}을 들고 있어서 반대쪽 대기선은 못 깔아요`);
@@ -859,13 +943,13 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     if (c == null) return;
     const r = R();
     const k = tick();
-    const price = E.startPx(side, c, T.pend_pct, k);
-    pend = { side, price, type: E.pendingType(side, price, c), add: !!pos, hold: true, tpOn: !!T.tpsl_on, slOn: !!T.tpsl_on };
+    const price = at != null ? E.roundTick(at, k) : E.startPx(side, c, T.pend_pct, k);
+    pend = { side, price, type: E.pendingType(side, price, c), add: !!pos, hold: true, tpOn: !!T.tpsl_on, slOn: !!T.tpsl_on, tpHid: true, slHid: true };
     if (!pos) {
       pend.tp = E.roundTick(price * (1 + side * r.tp), k);
       pend.sl = E.roundTick(price * (1 - side * r.sl), k);
     }
-    toast(`${side > 0 ? "롱" : "숏"} 대기선을 준비했어요 · 원하는 가격에 끌어다 놓으면 켜져요\n켜지기 전에는 가격이 닿아도 들어가지 않아요`, 4500);
+    toast(`${side > 0 ? "롱" : "숏"} 대기선을 준비했어요 · 끌어서 자리를 잡고, 선을 오른쪽 클릭하면 켜져요\n켜지기 전에는 가격이 닿아도 들어가지 않아요`, 4500);
     save(); // 멈춘 채 깔고 · 옮기고 · 취소하고 바로 앱을 꺼도 그대로 남게 (0.68.1, enter와 같은 까닭)
     paint();
   }
@@ -888,11 +972,12 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     // 🔁 순환매 세트 (0.61.0): ① 다음 칸(②③) 가격과 익절 거리(0.5 ATR) → ①이 차면 ② 대기선을 이어 깐다 (fillPend)
     if (pl.adds?.length && pl.tpDist > 0) pend.cyc = { adds: pl.adds.map((x) => E.roundTick(x, k)), tpDist: pl.tpDist };
     if (pend.tp == null) {
-      // 신호에 익절가가 없으면 보통 대기선처럼 깔고 꺼 둔다
+      // 신호에 익절가가 없으면 보통 대기선처럼 안 보이게 둔다 (오른쪽 클릭으로 꺼냄)
       pend.tp = E.roundTick(price * (1 + side * R().tp), k);
       pend.tpOn = false;
+      pend.tpHid = true;
     }
-    toast(`${pl.tag} ${side > 0 ? "롱" : "숏"} 주문선을 깔았어요 · 진입 ${px(price)} · 손절 ${px(pend.sl)}${pend.tp != null ? ` · 익절 ${px(pend.tp)}` : ""}\n선을 끌어 옮기거나 💰 창에서 취소할 수 있어요`, 5000);
+    toast(`${pl.tag} ${side > 0 ? "롱" : "숏"} 주문선을 깔았어요 · 진입 ${px(price)} · 손절 ${px(pend.sl)}${!pend.tpHid ? ` · 익절 ${px(pend.tp)}` : ""}\n선을 끌어 옮기거나 💰 창에서 취소할 수 있어요`, 5000);
     save();
     paint();
   }
@@ -914,15 +999,15 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     const r = R();
     if (o.add && !pos) return; // 그사이 포지션이 정리됐다
     const lev = pos ? pos.lev : T.lev;
-    const dist = Math.abs(o.price - (pos ? pos.sl : o.sl)) / o.price;
-    const { margin } = plannedMargin(lev, dist);
-    if (margin < 1) return say("대기선에 닿았지만 넣을 돈이 없어서 취소했어요", 4000);
+    const { margin, capped } = plannedMargin(lev, slDist(pos ?? o, o.price), { side: o.side, price: f.price, exact: true });
+    if (margin < 1) return say(T.size_mode === "qty" && !capped ? "대기선에 닿았지만 개수가 너무 적어서 취소했어요" : "대기선에 닿았지만 넣을 돈이 없어서 취소했어요", 4000);
+    const less = capped && T.size_mode === "qty" ? "\n⚠ 돈이 모자라서 개수를 줄였어요" : "";
     const name = o.type === "limit" ? "지정가" : "돌파";
     if (pos) {
       const q = E.add(pos, { price: f.price, exact: true, maker: f.maker, margin, lev, tick: tick(), r, t: b.t });
       if (!q) return;
       ses.marks.push({ t: b.t, kind: "add", side: pos.side });
-      say(`${name} 추가 체결 ${px(f.price)} · ${qtyUnit(q)} · 평단 ${px(pos.entry)}`, 3500);
+      say(`${name} 추가 체결 ${px(f.price)} · ${qtyUnit(q)} · 평단 ${px(pos.entry)}${less}`, 3500);
       // 순환매 (0.61.0): 익절선을 새 평단 + 0.5 ATR로 옮기고, 남은 칸(③)이 있으면 이어 깐다
       if (o.cycAdd && pos.cyc) {
         pos.tp = E.roundTick(pos.entry + pos.side * pos.cyc.tpDist, tick());
@@ -932,11 +1017,14 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     } else {
       pos = E.open({ side: o.side, price: f.price, exact: true, maker: f.maker, margin, lev, t: b.t, tick: tick(), r, tp: o.tp, sl: o.sl });
       if (!pos) return;
-      pos.tpOn = o.tpOn; // 대기선에서 켜 둔 것은 켜진 채로
-      pos.slOn = o.slOn;
+      // 대기선에서 켜 둔 것은 켜진 채로, 안 꺼낸 것은 안 보이는 채로
+      for (const k of ["tp", "sl"]) {
+        pos[`${k}On`] = !!o[`${k}On`] && !o[`${k}Hid`];
+        if (o[`${k}Hid`]) pos[`${k}Hid`] = true;
+      }
       if (o.tag) pos.tag = o.tag; // 신호 이름표는 기록에도 남긴다 (exit → tr.tag, 0.61.0)
       ses.marks.push({ t: b.t, kind: "in", side: o.side });
-      say(`${name} ${o.side > 0 ? "롱" : "숏"} 체결 ${px(f.price)} · ${pos.qty}주`, 3500);
+      say(`${name} ${o.side > 0 ? "롱" : "숏"} 체결 ${px(f.price)} · ${qtyUnit(pos.qty)}${less}`, 3500);
       if (o.cyc) {
         pos.cyc = { adds: o.cyc.adds, tpDist: o.cyc.tpDist, next: 0, stop: false };
         if (cycNext()) say("② 대기선을 이어 깔았어요 · 취소하면 이어 깔기도 멈춰요", 4500);
@@ -1106,18 +1194,67 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     const o = pend;
     const name = `${o.side > 0 ? "롱" : "숏"}${o.add ? " 추가" : ""} 대기 · ${o.type === "limit" ? "지정가" : "돌파"}`;
     const lev = pos ? pos.lev : T.lev;
-    const dist = Math.abs(o.price - (pos ? pos.sl : o.sl)) / o.price;
-    const { margin } = plannedMargin(lev, dist);
-    const label = o.hold ? `${o.side > 0 ? "롱" : "숏"}${o.add ? " 추가" : ""} 대기 준비 중 · 끌어다 놓으면 켜짐` : `${name} · 내 돈 $${num(margin, 0)}${lev > 1.001 ? ` (${levText(lev)})` : ""}`;
+    const margin = pendMargin(o);
+    const label = o.hold ? `${o.side > 0 ? "롱" : "숏"}${o.add ? " 추가" : ""} 대기 준비 중 · 오른쪽 클릭하면 켜짐` : `${name} · 내 돈 $${num(margin, 0)}${lev > 1.001 ? ` (${levText(lev)})` : ""}`;
     const out = [{ key: "pend", price: o.price, color: o.hold ? OFF_C : o.side > 0 ? upColor() : downColor(), style: o.hold ? 1 : 3, drag: true, toggle: true, text: label }];
-    // 준비 중에는 대기선 한 줄만 (0.69.0: 익절·손절까지 세 줄이 지금 가격 옆에 겹쳐 떴다). 켜면 나온다
-    if (!o.add && !o.hold && o.tp != null) {
-      const sim = E.open({ side: o.side, price: o.price, exact: true, maker: o.type === "limit", margin, lev, t: 0, tick: tick(), r, tp: o.tp, sl: o.sl });
-      if (sim) {
+    // 대기 익절·손절은 꺼낸 것만 (0.70.0)
+    if (!o.add && o.tp != null && !(o.tpHid && o.slHid)) {
+      const sim = pendSim(o);
+      if (sim && !o.tpHid)
         out.push({ key: "ptp", price: o.tp, color: o.tpOn ? tpColor() : OFF_C, style: o.tpOn ? 3 : 1, drag: true, toggle: true, text: `대기 익절${o.tpOn ? "" : " 꺼짐"} ${usd(E.netAt(sim, o.tp, "tp", r))}${o.tpOn ? rrTail(sim) : rrTail(sim).split(" · ")[0]}` });
+      if (sim && !o.slHid)
         out.push({ key: "psl", price: o.sl, color: o.slOn ? SL_C : OFF_C, style: o.slOn ? 3 : 1, drag: true, toggle: true, text: `대기 손절${o.slOn ? "" : " 꺼짐"} ${usd(E.netAt(sim, o.sl * (1 - o.side * r.slip), "sl", r))}` });
-      }
     }
+    return out;
+  }
+  /** 대기선이 체결되면 넣을 증거금 · 그때의 포지션 (이름표와 오른쪽 클릭 메뉴의 돈) */
+  const pendMargin = (o) => plannedMargin(pos?.lev ?? T.lev, slDist(pos ?? o, o.price), { side: o.side, price: o.price, exact: true }).margin;
+  function pendSim(o) {
+    const sim = E.open({ side: o.side, price: o.price, exact: true, maker: o.type === "limit", margin: pendMargin(o), lev: pos?.lev ?? T.lev, t: 0, tick: tick(), r: R(), tp: o.tp, sl: o.sl });
+    return sim && Object.assign(sim, { tpHid: o.tpHid, slHid: o.slHid });
+  }
+
+  /**
+   * 차트 빈 곳을 오른쪽 클릭했을 때의 매매 줄 (0.70.0, main.js onCellMenu가 📋 위에 붙인다). 매매하는 칸에서만, 아니면 빈 목록.
+   *  포지션 · 대기선이 있으면: 그 가격이 이익 쪽이면 익절선, 손해 쪽이면 손절선 꺼내기(옮기기) + 나와 있는 선 지우기
+   *  아무것도 없으면: 그 가격에 롱 · 숏 대기선. 모두 꺼진 채로 나오고, 선을 오른쪽 클릭해야 켜진다
+   */
+  function menuItems(cell, e) {
+    if (ses?.live) bindLiveCell(); // 방금 고른 칸에 같은 종목이 떠 있으면 그 칸으로 (1초마다 하던 것을 바로)
+    if (!ses || ses.cell !== cell) return [];
+    const raw = lines.priceAt(e);
+    const c = cur();
+    if (raw == null || c == null) return [];
+    const r = R();
+    const k = tick();
+    const at = E.roundTick(raw, k);
+    if (!(at > 0)) return [];
+    const onPend = !pos && pend?.tp != null;
+    if (!pos && !pend) {
+      const way = (side) => (E.pendingType(side, at, c) === "limit" ? "지정가" : "돌파");
+      return [
+        { label: `▲ 여기에 롱 대기선 · ${px(at)}`, sub: way(1), onclick: () => placePending(1, at) },
+        { label: `▼ 여기에 숏 대기선 · ${px(at)}`, sub: way(-1), onclick: () => placePending(-1, at) },
+      ];
+    }
+    const out = [];
+    const o = pos ?? (onPend ? pend : null);
+    const sim = pos ?? (onPend ? pendSim(pend) : null);
+    if (o && sim) {
+      const pre = onPend ? "p" : "";
+      const ref = onPend ? pend.price : c;
+      const kind = E.levelAt(o.side, at, ref);
+      const p = E.clampLevel(kind, at, o, ref, k);
+      const name = kind === "tp" ? "💵 %익절선" : "🛑 %손절선";
+      if (kind === "sl" && E.pastLiq(sim, p)) out.push({ label: "🛑 여기는 손절선을 못 놓아요", sub: `청산 ${px(sim.liq)}이 먼저예요`, disabled: true });
+      else {
+        const net = kind === "tp" ? E.netAt(sim, p, "tp", r) : E.netAt(sim, p * (1 - o.side * r.slip), "sl", r);
+        out.push({ label: `${o[`${kind}Hid`] ? name.replace("%", "여기에 ") + " 꺼내기" : name.replace("%", "") + " 여기로 옮기기"} · ${px(p)}`, sub: usd(net), onclick: () => putLine(pre + kind, p) });
+      }
+      if (!o.slHid) out.push({ label: "✕ 손절선 지우기", onclick: () => hideLine(`${pre}sl`) });
+      if (!o.tpHid) out.push({ label: "✕ 익절선 지우기", onclick: () => hideLine(`${pre}tp`) });
+    }
+    if (pend) out.push({ label: "✕ 대기선 취소", onclick: () => cancelPending() });
     return out;
   }
 
@@ -1154,6 +1291,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     for (const x of pos.radd ?? []) out.push({ key: `radd${x.id}`, price: x.px, color: RESV_C, style: 2, width: 1, small: true, text: `예약 추가 ${qtyShort(x.qty)}` });
     // 본전 (흐린 점선, 체결 창이 켜져 있을 때만). 본전 따라감 예약이 있으면 같은 자리라 그 선만 둔다
     if (T.fillbox !== false && !pos.resv?.some((x) => x.be)) out.push({ key: "be", price: E.bePrice(pos, r, beFee()), color: BE_C, style: 1, width: 1, scale: false, axis: false, small: true, text: "본전" });
+    for (const k of ["tp", "sl"]) if (pos[`${k}Hid`]) out.splice(out.findIndex((x) => x.key === k), 1); // 안 꺼낸 선 (0.70.0)
     if (pos.liq != null) out.push({ key: "liq", price: pos.liq, color: LIQ_C, style: 1, scale: c != null && Math.abs(pos.liq / c - 1) < 0.03, text: `청산 ${usd(E.netAt(pos, pos.liq * (1 - pos.side * r.slip), "liq", r))} (${mv(pos.liq)})` });
     return out;
   }
@@ -1226,6 +1364,13 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
   const amtIn = field({ onchange: () => setAmount(parseFloat(String(amtIn.value).replace(/[,$]/g, ""))) });
   stopKeys(amtIn);
   const pctBtns = [0.25, 0.5, 1].map((p) => h("button.tr-pct", { onclick: () => setAmount(Math.floor(avail() * p)), "data-tip-text": `주문 가능한 돈의 ${p * 100}%` }, `${p * 100}%`));
+  // 개수로 (0.70.0)
+  const qtyIn = field({ onchange: () => (setSizeQty(parseFloat(String(qtyIn.value).replace(/,/g, ""))), paint()), "data-tip-text": "들어갈 개수예요 (소수점 셋째 자리까지). 종목마다 따로 기억해요" });
+  stopKeys(qtyIn);
+  const qtyUnitEl = h("span.tr-label");
+  const qtyPctBtns = [0.25, 0.5, 1].map((p) => h("button.tr-pct", { onclick: () => setQtyPart(p), "data-tip-text": `주문 가능한 돈의 ${p * 100}%로 살 수 있는 개수` }, `${p * 100}%`));
+  const qtyRow = h("div.tr-amt", h("span.tr-label", "개수"), qtyIn, qtyUnitEl, ...qtyPctBtns);
+  const partUnitEl = h("span.tr-label", "주");
   const sizeEl = h("div.tr-size");
   // 수량 정하기: 증거금을 직접 / 손절 기준 (손절에 닿으면 계좌의 몇 %만 잃을지 → 수량이 저절로)
   const modeSeg = h("span.tr-mode");
@@ -1233,8 +1378,8 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
   const riskSeg = h("span.tr-levs");
   const riskRow = h("div.tr-amt", h("span.tr-label", "한 번에 잃을 돈"), riskSeg, h("span.tr-label", "(계좌의)"));
   // 미리 선 깔기 (지정가·돌파 대기 주문)
-  const pendLongBtn = h("button.tr-part", { onclick: () => placePending(1), "data-tip-text": "원하는 가격에 롱 진입선을 미리 깔아요\n현재가 아래 = 지정가(내려오면 사기), 위 = 돌파(올라가면 사기)\n차트에서 원하는 가격에 끌어다 놓으면 켜져요" }, "롱 대기선");
-  const pendShortBtn = h("button.tr-part", { onclick: () => placePending(-1), "data-tip-text": "원하는 가격에 숏 진입선을 미리 깔아요\n현재가 위 = 지정가(올라오면 팔기), 아래 = 돌파(내려가면 팔기)\n차트에서 원하는 가격에 끌어다 놓으면 켜져요" }, "숏 대기선");
+  const pendLongBtn = h("button.tr-part", { onclick: () => placePending(1), "data-tip-text": "원하는 가격에 롱 진입선을 미리 깔아요\n현재가 아래 = 지정가(내려오면 사기), 위 = 돌파(올라가면 사기)\n차트에서 끌어 자리를 잡고, 선을 오른쪽 클릭하면 켜져요\n차트 빈 곳을 오른쪽 클릭하면 그 가격에 바로 깔 수도 있어요" }, "롱 대기선");
+  const pendShortBtn = h("button.tr-part", { onclick: () => placePending(-1), "data-tip-text": "원하는 가격에 숏 진입선을 미리 깔아요\n현재가 위 = 지정가(올라오면 팔기), 아래 = 돌파(내려가면 팔기)\n차트에서 끌어 자리를 잡고, 선을 오른쪽 클릭하면 켜져요\n차트 빈 곳을 오른쪽 클릭하면 그 가격에 바로 깔 수도 있어요" }, "숏 대기선");
   const pendCancelBtn = h("button.tr-part", { onclick: () => cancelPending() }, "대기 취소");
   const pendInfo = h("div.tr-size");
   const buyBtn = h("button.tr-buy", { onclick: () => enter(1), "data-tip-text": "지금 가격으로 사기 (B)\n오르면 이익 · 롱을 들고 있으면 더 사기(분할 매수)" }, "매수 (롱)");
@@ -1267,10 +1412,10 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     e.stopPropagation(); // 글자를 칠 때 B·S·X 매매 단축키·종목 찾기가 먹지 않게
     if (e.key === "Enter") memoIn.blur();
   });
-  const tpTog = h("button.tr-tog", { onclick: () => toggleLine("tp"), "data-tip-text": "익절선 켜기·끄기 (차트에서 선을 오른쪽 클릭해도 돼요)\n꺼져 있으면 가격이 닿아도 정리되지 않아요" });
-  const slTog = h("button.tr-tog", { onclick: () => toggleLine("sl"), "data-tip-text": "손절선 켜기·끄기 (차트에서 선을 오른쪽 클릭해도 돼요)\n꺼져 있으면 가격이 닿아도 정리되지 않아요" });
-  const tpIn = field({ onchange: () => (setLevel("tp", parseFloat(tpIn.value)), save()) });
-  const slIn = field({ onchange: () => (setLevel("sl", parseFloat(slIn.value)), save()) });
+  const tpTog = h("button.tr-tog", { onclick: () => (pos?.tpHid ? putLine("tp") : toggleLine("tp")), "data-tip-text": "익절선 꺼내기 · 켜기 · 끄기 (차트에서 오른쪽 클릭해도 돼요)\n꺼져 있으면 가격이 닿아도 정리되지 않아요" });
+  const slTog = h("button.tr-tog", { onclick: () => (pos?.slHid ? putLine("sl") : toggleLine("sl")), "data-tip-text": "손절선 꺼내기 · 켜기 · 끄기 (차트에서 오른쪽 클릭해도 돼요)\n꺼져 있으면 가격이 닿아도 정리되지 않아요" });
+  const tpIn = field({ onchange: () => putLine("tp", parseFloat(tpIn.value)) });
+  const slIn = field({ onchange: () => putLine("sl", parseFloat(slIn.value)) });
   stopKeys(tpIn);
   stopKeys(slIn);
   const tpWarnEl = h("div.tr-warn", { hidden: true }, "⚠ 지금 익절선은 평단에 너무 가까워서 익절해도 수수료 때문에 손해예요. 익절선을 조금 더 멀리 끌어 주세요.");
@@ -1298,7 +1443,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     row("체결 창 띄우기", onOff(() => T.fillbox !== false, (v) => setNum("fillbox", v), "켜 두기")),
     h("p.tr-hint", "켬(기본): 포지션이 있으면 매매하는 차트 왼쪽 위에 체결 창이 떠요. 손익·평단·본전(수수료 포함)을 보고, 지금 가격으로 더 들어가거나 털고, 가격에 닿으면 일부만 터는 예약을 걸 수 있어요. 줄을 누르면 레버리지·버틴 기록·체결 내역·계산기가 펼쳐져요. 제목줄을 끌어 옮기고, 두 번 누르면 제자리로 가요."),
     row("익절·손절선 처음에", onOff(() => !!T.tpsl_on, (v) => setNum("tpsl_on", v), "켜 두기")),
-    h("p.tr-hint", "끔(기본): 들어가면 선이 회색 점선으로 깔리고 닿아도 정리되지 않아요. 끌어서 자리를 잡은 뒤 선을 오른쪽 클릭(또는 포지션 칸의 켜짐/꺼짐)으로 켜세요."),
+    h("p.tr-hint", "끔(기본): 들어가도 선이 안 나와요. 차트에서 원하는 가격을 오른쪽 클릭하면 회색 점선으로 나오고(닿아도 정리되지 않아요), 끌어서 자리를 잡은 뒤 선을 오른쪽 클릭하면 켜져요. 켬: 들어가자마자 두 선이 켜진 채로 나와요."),
     row("최대 레버리지", stepper(() => T.max_lev, (v) => setNum("max_lev", v), { step: 1, min: 1, max: 50, fmt: (v) => `${v}배`, parse: parseFloat })),
     h("p.tr-hint", "그 종목의 최대 배율이에요 (trade.xyz 주식: 대형주 20배, 대부분 10배). 청산 기준(유지증거금)이 최대 배율 증거금의 절반이라 20배면 2.5%, 10배면 5%."),
     row("처음 익절", stepper(() => T.tp_pct, (v) => setNum("tp_pct", v), { step: 0.05, min: 0.05, max: 20, fmt: (v) => `${v}%`, parse: parseFloat })),
@@ -1321,15 +1466,16 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     h("div.tr-lev", h("span.tr-label", "레버리지"), levSeg, h("span.tr-levc", levIn, "배")),
     h("div.tr-lev", h("span.tr-label", "수량 정하기"), modeSeg),
     amtRow,
+    qtyRow,
     riskRow,
     sizeEl,
     h("div.tr-buysell", buyBtn, sellBtn),
     h("div.tr-close", h("span.tr-label", "미리 깔기"), pendLongBtn, pendShortBtn, pendCancelBtn),
     pendInfo,
     h("div.tr-close", h("span.tr-label", "정리"), ...partBtns, flatBtn),
-    h("div.tr-close", h("span.tr-label", "원하는 양"), partIn, h("span.tr-label", "주"), partOk),
+    h("div.tr-close", h("span.tr-label", "원하는 양"), partIn, partUnitEl, partOk),
     h("div.tr-card", h("div.tr-cap", "포지션"), row("방향 · 수량", sideEl), row("평단", entryEl), row("내 돈 (증거금)", marginEl), row(h("span.liq", "청산가"), liqEl), row("지금 손익", pnlEl), row(h("span.tp", "익절 가격"), h("span.tr-lv", tpIn, tpTog)), tpWarnEl, row(h("span.sl", "손절 가격"), h("span.tr-lv", slIn, slTog)), row("손절에 닿으면", riskEl), row(h("span", { "data-tip-text": "익절까지 거리 ÷ 손절까지 거리\n'수수료 빼면' = 익절에서 남는 돈 ÷ 손절에서 잃는 돈 (수수료·미끄러짐까지)" }, "손익비"), rrEl), row(h("span", { "data-tip-text": "이 익절·손절이면 몇 % 넘게 이겨야 본전인지\n= 손절에서 잃는 돈 ÷ (익절에서 남는 돈 + 손절에서 잃는 돈), 수수료·미끄러짐까지 넣은 값\n예: 손익비 2면 약 33% · 1이면 50% · 0.2면 83%\n'수수료 몫' = 손절에서 잃는 돈 중 수수료·미끄러짐\n손절이 좁으면 이 몫이 커져서 본전 승률이 올라가요" }, "본전 승률"), needEl), row("들고 있은 시간", heldEl), memoIn),
-    h("p.tr-hint", "매수·매도를 누르면 ", h("b.tp", "익절선"), "과 ", h("b.sl", "손절선"), "이 ", h("b", "꺼진 채(회색 점선)"), "로 생겨요. ", h("b", "선이나 이름표를 마우스로 잡고 위아래로 끌어"), " 자리를 잡고, ", h("b", "선을 오른쪽 클릭"), "하면 켜져요 (켜진 선만 닿으면 정리돼요). 숫자를 고쳐도 돼요. 들고 있는 쪽 버튼을 한 번 더 누르면 ", h("b", "분할 매수"), "(평단이 바뀌어요). ", h("b", "미리 깔기"), "는 원하는 가격에 진입선을 그어 두면 가격이 닿을 때 들어가요 (점선, 끌어서 옮김). 레버리지를 쓰면 ", h("b.liq", "청산가선"), "(자홍색)이 생기고, 가격이 닿으면 강제로 정리돼 증거금의 큰 부분을 잃어요 (20배면 약 절반, 10배면 약 ¾). 단축키: B 매수 · S 매도 · X 전부 종료 · Space 재생 · → 한 칸"),
+    h("p.tr-hint", h("b.tp", "익절선"), "과 ", h("b.sl", "손절선"), "은 차트에서 ", h("b", "원하는 가격을 오른쪽 클릭"), "해서 꺼내요 (회색 점선 = 꺼짐). ", h("b", "선이나 이름표를 마우스로 잡고 위아래로 끌어"), " 자리를 잡고, ", h("b", "선을 오른쪽 클릭"), "하면 켜져요 (켜진 선만 닿으면 정리돼요). 위 칸에 숫자를 넣어도 돼요. 들고 있는 쪽 버튼을 한 번 더 누르면 ", h("b", "분할 매수"), "(평단이 바뀌어요). ", h("b", "미리 깔기"), "는 원하는 가격에 진입선을 그어 두면 가격이 닿을 때 들어가요 (점선, 끌어서 옮김). 레버리지를 쓰면 ", h("b.liq", "청산가선"), "(자홍색)이 생기고, 가격이 닿으면 강제로 정리돼 증거금의 큰 부분을 잃어요 (20배면 약 절반, 10배면 약 ¾). 단축키: B 매수 · S 매도 · X 전부 종료 · Space 재생 · → 한 칸"),
     h("div.tr-card", h("div.tr-cap", "거래 기록"), tilesBox, listEl, journalBtn),
     settings,
     h("p.tr-hint", "체결 규칙: 그 종목 1분봉으로 판단 · 한 봉에서 익절·손절이 둘 다 닿으면 손절 먼저 · 익절(지정가)은 한 틱 넘게 지나가야 · 시가가 선을 건너뛰면 시가로 · 시장가는 미끄러짐 + 시장가 수수료 · 청산은 격리 증거금 기준 (Hyperliquid 방식)")
@@ -1447,7 +1593,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     if (p.pos) {
       const r = R();
       const u = E.netAt(p.pos, E.marketExit(p.pos, p.price ?? p.pos.entry, r), "close", r);
-      held = `${p.pos.side > 0 ? "롱" : "숏"} ${levText(p.pos.lev)} · ${p.pos.qty}주 · 평가 ${usd(u)}${p.pend ? " · 대기선 있음" : ""}`;
+      held = `${p.pos.side > 0 ? "롱" : "숏"} ${levText(p.pos.lev)} · ${qtyNum(p.pos.qty)} ${nameOf(describe(p.sym)).unit} · 평가 ${usd(u)}${p.pend ? " · 대기선 있음" : ""}`;
       heldCls = cls(u);
     } else if (p.pend) held = `${p.pend.side > 0 ? "롱" : "숏"} 대기선 ${num(p.pend.price, p.d ?? 2)}`;
     pausedCard.replaceChildren(
@@ -1514,26 +1660,37 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     if (modeSeg.dataset.k !== modeKey) {
       modeSeg.dataset.k = modeKey;
       modeSeg.replaceChildren(
-        h(`button.tr-levb${T.size_mode !== "risk" ? ".on" : ""}`, { onclick: () => setMode("size_mode", "amount"), "data-tip-text": "넣을 내 돈(증거금)을 직접 정해요" }, "내 돈으로"),
+        h(`button.tr-levb${T.size_mode !== "risk" && T.size_mode !== "qty" ? ".on" : ""}`, { onclick: () => setMode("size_mode", "amount"), "data-tip-text": "넣을 내 돈(증거금)을 직접 정해요" }, "내 돈으로"),
+        h(`button.tr-levb${T.size_mode === "qty" ? ".on" : ""}`, { onclick: () => setMode("size_mode", "qty"), "data-tip-text": "들어갈 개수를 직접 정해요 (예: 10 ETH)\n종목마다 따로 기억해요" }, "개수로"),
         h(`button.tr-levb${T.size_mode === "risk" ? ".on" : ""}`, { onclick: () => setMode("size_mode", "risk"), "data-tip-text": "손절에 닿으면 계좌의 몇 %만 잃을지 정하면 수량이 저절로 정해져요\n손절이 가까우면 크게, 멀면 작게 들어가요" }, "손절 기준")
       );
       riskSeg.replaceChildren(...[0.5, 1, 2, 3].map((v) => h(`button.tr-levb${v === T.risk_pct ? ".on" : ""}`, { onclick: () => setMode("risk_pct", v) }, `${v}%`)));
     }
-    amtRow.hidden = T.size_mode === "risk";
+    amtRow.hidden = T.size_mode === "risk" || T.size_mode === "qty";
+    qtyRow.hidden = T.size_mode !== "qty";
     riskRow.hidden = T.size_mode !== "risk";
-    if (T.size_mode === "risk") {
+    const unit = nameOf(sizeInfo()).unit;
+    const sc = sizePrice();
+    partUnitEl.textContent = unit;
+    if (T.size_mode === "qty") {
+      const q = sizeQty();
+      qtyUnitEl.textContent = unit;
+      if (document.activeElement !== qtyIn) qtyIn.value = q ? qtyNum(q) : "";
+      const pm = plannedMargin(lev, 0, { side: pos?.side ?? 1, price: sc });
+      sizeEl.textContent = !q || !(sc > 0) ? "가격을 받으면 드는 돈이 나와요" : `${qtyNum(q)} ${unit} = ${moneyText(q, sc, lev).join(" · ")}${pm.capped ? " · ⚠ 돈이 모자라 줄어요 (레버리지를 올리면 계획대로)" : ""}`;
+    } else if (T.size_mode === "risk") {
       // 새로 들어갈 때: 처음 손절 위치(%) 기준. 들고 있으면: 지금 가격에서 손절선까지 (분할 매수할 때)
       const r = R();
-      const dist = pos && c != null ? Math.abs(c - pos.sl) / c : r.sl;
+      const dist = c != null ? slDist(pos, c) : r.sl;
       const pm = plannedMargin(lev, dist);
       sizeEl.textContent = `손절(${signed(-dist * 100, 2)}%)에 닿으면 −$${num(pm.risk, 2)} (계좌의 ${T.risk_pct}%) → 포지션 $${num(pm.margin * lev, 0)} · 증거금 $${num(pm.margin, 0)} (${levText(lev)})${pm.capped ? " · ⚠ 돈이 모자라 줄어요 (레버리지를 올리면 계획대로)" : ""}`;
-    } else sizeEl.textContent = `내 돈 $${num(T.amount, 0)} × ${levText(lev)} = 포지션 크기 $${num(T.amount * lev, 0)}${c != null ? ` · 약 ${num((T.amount * lev) / c, 3)}주` : ""}`;
+    } else sizeEl.textContent = `내 돈 $${num(T.amount, 0)} × ${levText(lev)} = 포지션 크기 $${num(T.amount * lev, 0)}${sc > 0 ? ` · 약 ${num((T.amount * lev) / sc, 3)} ${unit}` : ""}`;
     // 미리 깔기
     pendLongBtn.disabled = !ses || (pos && pos.side < 0);
     pendShortBtn.disabled = !ses || (pos && pos.side > 0);
     pendCancelBtn.disabled = !pend;
     pendInfo.hidden = !pend;
-    if (pend?.hold) pendInfo.textContent = "준비 중이에요 · 차트의 회색 선을 원하는 가격에 끌어다 놓으면 켜져요 (지금 자리로 켜려면 선을 오른쪽 클릭)";
+    if (pend?.hold) pendInfo.textContent = "준비 중이에요 · 차트의 회색 선을 끌어 자리를 잡고, 선을 오른쪽 클릭하면 켜져요";
     else if (pend && c != null) pendInfo.textContent = `${pend.side > 0 ? "롱" : "숏"}${pend.add ? " 추가" : ""} 대기 ${px(pend.price)} (현재가 ${signed((pend.price / c - 1) * 100, 2)}%) · ${pend.type === "limit" ? "지정가: 가격이 선을 넘어오면 들어가요 (지정가 수수료)" : "돌파: 가격이 선에 닿으면 시장가로 들어가요"}`;
     // 들고 있는 쪽 버튼 = 분할 매수, 반대쪽은 막는다 (줄이기는 정리 버튼으로)
     buyBtn.textContent = pos?.side > 0 ? "추가 매수 (롱)" : "매수 (롱)";
@@ -1543,7 +1700,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     for (const b of [...partBtns, flatBtn, partOk]) b.disabled = !pos;
     partIn.disabled = !pos;
     partIn.placeholder = pos ? `최대 ${pos.qty}` : "수량";
-    sideEl.textContent = pos ? `${pos.side > 0 ? "롱" : "숏"} ${levText(pos.lev)} · ${pos.qty}주${pos.adds ? ` (추가 ${pos.adds}번)` : ""}` : "없음";
+    sideEl.textContent = pos ? `${pos.side > 0 ? "롱" : "숏"} ${levText(pos.lev)} · ${qtyUnit(pos.qty)}${pos.adds ? ` (추가 ${pos.adds}번)` : ""}` : "없음";
     sideEl.className = `tr-num ${pos ? (pos.side > 0 ? "up" : "down") : ""}`;
     entryEl.textContent = pos ? px(pos.entry) : "—";
     marginEl.textContent = pos ? `$${num(pos.margin, 2)}` : "—";
@@ -1557,7 +1714,10 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     needEl.textContent = !rx ? "—" : rx.need <= 0 ? "손절해도 이익이에요" : rx.need >= 1 ? "익절해도 손해예요 (수수료)" : `${Math.round(rx.need * 100)}% · 수수료 몫 ${Math.round(rx.cost * 100)}%`;
     needEl.style.color = rx && rx.need >= 1 ? WARN_C : "";
     // 손절에 닿으면 잃는 돈 (계좌 대비 %) — 손절선을 끌면 바로 바뀐다
-    if (pos) {
+    if (pos?.slHid) {
+      riskEl.textContent = "손절선 없음";
+      riskEl.className = "tr-num";
+    } else if (pos) {
       const r = R();
       const lossAtSl = E.netAt(pos, pos.sl * (1 - pos.side * r.slip), "sl", r);
       riskEl.textContent = `${usd(lossAtSl)} (계좌의 ${signed((lossAtSl / acct.cash) * 100, 2)}%)${pos.slOn ? "" : " · 손절 꺼짐"}`;
@@ -1565,7 +1725,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     } else riskEl.textContent = "—";
     for (const [b, k] of [[tpTog, "tpOn"], [slTog, "slOn"]]) {
       b.disabled = !pos;
-      b.textContent = pos?.[k] ? "켜짐" : "꺼짐";
+      b.textContent = pos?.[k] ? "켜짐" : pos?.[k.replace("On", "Hid")] ? "꺼내기" : "꺼짐";
       b.classList.toggle("on", !!pos?.[k]);
     }
     memoIn.disabled = !pos;
@@ -1573,7 +1733,9 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     heldEl.textContent = pos && ses ? duration(Math.max(0, ses.endT - pos.t)) : "—";
     for (const [el, key] of [[tpIn, "tp"], [slIn, "sl"]]) {
       el.disabled = !pos;
-      if (document.activeElement !== el) el.value = pos ? px(pos[key]).replace(/,/g, "") : "";
+      const hid = !!pos?.[`${key}Hid`];
+      el.placeholder = hid ? "없음" : "";
+      if (document.activeElement !== el) el.value = pos && !hid ? px(pos[key]).replace(/,/g, "") : "";
     }
     tpWarnEl.hidden = !tpLossNow();
     // 거래 기록은 거래가 바뀔 때만 다시 그린다 (재생 중 매 칸마다 그리면 누르는 사이에 바뀐다)
@@ -1617,6 +1779,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
   /** 지금 칸 종목의 차트 봉·1분봉이 얼마나 있나 + 받기 버튼 */
   async function paintData() {
     if (!isOpen) return;
+    if (!ses) paint();
     const c = grid.current;
     const info = c?.cc.symbol ? c.info : null;
     if (!info) {
@@ -1796,6 +1959,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     onStop,
     onMain,
     onReplayStart,
+    menuItems,
     paintData,
     /** 칸의 선물 빈 곳이 생기거나 없어졌다 (0.31.0) → 경고 줄 */
     onHoles: () => paint(),

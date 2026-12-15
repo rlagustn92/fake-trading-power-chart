@@ -278,6 +278,14 @@ export function createOrderLines({ list, onDrag, onToggle, onDrop }) {
       prim.req?.();
     },
     resumeScale,
+    /** 마우스 자리의 가격 (0.70.0 오른쪽 클릭 메뉴). 가격 눈금 · 시간축 · 아래 지표 칸 · 떠 있는 창 위면 null */
+    priceAt(e) {
+      if (!cell || !main || !body()?.contains(e.target) || onFloating(e)) return null;
+      const p = local(e);
+      if (p.x > cell.chart.timeScale().width() || p.y > (cell.chart.paneSize?.(0)?.height ?? paneH)) return null;
+      const price = main.coordinateToPrice(p.y);
+      return ok(price) ? price : null;
+    },
     get cell() {
       return cell;
     },

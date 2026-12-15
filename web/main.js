@@ -315,6 +315,9 @@ const grid = createGrid($("#grid"), {
         : [{ label: "📋 차트 이미지 복사", onclick: () => copyImage(cell) }];
     // 선물 빈 곳 다시 받기 (0.31.0): 거래소에 없다고 적어 둔 곳도 다시 물어본다
     if (cell.info?.kind === "perp") items.push({ label: "🩹 이 차트 빈 곳 다시 받기", onclick: () => (toast("빈 곳을 거래소에서 다시 받아요", 3000), cell.repairHoles({ recheck: true })) });
+    // 💰 모의매매 (0.70.0): 그 가격에 익절·손절선 · 대기선 꺼내기. 매매하는 칸에서만 맨 위에
+    const trade = trading?.menuItems(cell, e) ?? [];
+    if (trade.length) items.unshift(...trade, { sep: true });
     openMenu(null, items, { x: e.clientX, y: e.clientY });
   },
   onHoles: (cell) => trading.onHoles?.(cell), // 💰 주문 창 "빈 곳" 경고

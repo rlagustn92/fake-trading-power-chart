@@ -22,12 +22,12 @@
 export const DEFAULTS = {
   start_cash: 10000,
   amount: 5000, // 증거금 (내 돈). 포지션 크기 = 증거금 × 레버리지
-  size_mode: "amount", // "amount" = 증거금을 직접 / "risk" = 손절 기준 (손절에 닿으면 계좌의 risk_pct%만 잃게)
+  size_mode: "amount", // "amount" = 증거금을 직접 / "qty" = 개수로 (0.70.0, 종목마다 size_qty[종목]) / "risk" = 손절 기준 (손절에 닿으면 계좌의 risk_pct%만 잃게)
   risk_pct: 1,
   pend_pct: 0.3, // 대기선을 처음 놓는 곳: 현재가에서 이만큼(%) 떨어진 곳 (롱은 아래, 숏은 위)
   lev: 1,
   max_lev: 20, // 종목 최대 레버리지 (trade.xyz 주식 토큰: 대형주 20배, 대부분 10배) → 유지증거금을 정한다
-  tpsl_on: false, // 진입할 때 익절·손절선을 켜 둘지 (사용자 요청: 처음엔 꺼 두고 보다가 오른쪽 클릭으로 켠다)
+  tpsl_on: false, // 들어가자마자 익절·손절선을 켤지. 끔 = 선이 안 보이고, 차트를 오른쪽 클릭해서 꺼낸다 (0.70.0)
   tp_pct: 0.5, // 진입하면 처음 놓는 익절 +0.5%, 손절 −0.25% (손익비 2, 1분봉 단타 기준)
   sl_pct: 0.25,
   fee_taker: 0.09, // %
@@ -440,6 +440,20 @@ export const fitQty = (qty, price, lev, fee, room) => Math.min(qty, floor3(Math.
 export const qtyFromUsd = (usd, px) => (usd > 0 && px > 0 ? Math.floor((usd / px) * 1000 + 1e-6) / 1000 : 0);
 export const usdFromQty = (q, px) => (q > 0 && px > 0 ? q * px : 0);
 
+/**
+ * 개수로 첫 진입 (0.70.0): qty개가 그대로 들어가게 할 증거금. exact = 대기선 체결 (그 가격 그대로), 아니면 시장가 (미끄러짐)
+ * open()이 (증거금 × 배율 ÷ 체결가)를 0.001 단위로 내림하므로 marginForQty처럼 아주 조금 넉넉히
+ */
+export function marginForEntry({ side, lev, qty, price, tick, r, exact = false }) {
+  return exact ? ((q3(qty) * roundTick(price, tick)) / lev) * (1 + 1e-9) : marginForQty({ side, lev }, qty, price, r, tick);
+}
+
+// ── 차트 오른쪽 클릭 메뉴 (0.70.0, 순수 함수 · 시험) ──
+/** 가격 px는 익절 자리인가 손절 자리인가. ref = 포지션이면 지금 가격, 대기선이면 진입 가격 */
+export const levelAt = (side, px, ref) => (side * (px - ref) > 0 ? "tp" : "sl");
+/** 손절을 놓아도 청산이 먼저 되는 가격인가 */
+export const pastLiq = (p, px) => p.liq != null && p.side * (px - p.liq) <= 0;
+
 /** 개수 q를 시장가로 더 살 때 넣을 증거금 (그 체결가 × 개수 ÷ 배율, 내림해도 q가 되게 아주 조금 넉넉히) */
 export function marginForQty(p, q, px, r, tick) {
   const fill = roundTick(px * (1 + p.side * r.slip), tick);
@@ -507,9 +521,9 @@ export function qtyForPnl(p, want, px, r) {
   return { q, per, net: previewReduce(p, q, px, r).net };
 }
 
-/** 손익비 = 익절까지 거리 ÷ 손절까지 거리 */
+/** 손익비 = 익절까지 거리 ÷ 손절까지 거리. 아직 안 꺼낸 선(tpHid·slHid, 0.70.0)이 있으면 계획이 없는 것 → null */
 export function rrOf(p) {
-  if (p.tp == null || p.sl == null) return null;
+  if (p.tp == null || p.sl == null || p.tpHid || p.slHid) return null;
   const risk = Math.abs(p.entry - p.sl);
   return risk ? Math.abs(p.tp - p.entry) / risk : null;
 }

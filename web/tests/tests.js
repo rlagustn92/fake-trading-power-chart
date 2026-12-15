@@ -1320,7 +1320,7 @@ section("모의매매 체결 규칙 (기획서 §6·§12)");
     fakeBody.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, clientX: 30, clientY: bodyTop + 60 }));
     fakeBody.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 30, clientY: bodyTop + 80 }));
     fakeBody.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 30, clientY: bodyTop + 80 }));
-    check("끄는 동안 dragKey = 그 선 (대기선이면 체결을 안 본다) · 20픽셀 움직여 놓으면 moved = true (대기선은 이때 켜진다) · 2픽셀 손떨림은 false", [is(held, "sl"), is(ol.dragKey, null), is(armedBy, "sl true"), is(shaky, "sl false")], [1, 1, 1, 1]);
+    check("끄는 동안 dragKey = 그 선 (대기선이면 체결을 안 본다) · 20픽셀 움직여 놓으면 moved = true (켜진 대기선은 이때 지정가 · 돌파를 다시 정한다) · 2픽셀 손떨림은 false", [is(held, "sl"), is(ol.dragKey, null), is(armedBy, "sl true"), is(shaky, "sl false")], [1, 1, 1, 1]);
     ol.detach();
     fakeRoot.remove();
   }
@@ -1522,6 +1522,54 @@ section("모의매매 체결 규칙 (기획서 §6·§12)");
   check("손절 기준 수량: $100 · 손절 0.25% · 미끄러짐 0 · 수수료 0.09%×2 → 포지션 $23,255.81", E.sizeForRisk(100, 0.0025, rl), 100 / 0.0043, 1e-6);
   const pm = E.open({ side: 1, price: 100, margin: 1000, lev: 1, t: 0, tick: 0.01, r: rl, exact: true, maker: true, tp: 103, sl: 98 });
   check("대기선 체결: 그 가격 그대로 · 지정가 수수료 · 미리 깐 익절·손절", [pm.entry, pm.fee, pm.tp, pm.sl], [100, 1000 * 0.0003, 103, 98], 1e-9);
+
+  // 오른쪽 클릭으로 꺼내는 익절·손절선 · 개수로 첫 진입 (0.70.0)
+  {
+    const is = (v, want) => (v === want ? 1 : 0);
+    check("오른쪽 클릭 자리: 숏은 지금 가격 위 = 손절 · 아래 = 익절, 롱은 반대", [is(E.levelAt(-1, 1434.57, 1359.74), "sl"), is(E.levelAt(-1, 1300, 1359.74), "tp"), is(E.levelAt(1, 1434.57, 1359.74), "tp"), is(E.levelAt(1, 1300, 1359.74), "sl")], [1, 1, 1, 1]);
+    check("청산이 먼저인 자리: 숏 청산 1454.81 → 1434.57은 놓을 수 있음 · 1454.81 · 1460은 못 놓음 / 롱 청산 92 → 95는 됨 · 91은 안 됨 / 청산가 없음은 늘 됨", [E.pastLiq({ side: -1, liq: 1454.81 }, 1434.57), E.pastLiq({ side: -1, liq: 1454.81 }, 1454.81), E.pastLiq({ side: -1, liq: 1454.81 }, 1460), E.pastLiq({ side: 1, liq: 92 }, 95), E.pastLiq({ side: 1, liq: 92 }, 91), E.pastLiq({ side: 1, liq: null }, 1)].map(Number), [0, 1, 1, 0, 1, 0]);
+    const rq = E.rules({ fee_taker: 0.09, fee_maker: 0.03, slip: 0.01, max_lev: 20 });
+    const enter = (o) => E.open({ side: o.side, price: o.price, margin: E.marginForEntry({ ...o, r: rq }), lev: o.lev, t: 0, tick: o.tick, r: rq, exact: !!o.exact, maker: !!o.exact });
+    const eth = enter({ side: -1, lev: 10, qty: 10, price: 1358.24, tick: 0.01 });
+    check("개수로 첫 진입: ETH 10개 · 숏 10배 @1358.24 → 체결 1358.10 · 딱 10개 · 내 돈 $1,358.10", [eth.qty, eth.entry, eth.margin], [10, 1358.1, 1358.1], 1e-6);
+    // 가격 · 배율 · 방향 · 시장가/대기선을 바꿔 가며 적은 개수가 그대로 들어가나 (0.001 모자라거나 남지 않게)
+    let bad = 0;
+    let n = 0;
+    for (const price of [0.37, 1.14, 63.2, 1358.24, 44812.8, 103250.5])
+      for (const lev of [1, 3, 3.75, 10, 20])
+        for (const qty of [0.001, 0.015, 0.333, 1, 9.984, 10, 155, 12345.678])
+          for (const side of [1, -1])
+            for (const exact of [false, true]) {
+              n++;
+              const p = enter({ side, lev, qty, price, tick: 0.01, exact });
+              if (!p || p.qty !== qty) bad++;
+            }
+    check(`개수로 첫 진입: ${n}가지 모두 적은 개수 그대로`, [n, bad], [960, 0]);
+    const plan = { side: 1, entry: 100, qty: 10, fee: 0, tp: 102, sl: 99 };
+    check("손익비는 두 선을 다 꺼냈을 때만: 둘 다 2 · 손절만 · 익절만 꺼내면 없음 (거래 기록에도 안 남는다)", [E.rrOf(plan), is(E.rrOf({ ...plan, tpHid: true }), null), is(E.rrOf({ ...plan, slHid: true }), null), is(E.rrRead({ ...plan, slHid: true }, rq), null)], [2, 1, 1, 1]);
+
+    // 마우스 자리 → 가격: 눈금 · 아래 지표 칸 위에서는 없음
+    const { createOrderLines } = await import("../trade/orderlines.js");
+    const none = () => {};
+    const rootEl = document.createElement("div");
+    const bodyEl = document.createElement("div");
+    bodyEl.className = "cell-body";
+    bodyEl.style.cssText = "width:900px;height:400px";
+    rootEl.append(bodyEl);
+    document.body.append(rootEl);
+    const series = { priceToCoordinate: () => 60, coordinateToPrice: (y) => 1000 - y, createPriceLine: () => ({ applyOptions: none }), removePriceLine: none, attachPrimitive: none, detachPrimitive: none, applyOptions: none, priceScale: () => ({ applyOptions: none }) };
+    const chart = { applyOptions: none, paneSize: () => ({ height: 300, width: 800 }), timeScale: () => ({ options: () => ({ rightOffset: 6 }), applyOptions: none, width: () => 800 }) };
+    const ol2 = createOrderLines({ list: () => [], onDrag: none });
+    const at = (x, y, target = bodyEl) => {
+      const b = bodyEl.getBoundingClientRect();
+      return ol2.priceAt({ target, clientX: b.left + x, clientY: b.top + y });
+    };
+    const before = at(100, 50);
+    ol2.attach({ root: rootEl, main: series, chart });
+    check("오른쪽 클릭한 자리의 가격: 안 붙은 칸 없음 · 차트 950 · 가격 눈금 없음 · 아래 지표 칸 없음 · 차트 밖 없음", [is(before, null), at(100, 50), is(at(850, 50), null), is(at(100, 350), null), is(at(100, 50, document.body), null)], [1, 950, 1, 1, 1], 1e-6);
+    ol2.detach();
+    rootEl.remove();
+  }
 
   // 📒 매매 일지 (web/trade/journal.js, 시안 A + C)
   const J = await import("../trade/journal.js");
