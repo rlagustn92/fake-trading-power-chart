@@ -99,7 +99,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
   /** 체결 알림: 실시간이 뒤에서 체결되면 어느 판인지 붙인다 */
   const say = (msg, ms) => toast(bg ? `📡 실시간 · ${msg}` : msg, ms);
 
-  const lines = createOrderLines({ list: lineList, onDrag: (key, price) => setLevel(key, price), onToggle: (key) => toggleLine(key) });
+  const lines = createOrderLines({ list: lineList, onDrag: (key, price) => setLevel(key, price), onToggle: (key) => toggleLine(key), onDrop: () => save() });
   const journal = createJournal(journalRoot, { getTrades: () => acct.trades, getTitle: () => (book === "live" ? "📡 실시간" : "⏪ 리플레이"), onReview: (tr) => review(tr), onChange: () => (save(), (listKey = ""), paint()), toast });
   let reviewCell = null; // 복기 표시(들어간 곳·나온 곳)를 붙인 칸
   // 🧾 체결 창 (0.67.0 · 0.68.0): 보이는 프로필에 포지션이 있으면 매매하는 칸 위에 뜬다 (💰 창이 닫혀 있어도). 털기·더 사기는 💰 창과 같은 길
@@ -160,6 +160,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     // 켰는데 가격이 이미 그 선을 지나 있으면 다음 봉에 바로 정리된다 → 알려 준다
     const crossed = target === pos && target[k] && c != null && (k === "tpOn" ? pos.side * (c - pos.tp) >= 0 : pos.side * (c - pos.sl) <= 0);
     toast(target[k] ? `${name}선 켬 — 가격이 닿으면 정리돼요${crossed ? "\n⚠ 이미 선을 지나 있어서 다음 봉에 바로 정리돼요" : ""}` : `${name}선 끔 — 닿아도 정리되지 않아요`, 3000);
+    save();
     paint();
   }
 
@@ -808,6 +809,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
       pend.sl = E.roundTick(price * (1 - side * r.sl), k);
     }
     toast(`${side > 0 ? "롱" : "숏"} 대기선을 깔았어요 · 차트에서 선을 끌어 원하는 가격으로 옮기세요`, 3500);
+    save(); // 멈춘 채 깔고 · 옮기고 · 취소하고 바로 앱을 꺼도 그대로 남게 (0.68.1, enter와 같은 까닭)
     paint();
   }
 
@@ -834,6 +836,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
       pend.tpOn = false;
     }
     toast(`${pl.tag} ${side > 0 ? "롱" : "숏"} 주문선을 깔았어요 · 진입 ${px(price)} · 손절 ${px(pend.sl)}${pend.tp != null ? ` · 익절 ${px(pend.tp)}` : ""}\n선을 끌어 옮기거나 💰 창에서 취소할 수 있어요`, 5000);
+    save();
     paint();
   }
 
@@ -842,6 +845,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
     // 순환매 이어 깐 대기선을 취소하면 이어 깔기도 멈춘다 (0.61.0)
     if (pend.cycAdd && pos?.cyc) pos.cyc.stop = true;
     pend = null;
+    save(); // 안 하면 취소한 대기선이 파일에 남아 앱을 다시 켤 때 살아난다 (📡 실시간은 꺼진 사이에 체결될 수도 있었다)
     paint();
   }
 
@@ -849,6 +853,7 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
   function fillPend(f, b) {
     const o = pend;
     pend = null;
+    save(); // 0.3초 뒤에 쓰므로 아래에서 바뀐 것까지 담긴다
     const r = R();
     if (o.add && !pos) return; // 그사이 포지션이 정리됐다
     const lev = pos ? pos.lev : T.lev;
@@ -1176,15 +1181,15 @@ export async function createTrading(root, { cfg, grid, replay, data, toast, onTo
   const needEl = h("span.tr-num"); // 0.42.0 본전 승률 · 손절 손실 중 수수료 몫
   const riskEl = h("span.tr-num");
   // 메모: 들고 있는 동안 "왜 들어갔나"를 적어 두면 거래 기록에 같이 남는다 (일지에서 고칠 수 있다)
-  const memoIn = h("input.tr-memo", { type: "text", placeholder: "메모 — 왜 들어갔나 (기록에 남아요)", spellcheck: false, autocomplete: "off", maxLength: 200, oninput: () => pos && (pos.memo = memoIn.value.trim()) });
+  const memoIn = h("input.tr-memo", { type: "text", placeholder: "메모 — 왜 들어갔나 (기록에 남아요)", spellcheck: false, autocomplete: "off", maxLength: 200, oninput: () => pos && (pos.memo = memoIn.value.trim()), onchange: () => pos && save() });
   memoIn.addEventListener("keydown", (e) => {
     e.stopPropagation(); // 글자를 칠 때 B·S·X 매매 단축키·종목 찾기가 먹지 않게
     if (e.key === "Enter") memoIn.blur();
   });
   const tpTog = h("button.tr-tog", { onclick: () => toggleLine("tp"), "data-tip-text": "익절선 켜기·끄기 (차트에서 선을 오른쪽 클릭해도 돼요)\n꺼져 있으면 가격이 닿아도 정리되지 않아요" });
   const slTog = h("button.tr-tog", { onclick: () => toggleLine("sl"), "data-tip-text": "손절선 켜기·끄기 (차트에서 선을 오른쪽 클릭해도 돼요)\n꺼져 있으면 가격이 닿아도 정리되지 않아요" });
-  const tpIn = field({ onchange: () => setLevel("tp", parseFloat(tpIn.value)) });
-  const slIn = field({ onchange: () => setLevel("sl", parseFloat(slIn.value)) });
+  const tpIn = field({ onchange: () => (setLevel("tp", parseFloat(tpIn.value)), save()) });
+  const slIn = field({ onchange: () => (setLevel("sl", parseFloat(slIn.value)), save()) });
   stopKeys(tpIn);
   stopKeys(slIn);
   const tpWarnEl = h("div.tr-warn", { hidden: true }, "⚠ 지금 익절선은 평단에 너무 가까워서 익절해도 수수료 때문에 손해예요. 익절선을 조금 더 멀리 끌어 주세요.");

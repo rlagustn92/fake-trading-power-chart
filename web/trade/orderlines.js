@@ -23,8 +23,9 @@ const REACH = 0.5; // 봉 범위(높이)의 이만큼 바깥까지의 선만 자
  *                 scale: false = 자동 눈금에 안 넣음, toggle: true = 오른쪽 클릭으로 켜고 끔, width = 선 굵기 (기본 2, 예약·본전 점선은 1)
  * @param onDrag   (key, price) => void  끄는 동안 (가격 정리·제한은 받는 쪽이)
  * @param onToggle (key) => void  오른쪽 클릭
+ * @param onDrop   () => void  끌던 선을 놓았다 (저장할 때, 0.68.1)
  */
-export function createOrderLines({ list, onDrag, onToggle }) {
+export function createOrderLines({ list, onDrag, onToggle, onDrop }) {
   let cell = null;
   let main = null;
   let lines = new Map(); // key → 가격선
@@ -182,6 +183,7 @@ export function createOrderLines({ list, onDrag, onToggle }) {
     e.stopImmediatePropagation();
     drag = null;
     lockChart(false);
+    onDrop?.();
   }
   // 선 위에서 오른쪽 클릭 메뉴가 뜨지 않게
   function onMenu(e) {

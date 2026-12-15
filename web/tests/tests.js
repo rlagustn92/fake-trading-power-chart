@@ -1202,7 +1202,8 @@ section("모의매매 체결 규칙 (기획서 §6·§12)");
     const none = () => {};
     const fakeSeries = { priceToCoordinate: () => 60, coordinateToPrice: () => 99, createPriceLine: () => ({ applyOptions: none }), removePriceLine: none, attachPrimitive: none, detachPrimitive: none, applyOptions: none, priceScale: () => ({ applyOptions: none }) };
     const fakeCell = { root: fakeRoot, main: fakeSeries, chart: { applyOptions: none, timeScale: () => ({ options: () => ({ rightOffset: 6 }), applyOptions: none, width: () => 800 }) } };
-    const ol = createOrderLines({ list: () => [{ key: "sl", price: 99, color: "#fff", text: "손절", drag: true, toggle: true }], onDrag: none, onToggle: none });
+    let drops = 0;
+    const ol = createOrderLines({ list: () => [{ key: "sl", price: 99, color: "#fff", text: "손절", drag: true, toggle: true }], onDrag: none, onToggle: none, onDrop: () => drops++ });
     ol.attach(fakeCell);
     const bodyTop = fakeBody.getBoundingClientRect().top;
     const press = (target) => {
@@ -1212,6 +1213,7 @@ section("모의매매 체결 규칙 (기획서 §6·§12)");
       return on ? 1 : 0;
     };
     check("체결 창 밑을 지나는 손절선: 창의 단추를 누르면 선이 안 잡히고, 차트를 누르면 잡힌다", [press($1(".fb-add")), press(fakeBody)], [0, 1]);
+    check("끌던 선을 놓으면 한 번 알린다 (그때 저장), 안 잡았으면 안 알린다", drops, 1);
     ol.detach();
     fakeRoot.remove();
   }
