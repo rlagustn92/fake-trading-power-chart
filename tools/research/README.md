@@ -19,6 +19,7 @@
 ## 2026-12-cycle-set — 순환매 세트 (실험기록 §4, 회의 메모 2026-12-09 순환매 세트 §7)
 - `python fetch.py` — 바이낸스 무기한선물 BTC·ETH 15분봉 · 1시간봉 (2024-08~) · 일봉 (2022-01~) · BTC 5분봉 → `_data/cycle/` (이미 받은 파일은 건너뜀, 약 3분)
 - `score.html` + `score.mjs` — 앱의 `web/indicators/cycle.js`를 그대로 import해서 채점한다 (Node 없이 브라우저에서). 저장소 루트를 정적 서버로 열고 (`python -m http.server 5291 --bind 127.0.0.1`) `http://localhost:5291/tools/research/2026-12-cycle-set/score.html`을 열면 표 · 판정이 나온다 (`window.RESULT`에 숫자). 결과 글은 `_data/cycle/result.txt`에 옮겨 둔다
+- `python loose.py [check]` — 느슨한 준비 (B) · 느슨한 신호를 추가 자리로 (C) 채점 (실험기록 §12, 회의 메모 2026-12-15 순환매 느슨한 준비). `fetch.py`가 받은 BTC 15분 · 일봉 뒤에 2026-12-15까지 꼬리와 1분봉 두 구간을 `_data/cycle/loose/`에 받는다. `cycle.js` · `calc.js`를 파이썬으로 옮긴 것이라 `check`로 §4 표 1과 같은지 먼저 본다 → 화면 + `_data/cycle/loose/result.txt`
 
 ## 2026-12-mood-events — 분위기 카드 사건 모으기 (회의 메모 2026-12-09 16:23 분위기 카드)
 - `python fetch.py` — 바이낸스 현물 BTC · ETH 일봉 + 야후 일봉 11개 (QQQ · SPY · SOXX · KRE · 브렌트 · 금 · 미 10년 금리 · 달러 지수 · 엔화 · VIX · 코스피), 2017-09~ → `_data/mood/` (야후에는 이름을 밝힌 User-Agent를 쓴다)
@@ -32,6 +33,9 @@
 - `python export_db.py <market.db 복사본>` — 앱 저장소에서 QQQ 5분봉(프리 · 애프터 포함)을 꺼냄 → `_data/shakeout/QQQ_5m.json` (켜진 앱의 원본 말고 `-wal` · `-shm`까지 복사한 것을 준다, 읽기만)
 - `python inflect.py` — 채점 3 (15분 · 5분 전날 매물대 닿음 롱 · 숏, 지정가 · 되튐 확인 vs 같은 시각 아무 봉) · 채점 4 (정규장 vs 23시간 매물대) → 화면 + `_data/shakeout/inflect.txt` (실험기록 §6)
 
+## 2026-12-ema9 — 5분봉 9 EMA 눌림목 + 캔들 매수·매도 압력 (실험기록 §7)
+- `python ema9.py` — 규칙은 파일 머리말. BTC 5분봉 (`2026-12-cycle-set/fetch.py`가 받은 것) · QQQ 5분봉 (`2026-12-shakeout/export_db.py`가 꺼낸 것)으로 눌림 · 돌파 · 압력 거르개 · 50 % 분할 · 첫 눌림 vs 같은 추세 아무 봉 → 화면 + `_data/ema9/result.txt`
+
 ## 2026-12-vwma-rotation — 거가중 순환매 (실험기록 §8, 회의 메모 2026-12-13 거가중 순환매)
 - `RULES.md` — 1 · 2 · 3 · 4차 규칙과 판정 (각각 결과 보기 전에 씀)
 - `python fetch.py` — 바이낸스 무기한선물 BTC · ETH · SOL 4시간봉 (상장부터) → `_data/vwrot/`
@@ -43,6 +47,11 @@
 - `RULES.md` — 결과 보기 전에 정한 규칙과 판정 (메모 §4 · §5)
 - `python fetch.py` — 바이낸스 무기한선물 BTC · ETH · SOL 4시간 · 1시간 · 15분봉 (2019-10~) → `_data/ichimoku/`
 - `score.html` + `score.mjs` — 앱의 `web/indicators/ichimoku.js`를 import해서 채점 (신호 · 정리 = 앱과 같은 함수). 저장소 루트를 정적 서버로 열고 (`python -m http.server 5291 --bind 127.0.0.1`) `http://localhost:5291/tools/research/2026-12-ichimoku/score.html` → 표 · 판정 (`window.RESULT`). 결과 글은 `_data/ichimoku/result.txt`에 옮겨 둔다
+
+## 2026-12-ichimoku-cloud — 일목 구름 지지 · 저항, 평평한 선행스팬 B (실험기록 §10)
+- `RULES.md` — 결과 보기 전에 정한 규칙과 판정
+- `python fetch.py` — 바이낸스 현물 코인 10개 + 야후 주식 22개 · 글 예시 2개 일봉 → `_data/ichimoku-cloud/` (이름을 밝힌 User-Agent)
+- `python score.py` — 일봉 · 주봉 구름 지지 · 저항 · 평평한 B vs 같은 상황 아무 가격 → 화면 + `_data/ichimoku-cloud/result.txt` (윈도 콘솔은 `PYTHONIOENCODING=utf-8`)
 
 ## 2026-12-nanyotti-cloud-tp — 나뇨띠 구름 = 익절 목표 (실험기록 §11, 회의 메모 2026-12-14 나뇨띠 앞쪽 구름)
 - `RULES.md` — 결과 보기 전에 정한 규칙, 맨 아래에 결과
