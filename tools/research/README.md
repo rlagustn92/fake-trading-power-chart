@@ -58,6 +58,16 @@
 - `python fetch.py` — 바이낸스 무기한선물 BTC · ETH 3분봉 2년 · 1분봉 1년 → `_data/nanyo-cloud/` (이미 받은 파일은 건너뜀, 약 20분)
 - `score.html` + `score.mjs` — 앱의 `web/indicators/cloudboard.js` · `calc.js`를 import해서 채점 (목표 = 앱 표와 같은 `cloudTarget`). 저장소 루트를 정적 서버로 열고 (`python -m http.server 5291 --bind 127.0.0.1`) `http://localhost:5291/tools/research/2026-12-nanyotti-cloud-tp/score.html` → 표 · 판정 (`window.RESULT`). 결과 글은 `_data/nanyo-cloud/result.txt`에 옮겨 둔다
 
+## 2026-12-k200-score — 코스피200 단타 점수 1차 (실험기록 §13)
+- `python fetch.py` · `python fetch_okx.py` — 야후 KODEX 200 · 레버리지 · 인버스2X 5분봉 60일, OKX EWY 5분 · 1분봉 → `_data/k200/` (키 없음, 약 1분)
+- `python score.py` (항목별) · `combo.py` (조합, 롱/숏 따로, 2년치 1시간봉) · `follow.py` (EWY가 따라가는 정도) · `products.py` (EWY · 레버리지 비용 넣기). 콘솔은 `PYTHONIOENCODING=utf-8`
+- 2 · 3차 (§14, 규칙은 `RULES.md`): `kisfo.py` (한투 선물 · 옵션 조회 공통) → `fetch_fut.py` (선물 · KODEX 1분봉 1년, 약 2,600회) → `fetch_opt.py` (옵션, 이어 받기 됨, 약 40분) → `test2.py [opt]` · `test3.py` (장세 먼저) · `long_daily.py` (2007년부터 일봉). 앱을 끄고 돌린다 (같은 키)
+- `probe_depth.py` · `probe_depth2.py` · `probe_opt.py` · `probe_week.py` — 분봉이 언제부터 나오는지, 종목 코드 모양
+- `probe_oi.py` · `fetch_okx_oi.py` — 미결제약정: 한투는 지금 값만 (지난 기록 없음), OKX EWY는 5분 5일 · 1시간 60일
+- `record_oi.py` — 선물 근월물 가격 · 거래량 · 미결제약정을 장중(08:45 ~ 15:45) 15초마다 `_data/k200/live/oi_<날짜>.csv`에 저장 (2026-12-17 10:20부터). 날마다 켜야 하고, 두 번 켜도 하나만 돈다
+- 간단판: `quick_atm.py 30` (시가 근처 콜 8 · 풋 8, 약 4분) → `quick_cmp2.py` (비교) · `quick_chart.py` (그림 값). `leadlag.py` (선물 · 옵션 앞뒤 순서). `diverge.py` (둘이 어긋날 때). `quick.py` · `quick_cmp.py`는 종목을 전날 거래량으로 고른 앞 판
+- 5차 (§15): `masters.py` (변동성 돌파 · 시가 범위 돌파 · 소음 구간 · 실패한 돌파) · `masters_check.py` (검산) · `masters_daily.py` (시대별 일봉, 야후) · `overnight.py` (밤사이) · `orb_old.py` (시가 범위 돌파를 앞 기간 1시간봉으로). EWY 배당락 날(2026-12-15)은 `test2.py`의 `EXDIV`로 뺀다
+
 ## 2026-12-swing10 — 며칠 들고 10% 먹기, 롱 · 숏 (실험기록 §16)
 - `python data.py` (야후 일봉 받기 + 값 확인, 코인은 `_data/vwrot`의 4시간봉) → `score.py` (종목별 10% 도달 비율 · 방법 6개) → `fetch_new.py` (새 종목 26개) → `confirm.py` (확인 · 검산) → `money.py` (계좌 모양) → `split3.py` (3번 나눠 들어가기 · 나눠 팔기) → `app_check.py` (앱 `web/indicators/connors.js`와 같은 셈인지 맞출 값, tests.js에 적음). 규칙은 `RULES.md`
 
