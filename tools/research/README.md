@@ -58,6 +58,9 @@
 - `python fetch.py` — 바이낸스 무기한선물 BTC · ETH 3분봉 2년 · 1분봉 1년 → `_data/nanyo-cloud/` (이미 받은 파일은 건너뜀, 약 20분)
 - `score.html` + `score.mjs` — 앱의 `web/indicators/cloudboard.js` · `calc.js`를 import해서 채점 (목표 = 앱 표와 같은 `cloudTarget`). 저장소 루트를 정적 서버로 열고 (`python -m http.server 5291 --bind 127.0.0.1`) `http://localhost:5291/tools/research/2026-12-nanyotti-cloud-tp/score.html` → 표 · 판정 (`window.RESULT`). 결과 글은 `_data/nanyo-cloud/result.txt`에 옮겨 둔다
 
+## 2026-12-swing10 — 며칠 들고 10% 먹기, 롱 · 숏 (실험기록 §16)
+- `python data.py` (야후 일봉 받기 + 값 확인, 코인은 `_data/vwrot`의 4시간봉) → `score.py` (종목별 10% 도달 비율 · 방법 6개) → `fetch_new.py` (새 종목 26개) → `confirm.py` (확인 · 검산) → `money.py` (계좌 모양) → `split3.py` (3번 나눠 들어가기 · 나눠 팔기) → `app_check.py` (앱 `web/indicators/connors.js`와 같은 셈인지 맞출 값, tests.js에 적음). 규칙은 `RULES.md`
+
 ## 2026-12-kis — 한투 재기 (실험기록 §3, CLAUDE.md 0.57.0 · 0.57.1)
 - `kiscred.py` · `probe2.py` — 자격 증명 관리자에서 키 읽기 · 토큰(메모리만) · 1분봉 조회 공통 함수
 - `minute_probe.py` · `today_probe.py` — 1분봉 조회 모양 · 깊이 · 한도

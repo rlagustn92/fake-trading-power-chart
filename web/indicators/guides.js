@@ -10,9 +10,11 @@ import * as WB from "./wanbro.js";
 import * as CY from "./cycle.js";
 import * as VR from "./vwrot.js";
 import * as IC from "./ichimoku.js";
+import * as CN from "./connors.js";
 import { Levels, Bands, Boxes, BandFill, Segments, IchiCloud, BarMarks } from "../ui/primitives.js";
 import { upColor, downColor, tpColor, rgba } from "../core/colors.js";
 import { isDailyTf, TF_SEC } from "../core/bars.js";
+import { tzOffset } from "../core/tz.js";
 
 const ENTRY = "#e8eaed"; // 진입선
 const STOP = "#ff8a3d"; // 손절선 (한국식·미국식 봉 색과 안 겹치게 주황)
@@ -276,6 +278,9 @@ const ICHI_SCORE = {
 };
 const ICHI_MODE = { mid: "중장기", short: "단타" };
 const ICHI_TF = { "4h": "4시간봉", "1h": "1시간봉", "15m": "15분봉" };
+
+// 코너스 신호 성적 (docs/실험기록.md §16, 표 풍선 도움말)
+const CN_SCORE = "이 차트 일봉에서 이 규칙대로 했을 때 (수수료 0.1% 뺀 뒤, 전체 크기 대비)\n\n따로 채점한 것 (코인 · 미국 · 한국 34종목, 2000년대~2026-12):\n· 이기는 건 절반쯤 · +10%까지 가는 건 5번에 1번\n· 3번 나눠서 한 번 평균: 처음 본 8종목 +0.45%, 새로 본 26종목 +0.24% (작고 확실하지 않음)\n· 3번 나눠 들어가기보다 한 번에가 평균이 나았어요\n· 하루 늦게 들어가면 이익이 거의 사라져요";
 
 export function guideIndicators(T) {
   const { paintLine, paintHist, paintSessionLine, hexA, mapHtf, mapHtfLive, htfOpt, tfMode } = T;
@@ -2505,6 +2510,302 @@ export function guideIndicators(T) {
       },
     },
 
+    // ── 코너스 신호 (2026-12-17): 일봉 추세 + 이틀쯤 세게 되돌린 날. 계산은 connors.js, 채점은 docs/실험기록.md §16 ──
+    connors: {
+      short: "코너스 신호",
+      pane: "price",
+      noColor: true,
+      params: [
+        { key: "split", label: "들어가기", def: "three", type: "select", options: [["three", "3번 나눠서 (0 · −1.5 · −3%)"], ["one", "한 번에"]], tip: "3번 = ① 다음 일봉 시가 · ② 1.5% · ③ 3% 불리한 곳 (같은 크기)\n채점에서는 한 번에가 평균이 더 나았어요: 잘 갈 때 ②③이 안 차서 덜 실려요" },
+        shortsParam,
+        { key: "plan", label: "계획선", def: "last", type: "select", options: [["last", "지금 판만 (끝났으면 마지막 판)"], ["all", "지난 판도"], ["off", "끄기 (화살표만)"]], tip: "진입 구간 상자 (①②③) · 손절선 (주황) · 익절 구간 상자 (+10%에 절반)\n판이 끝난 날에서 멈춰요 · ○ 이익 ✕ 손해 (수수료 뺀 뒤)" },
+        { key: "ma", label: "50일선", def: true, type: "bool", tip: "일봉 50일 이동평균\n종가가 위 + 선이 오르는 중 = 롱만 · 아래 + 내리는 중 = 숏만" },
+        { key: "table", label: "오른쪽 위 표", def: false, type: "bool", tip: "추세 · 눌림 · 할 일 · 손절 · 익절 · 지난 성적\n기본은 꺼짐: 표가 진입 · 익절 구간을 가려서요 (딱지 한 줄이 같은 말을 해요)" },
+        detailParam,
+      ],
+      color: "#e9b949",
+      make(ctx, inst) {
+        const p = inst.params;
+        const TAG = "코)";
+        const D = CN.CN_DEF;
+        const NUM = ["①", "②", "③"];
+        const steps = p.split === "one" ? CN.CN_ONE : D.steps;
+        const sides = (p.shorts ?? true) ? [1, -1] : [1];
+        const hold = ctx.info?.kind === "perp" ? D.days24 : D.daysStock; // 쉬는 날 없는 종목 12일 · 주식 거래일 8일
+        const usable = () => ctx.tf === "1D" || !isDailyTf(ctx.tf);
+        const sMa = (p.ma ?? true) ? ctx.addLine(0, { color: "#e9b949", lineWidth: 2, title: "50일선", lastValueVisible: false, priceLineVisible: false, autoscaleInfoProvider: () => null }) : null;
+        const zone = new Boxes(); // 진입 구간 · 익절 구간
+        const lv = new Levels(); // ①②③ · 손절 · 절반 익절
+        ctx.attach(zone);
+        ctx.attach(lv);
+        let last = [];
+        let H = []; // 일봉 (맨 끝은 만들어지는 중일 수 있다, 미래 봉은 뺀다)
+        let nc = 0; // 끝난 일봉 수
+        let S = null; // 끝난 일봉의 50일선 · RSI(2) · 추세 · 신호
+        let trades = [];
+        let map = null;
+        let note = "";
+        let key = "";
+        let planned = [];
+        const f = (x) => (x == null ? "—" : ctx.fmt(x));
+        const sideName = (d) => (d > 0 ? "롱" : "숏");
+        const sideColor = (d) => (d > 0 ? upColor() : downColor());
+        const pct = (x, e) => pctText(((x - e) / e) * 100, 1);
+        const nowT = () => (ctx.replaying ? ctx.replayEnd : Date.now() / 1000);
+        const dayOf = (t) => (ctx.htfKeyOf ? ctx.htfKeyOf("1D")(t) : t);
+        /** 종목 시간대의 지금 (일봉 시각 = 그 날짜 0시와 비교) */
+        const localNow = () => {
+          const t = nowT();
+          return t == null ? null : t + tzOffset(ctx.info?.dayTz ?? ctx.info?.tz ?? "UTC", t);
+        };
+        const regular = (t) => !ctx.isRegular || ctx.isRegular(t);
+        /** 차트 봉 a~z로 만든 하루 봉 */
+        function dayBar(t, a, z) {
+          let b = null;
+          for (let i = a; i <= z; i++) {
+            const x = last[i];
+            if (ctx.tf !== "1D" && !regular(x.t)) continue;
+            if (!b) b = { t, o: x.o, h: x.h, l: x.l, c: x.c };
+            else {
+              if (x.h > b.h) b.h = x.h;
+              if (x.l < b.l) b.l = x.l;
+              b.c = x.c;
+            }
+          }
+          return b;
+        }
+        /** 쓸 일봉과 끝난 일봉 수. 일봉 차트는 자기 봉, 분봉은 ctx.htf("1D"). 리플레이면 오늘 봉은 차트 봉으로 다시 묶는다 (미래 안 보게) */
+        function loadDaily(bars) {
+          let d = bars;
+          const now = localNow();
+          if (ctx.tf !== "1D") {
+            const h = ctx.htf("1D");
+            if (!h?.length) return false;
+            d = h;
+            if (now != null) {
+              const today = Math.floor(now / 86400) * 86400;
+              let cut = h.length;
+              while (cut > 0 && h[cut - 1].t > today) cut--;
+              d = cut === h.length ? h : h.slice(0, cut);
+              if (ctx.replaying) {
+                const had = d.length && d[d.length - 1].t === today ? d[d.length - 1] : null;
+                if (had) d = d.slice(0, -1);
+                let a = bars.length;
+                while (a > 0 && dayOf(bars[a - 1].t) === today) a--;
+                const t = a < bars.length ? dayBar(today, a, bars.length - 1) : null;
+                if (t) d = d.concat({ ...t, o: had?.o ?? t.o });
+              }
+            }
+          }
+          H = d;
+          nc = H.length;
+          // 하루가 끝나는 때: 24시간 종목 = 다음 날 0시 · 주식 = 정규장 끝 (실시간은 늦게 오는 시세 때문에 20분 더)
+          const end = ctx.info?.rth ? ctx.info.rth[1] + (ctx.replaying ? 0 : 1200) : 86400;
+          if (nc && now != null && H[nc - 1].t + end > now) nc--;
+          return true;
+        }
+        const firstBar = (j) => (j < H.length && map.firstOf[j] >= 0 ? map.firstOf[j] : null);
+        const lastBar = (j) => (j < H.length && map.lastOf[j] >= 0 ? map.lastOf[j] : null);
+        /** 날 j 안에서 가격 px에 처음 닿은 차트 봉 (못 찾으면 그날 마지막 봉) */
+        function touch(j, px, up) {
+          const z = lastBar(j);
+          if (z == null) return null;
+          for (let i = map.firstOf[j]; i <= z; i++) if ((ctx.tf === "1D" || regular(last[i].t)) && (up ? last[i].h >= px : last[i].l <= px)) return i;
+          return z;
+        }
+        const endBar = (r) => {
+          const x = r.exits[r.exits.length - 1];
+          return x.why === "time" ? lastBar(x.j) : touch(x.j, x.px, x.why === "tp" ? r.d > 0 : r.d < 0);
+        };
+        function paintMarks(bars) {
+          const marks = [];
+          const put = (i, above, shape, color, text, size) => i != null && marks.push({ time: ctx.time(bars[i].t), position: above ? "aboveBar" : "belowBar", shape, color, text, ...(size ? { size } : {}) });
+          for (const r of trades) {
+            const long = r.d > 0;
+            put(lastBar(r.i), !long, long ? "arrowUp" : "arrowDown", sideColor(r.d), `코 ${sideName(r.d)}`);
+            for (const x of r.fills) if (x.k) put(touch(x.j, x.px, !long), !long, "circle", ENTRY, NUM[x.k], 0.5);
+            for (const x of r.exits) if (x.why === "tp" && x.j !== r.end) put(touch(x.j, x.px, long), long, "circle", tpColor(), "½", 0.5);
+            if (r.end != null) {
+              const win = r.net > 0;
+              put(endBar(r), long === win, "circle", win ? tpColor() : STOP, win ? "○" : "✕", 0.5);
+            }
+          }
+          marks.sort((a, b) => a.time - b.time);
+          ctx.setMarkers(inst.uid, marks);
+        }
+        /** 차트에 보이는 판: 시작한 날이 차트 안 (또는 차트 첫 봉 앞에서 시작해 아직 안 끝난 것) */
+        function startBar(r) {
+          if (r.est) return last.length - 1;
+          const a = firstBar(r.j);
+          if (a != null) return a;
+          const e = r.end == null ? last.length - 1 : lastBar(r.end);
+          return H[r.j].t < dayOf(last[0].t) && e != null ? 0 : null;
+        }
+        function paintPlan() {
+          const boxes = [];
+          const segs = [];
+          const cnt = planN(p);
+          const list = cnt ? trades.map((r) => ({ r, from: startBar(r) })).filter((x) => x.from != null).slice(-cnt) : [];
+          for (const { r, from } of list) {
+            const to = r.end == null ? null : endBar(r); // 차트 밖에서 끝났으면 null = 오른쪽 끝까지
+            const live = r.end == null;
+            const text = live || list.length === 1; // 지난 판도 볼 때 끝난 판은 글자 없이 (②③ · ½ · ○ ✕ 표시가 대신)
+            const deep = r.P[r.P.length - 1];
+            if (r.P.length > 1) boxes.push({ from, to, hi: Math.max(r.e, deep), lo: Math.min(r.e, deep), color: ENTRY, label: "" });
+            boxes.push({ from, to, hi: Math.max(r.e, r.tp), lo: Math.min(r.e, r.tp), color: tpColor(), label: "" });
+            r.P.forEach((px, k) => {
+              const on = r.fills.some((x) => x.k === k);
+              const off = !on && (r.end != null || r.took); // 안 차고 끝난 칸
+              segs.push({ from, to, price: px, color: off ? hexA(ENTRY, 0.4) : ENTRY, width: k ? 1 : 2, dash: !on, nudge: true, label: !text ? "" : `${NUM[k]} 진입 ${f(px)}${k ? ` (${pct(px, r.e)})` : r.est ? " (다음 일봉 시가)" : ""}${off ? " 안 참" : live && !on && !r.est ? " 대기" : ""}` });
+            });
+            segs.push({ from, to, price: r.stop, color: STOP, width: 2, dash: true, nudge: true, label: text ? `손절 ${f(r.stop)} (${pct(r.stop, r.e)}) 전부` : "" });
+            segs.push({ from, to, price: r.tp, color: tpColor(), width: 2, dash: !r.took, nudge: true, label: text ? `익절 ${f(r.tp)} (${pct(r.tp, r.e)}) 절반 · 나머지 ${hold}일째` : "" });
+          }
+          zone.setData(boxes);
+          lv.setData(segs);
+        }
+        function clearAll() {
+          S = null;
+          trades = [];
+          planned = [];
+          key = "";
+          sMa?.setData([]);
+          zone.setData([]);
+          lv.setData([]);
+          ctx.setMarkers(inst.uid, []);
+        }
+        /** 차트 봉 i에서 본 것 (미래 안 봄): k = 끝난 마지막 일봉, r = 그때의 마지막 판 */
+        function viewAt(i) {
+          if (!S || !map || !last[i]) return null;
+          const j = map.idx[i];
+          if (j < 0) return null;
+          const now = i >= last.length - 1 && j === H.length - 1;
+          const n = now ? nc : j < nc && map.lastOf[j] === i ? j + 1 : j;
+          const k = n - 1;
+          if (k < 0) return null;
+          let r = null;
+          for (const x of trades) if (x.i <= k) r = x;
+          if (r && !now) {
+            const part = n === j ? dayBar(H[j].t, map.firstOf[j], i) : null;
+            const arr = H.slice(0, n);
+            if (part) arr.push(part);
+            r = CN.runTrade(arr, r.i, r.d, { steps, hold, closed: n });
+          }
+          return { k, r, trend: S.trend[k], rsi: S.rsi[k], ready: S.ma[k] != null && k >= D.ma + D.slope - 1 };
+        }
+        const WHY = { sl: "손절", tp: "익절", time: "날짜 정리" };
+        const filled = (r) => (r.P.length > 1 ? `${r.fills.map((x) => NUM[x.k]).join("")} 참` : "들어감");
+        const trendText = (v) => (!v.ready ? "일봉이 55개는 있어야 해요" : v.trend > 0 ? "▲ 오름 (50일선 위 · 선도 오름)" : v.trend < 0 ? "▼ 내림 (50일선 아래 · 선도 내림)" : "애매 (50일선과 방향이 안 맞음)");
+        const waitText = (v) =>
+          !v.ready ? trendText(v)
+          : v.trend > 0 ? `오름 추세 · 세게 눌리면 롱 (RSI2 지금 ${v.rsi.toFixed(0)} → ${D.lo} 아래)`
+          : v.trend < 0 ? (sides.length > 1 ? `내림 추세 · 세게 튀면 숏 (RSI2 지금 ${v.rsi.toFixed(0)} → ${D.hi} 위)` : "내림 추세 · 롱은 쉬어요 (숏 신호 꺼짐)")
+          : "추세가 애매해서 쉬어요";
+        /** 딱지: 후보 = 신호가 막 떠서 아직 ① 전이거나 ① 들어간 첫날. 그 뒤는 들고 있는 중 */
+        function verdict(v) {
+          if (!v) return { kind: "rest", why: note || "—" };
+          const r = v.r;
+          if (r && r.end == null) {
+            const kind = r.d > 0 ? "long" : "short";
+            const ar = r.d > 0 ? "▲" : "▼";
+            if (r.est) return { kind, text: `${ar} ${sideName(r.d)} 후보`, why: `방금 일봉에서 신호 · 다음 일봉 시가에 ① · 손절 ${pct(r.stop, r.e)} · 익절 ${pct(r.tp, r.e)} 절반` };
+            const base = `${filled(r)} · 평단 ${f(r.avg)} · 손절 ${f(r.stop)} · ${r.took ? "절반 익절함" : `익절 ${f(r.tp)}`}`;
+            if (r.days <= 1) return { kind, text: `${ar} ${sideName(r.d)} 후보 · 첫날`, why: base };
+            return { kind, text: `${ar} ${sideName(r.d)} 들고 있는 중 ${r.days}/${hold}일`, why: `${base} · 새로 들어가긴 늦었어요` };
+          }
+          let why = waitText(v);
+          if (r && v.k - r.end < FRESH) why = `방금 ${sideName(r.d)} 판은 ${WHY[r.exits[r.exits.length - 1].why]}로 끝 (${sgn(r.net)}) · ${why}`;
+          return { kind: "rest", why };
+        }
+        const statsAt = (v) => CN.stats(trades.filter((r) => r.end != null && r.end <= v.k));
+        const statShort = (v) => {
+          const s = statsAt(v);
+          return s.n ? `○${s.win} ✕${s.lose} · 평균 ${sgn(s.mean)}${s.n < 20 ? " (표본 적음)" : ""}` : "";
+        };
+        return {
+          series: [sMa].filter(Boolean),
+          prims: [zone, lv],
+          tag: TAG,
+          signals: () => planned,
+          render(bars, from) {
+            last = bars;
+            note = !usable() ? "일봉과 그보다 작은 봉에서만 나와요" : "";
+            if (note || !bars.length || !loadDaily(bars)) {
+              note ||= "일봉 읽는 중";
+              if (S) clearAll();
+              return;
+            }
+            const k1 = [H.length, H[0]?.t, nc, H[nc - 1]?.t, H[nc - 1]?.c, bars[0].t].join("|");
+            const fresh = !S || !from || k1 !== key || !map;
+            if (fresh) S = CN.series(H.slice(0, nc));
+            if (fresh || map.idx.length !== bars.length) map = VR.bucketMap(bars, H, ctx.tf === "1D" ? undefined : dayOf);
+            const opt = { steps, hold, closed: nc };
+            let redo = fresh;
+            if (fresh) {
+              key = k1;
+              trades = CN.findTrades(H, S.sig, { ...opt, sides });
+              if (sMa) paintLine(sMa, bars, VR.stepValues(map, S.ma, nc - 1), ctx.time, 0);
+            } else {
+              if (sMa) paintLine(sMa, bars, VR.stepValues(map, S.ma, nc - 1), ctx.time, from);
+              // 만들어지는 일봉이 움직일 때는 안 끝난 마지막 판만 다시 본다
+              const r = trades[trades.length - 1];
+              if (r && (r.end == null || r.end >= nc)) {
+                const x = CN.runTrade(H, r.i, r.d, opt);
+                redo = [x.e, x.fills.length, x.exits.length].join() !== [r.e, r.fills.length, r.exits.length].join();
+                trades[trades.length - 1] = x;
+              }
+            }
+            if (!redo) return;
+            paintMarks(bars);
+            paintPlan();
+            planned = trades
+              .map((r) => ({ r, i: lastBar(r.i) }))
+              .filter((x) => x.i != null)
+              .map(({ r, i }) => ({ i, short: r.d < 0, entry: r.e, stop: r.stop, targets: [{ label: "절반 익절", price: r.tp }], tag: TAG }));
+          },
+          legend(i) {
+            if (!last[i]) return [{ label: "코너스 신호", value: "—", color: MUTE }];
+            const v = viewAt(i);
+            const items = v
+              ? [
+                  { label: "50일선", value: f(S.ma[v.k]), color: "#e9b949" },
+                  { label: "추세", value: trendText(v), color: v.trend ? sideColor(v.trend) : MUTE },
+                  { label: "RSI(2)", value: v.rsi == null ? "—" : v.rsi.toFixed(1), color: "#c9ced6" },
+                ]
+              : [];
+            const st = v ? statShort(v) : "";
+            return withBadge(p, TAG, verdict(v), items, st ? ` · 지난 신호 ${st}` : "");
+          },
+          panel(i) {
+            if (!p.table || !last[i]) return null;
+            const v = viewAt(i);
+            const b = verdict(v);
+            const rows = [];
+            if (!v) rows.push({ label: "할 일", value: b.why, color: MUTE });
+            else {
+              const r = v.r && v.r.end == null ? v.r : null;
+              rows.push(
+                { label: "추세", value: trendText(v), color: v.trend ? sideColor(v.trend) : MUTE, bold: true, tip: "끝난 일봉 종가와 50일선 · 50일선이 5일 전보다 위인지 아래인지\n오름이면 롱만, 내림이면 숏만 봐요" },
+                { label: "눌림", value: v.rsi == null ? "—" : `RSI(2) ${v.rsi.toFixed(0)} (롱 ${D.lo} 아래 · 숏 ${D.hi} 위)`, color: "#c9ced6", tip: "최근 이틀쯤의 오르내림을 0~100으로 잰 값\n0에 가까우면 세게 빠진 것, 100에 가까우면 세게 튄 것" },
+                { label: "할 일", value: b.text ?? "쉼", color: b.kind === "rest" ? MUTE : sideColor(b.kind === "long" ? 1 : -1), bold: true, tip: b.why }
+              );
+              if (r) {
+                rows.push({ label: "진입", value: r.P.map((_, k) => `${NUM[k]} ${r.fills.some((x) => x.k === k) ? "✓" : r.took ? "취소" : r.est ? "예정" : "대기"}`).join(" · "), color: ENTRY, tip: "① 다음 일봉 시가 · ② ①에서 1.5% · ③ 3% 불리한 곳 (같은 크기)\n✓ = 들어감 · 대기 = 그 가격에 닿으면 · 예정 = 다음 일봉이 열리면" });
+                rows.push(
+                  { label: "손절", value: `${f(r.stop)} (${pct(r.stop, r.e)}) 전부`, color: STOP, tip: "①에서 5% 불리한 곳에 닿으면 전부 정리" },
+                  { label: "익절", value: `${f(r.tp)} (${pct(r.tp, r.e)}) ${r.took ? "절반 정리함" : "절반"}`, color: tpColor(), tip: `①에서 10% 이익이면 절반 정리 (안 찬 칸은 취소)\n나머지 절반은 ${hold}일째 일봉 종가에 정리` },
+                  { label: "남은 날", value: r.est ? `${hold}일` : `${Math.max(0, hold - r.days)}일 (지금 ${r.days}일째)`, color: "#c9ced6" }
+                );
+              }
+              const st = statShort(v);
+              if (st) rows.push({ label: "지난 신호", value: st, color: "#c9ced6", tip: CN_SCORE });
+            }
+            return { title: "코너스 신호", sub: "일봉 · 며칠 들고 가기", rows, summary: b.kind === "rest" ? `쉼 · ${b.why}` : `${b.text} · ${v.r.est ? "다음 일봉 시가에 ①" : v.r.days <= 1 ? filled(v.r) : "새로 들어가긴 늦었어요"}`, sumTip: "끝난 일봉 기준 (사라 · 팔아라가 아니에요)", foot: "끝난 일봉으로만 · 수수료 0.1% 뺀 뒤 · 참고용" };
+          },
+        };
+      },
+    },
+
     // ── 공통 1. 손익 계획선 ──
     rplan: {
       short: "계획선",
@@ -3187,4 +3488,4 @@ export function guideIndicators(T) {
 }
 
 /** 지표 창 순서 (맨 위에 모아서 보여 준다) */
-export const GUIDE_ORDER = ["rplan", "regime", "sixma", "pull20", "setup50", "pistol", "lshape", "vwapswing", "barread", "autofib", "hlpct", "nanyotti", "wonyotti", "wanbro", "cycleset", "vwrot", "ichimoku"];
+export const GUIDE_ORDER = ["rplan", "regime", "sixma", "pull20", "setup50", "pistol", "lshape", "vwapswing", "barread", "autofib", "hlpct", "nanyotti", "wonyotti", "wanbro", "cycleset", "vwrot", "ichimoku", "connors"];

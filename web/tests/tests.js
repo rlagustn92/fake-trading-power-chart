@@ -300,7 +300,7 @@ check("XIRR: 1년 뒤 10% → 10%", xirr([[0, -1000], [365 * day, 1100]]), 0.1, 
       }
       if (bad.length) console.warn("[시험] 매매 방식 지표", bad);
       check(`매매 방식 지표 9개: 5분봉·일봉에서 오류 없이 그려지고 범례가 나온다${bad.length ? ` — ${bad.join(" / ")}` : ""}`, bad.length, 0);
-      check("매매 방식 지표 17개 (0.28.0 나뇨띠 지표 · 0.32.0 고점·저점 % · 0.41.0 워뇨띠 지표 · 0.56.0 완브로 지표 · 0.61.0 순환매 세트 · 0.63.0 거가중 순환매 · 0.64.0 일목균형표 포함): 설명서(쓰는 봉·보는 법)가 있고 지표 창 맨 위에 나온다", [GUIDE_ORDER.length, GUIDE_ORDER.filter((id) => EXPLAIN[id]?.one && /\[/.test(EXPLAIN[id].read)).length, yes(ORDER.slice(0, GUIDE_ORDER.length).join() === GUIDE_ORDER.join())], [17, 17, 1]);
+      check("매매 방식 지표 18개 (0.28.0 나뇨띠 지표 · 0.32.0 고점·저점 % · 0.41.0 워뇨띠 지표 · 0.56.0 완브로 지표 · 0.61.0 순환매 세트 · 0.63.0 거가중 순환매 · 0.64.0 일목균형표 · 코너스 신호 포함): 설명서(쓰는 봉·보는 법)가 있고 지표 창 맨 위에 나온다", [GUIDE_ORDER.length, GUIDE_ORDER.filter((id) => EXPLAIN[id]?.one && /\[/.test(EXPLAIN[id].read)).length, yes(ORDER.slice(0, GUIDE_ORDER.length).join() === GUIDE_ORDER.join())], [18, 18, 1]);
       // 0.22.0 딱지: 신호를 내는 지표는 범례가 '롱 후보·숏 후보·쉼' 한 줄로 시작하고, 기본은 그 한 줄뿐 (자세한 글자는 설정에서)
       const SIG = ["regime", "sixma", "pull20", "setup50", "pistol", "lshape", "vwapswing", "barread"];
       const badgeOf = (id, detail) => {
@@ -3090,6 +3090,156 @@ section("일목균형표 (0.64.0)");
   }
 }
 
+// ── 코너스 신호 (2026-12-17): 일봉 추세 + 이틀쯤 세게 되돌린 날 · 3번 나눠 들어가기 · 손절 · 익절 ──
+section("코너스 신호 — 계산 · 지표");
+{
+  const CN = await import("../indicators/connors.js");
+  const D = 86400;
+  const same = (name, a, b) => check(name, JSON.stringify(a) === JSON.stringify(b) ? 1 : 0, 1);
+  const B = (i, o, h, l, c) => ({ t: i * D, o, h, l, c, v: 1 });
+
+  // 채점 코드(파이썬 split3.py)와 같은 셈: 같은 가짜 봉 3,000개 (tools/research/2026-12-swing10/app_check.py)
+  const fake = (n = 3000, seed = 7) => {
+    let x = seed;
+    const u = () => (x = (x * 48271) % 2147483647) / 2147483647;
+    const out = [];
+    let p = 100;
+    for (let i = 0; i < n; i++) {
+      const o = p * (1 + (u() - 0.5) * 0.01);
+      const c = o * (1 + (u() - 0.5) * 0.08 + (Math.floor(i / 200) % 2 === 0 ? 0.004 : -0.004));
+      const h = Math.max(o, c) * (1 + u() * 0.02);
+      const l = Math.min(o, c) * (1 - u() * 0.02);
+      out.push(B(i, o, h, l, c));
+      p = c;
+    }
+    return out;
+  };
+  const fb = fake();
+  const S = CN.series(fb);
+  const sum = (steps, hold) => {
+    const a = CN.findTrades(fb, S.sig, { steps, hold }).filter((r) => r.j + hold <= fb.length);
+    const add = (g) => a.reduce((s, r) => s + g(r), 0);
+    return [a.length, a.filter((r) => r.d > 0).length, +add((r) => r.gross).toFixed(5), +add((r) => r.q).toFixed(5), add((r) => r.end), a.slice(0, 3).map((r) => r.i).join()];
+  };
+  same("채점 코드와 같은 셈: 3번 나눠서 · 12일 (판 77 · 합 79.47379)", sum(CN.CN_DEF.steps, 12), [77, 34, 79.47379, 61.33333, 119675, "75,94,109"]);
+  same("채점 코드와 같은 셈: 한 번에 · 12일", sum(CN.CN_ONE, 12), [77, 34, 135.45842, 77, 119675, "75,94,109"]);
+  same("채점 코드와 같은 셈: 3번 나눠서 · 주식 8일", sum(CN.CN_DEF.steps, 8), [86, 40, 96.33319, 65.33333, 133818, "75,94,109"]);
+  same("채점 코드와 같은 셈: 한 번에 · 주식 8일", sum(CN.CN_ONE, 8), [86, 40, 160.76499, 86, 133818, "75,94,109"]);
+  same("미래 금지: 봉을 앞에서 자른 것 = 전체에서 그때까지의 신호 · 50일선", [300, 777, 1500, 2222].filter((n) => { const c = CN.series(fb.slice(0, n)); return JSON.stringify(c.sig) !== JSON.stringify(S.sig.slice(0, n)) || JSON.stringify(c.ma) !== JSON.stringify(S.ma.slice(0, n)); }), []);
+
+  // 손으로: 봉 0 신호 → 봉 1 시가 100
+  const flat = (i) => B(i, 100, 100.5, 99.5, 100);
+  const run = (rows, d, o) => CN.runTrade([flat(0), ...rows.map((r, k) => B(k + 1, ...r))], 0, d, o);
+  const L = CN.levels(100, 1);
+  same("칸 · 손절 · 익절: 롱 100이면 ① 100 ② 98.5 ③ 97 · 손절 95 · 절반 익절 110, 숏은 거울", [L.P.map((x) => +x.toFixed(6)), L.stop, +L.tp.toFixed(6), CN.levels(100, -1).P.map((x) => +x.toFixed(6)), CN.levels(100, -1).stop, CN.levels(100, -1).tp], [[100, 98.5, 97], 95, 110, [100, 101.5, 103], 105, 90]);
+  const w = run([], 1);
+  same("아직 다음 날이 없으면: 신호 날 종가로 어림 · 안 들어감", [w.est, w.e, w.fills.length, w.end], [true, 100, 0, null]);
+  const r1 = run([[100, 101, 98, 99], [99, 99.5, 96.8, 97], [97, 97.5, 94, 94.5]], 1);
+  same("②③ 차고 손절 95에 전부", [r1.fills.map((x) => [x.k, x.j, +x.px.toFixed(6)]), r1.exits.map((x) => [x.j, x.px, x.why]), r1.end, +r1.avg.toFixed(6)], [[[0, 1, 100], [1, 1, 98.5], [2, 2, 97]], [[3, 95, "sl"]], 3, 98.5]);
+  check("그 판 손익: (95 ÷ 98.5 − 1) = −3.5533 % · 수수료 0.1 % 뺀 뒤 −3.6533 %", [r1.gross, r1.net], [-3.553299, -3.653299], 1e-5);
+  const r2 = run([[100, 111, 99, 108], [108, 109, 98, 99], [99, 103, 98.9, 102]], 1, { hold: 3 });
+  same("익절 110에 절반 → 안 찬 칸 취소 (다음 날 98까지 내려도 ② 안 참) → 3일째 종가 102에 나머지", [r2.fills.length, r2.exits.map((x) => [x.j, +x.px.toFixed(6), +x.w.toFixed(6), x.why])], [1, [[1, 110, 0.5, "tp"], [3, 102, 0.5, "time"]]]);
+  check("그 판 손익: 크기 1/3 × (10 + 2) ÷ 2 = +2 %", r2.gross, 2, 1e-9);
+  const r3 = run([[100, 112, 94, 100]], 1);
+  same("한 봉에서 손절 · 익절 다 닿으면 손절", r3.exits.map((x) => x.why), ["sl"]);
+  const r4 = run([[100, 101, 99, 100], [90, 92, 88, 91]], 1);
+  same("갭으로 손절 아래에서 열리면 그 시가 (90)에 정리", r4.exits.map((x) => [x.px, x.why]), [[90, "sl"]]);
+  const r5 = run([[100, 101, 99, 100], [100, 101, 99, 100]], 1, { hold: 2, closed: 2 });
+  same("마지막 날 봉이 아직 안 끝났으면 정리하지 않음", [r5.end, r5.days], [null, 2]);
+  const m = (r) => r.map((x) => [200 - x[0], 200 - x[2], 200 - x[1], 200 - x[3]]);
+  const s1 = run(m([[100, 101, 98, 99], [99, 99.5, 96.8, 97], [97, 97.5, 94, 94.5]]), -1);
+  same("숏은 거울: 101.5 · 103에서 더 들어가고 105에 손절", [s1.fills.map((x) => +x.px.toFixed(6)), s1.exits[0].px, s1.exits[0].why], [[100, 101.5, 103], 105, "sl"]);
+
+  // 지표: 일봉 차트 = 1시간봉 차트 = 같은 판, 리플레이는 미래 안 봄
+  const { INDICATORS: IND, ORDER: ORD } = await import("../indicators/index.js");
+  const { GUIDE_ORDER } = await import("../indicators/guides.js");
+  const { EXPLAIN: EXP } = await import("../indicators/explain.js");
+  same("코너스 신호 지표: 가격 창 · 일목균형표 뒤 · 설명 있음 · 3번 나눠서 · 지금 판만 · 숏도 · 표는 꺼짐", [IND.connors?.pane, GUIDE_ORDER.indexOf("connors") === GUIDE_ORDER.indexOf("ichimoku") + 1, ORD.includes("connors"), EXP.connors?.name, ...["split", "plan", "shorts", "table"].map((k) => IND.connors.params.find((x) => x.key === k).def)], ["price", true, true, "코너스 신호", "three", "last", true, false]);
+  const day = fb.slice(0, 400);
+  // 하루 봉 하나 → 1시간봉 24개: 시가 → 저가 → 고가 → 종가 (직선)
+  const hours = day.flatMap((b) => {
+    const pts = [b.o, b.l, b.h, b.c];
+    const at = (x) => { const k = Math.min(2, Math.floor(x * 3)); return pts[k] + (pts[k + 1] - pts[k]) * (x * 3 - k); };
+    return Array.from({ length: 24 }, (_, k) => { const o = k ? at(k / 24) : b.o; const c = k === 23 ? b.c : at((k + 1) / 24); const v = [o, c, ...(k === 7 ? [b.l] : []), ...(k === 8 ? [b.l] : []), ...(k === 15 ? [b.h] : []), ...(k === 16 ? [b.h] : [])]; return { t: b.t + k * 3600, o, c, h: Math.max(...v), l: Math.min(...v), v: 1 }; });
+  });
+  const mk = () => ({ data: [], setData(d) { this.data = d; }, update(pt) { this.data.push(pt); }, createPriceLine() {}, applyOptions() {} });
+  const mkCtx = (tf, o = {}) => ({ tf, decimals: 2, replaying: false, replayEnd: null, info: { kind: "perp", tz: "UTC", dayTz: "UTC", rth: null, volume: true }, time: (t) => t, tfName: (t) => `${t}봉`, fmt: (v) => (v == null ? "—" : v.toFixed(2)), addLine: mk, addHist: mk, newPane: () => 1, attach() {}, setMarkers() {}, htf: (t) => (t === "1D" ? day : null), htfKeyOf: () => (x) => Math.floor(x / D) * D, isRegular: () => true, ...o });
+  const params = (o) => ({ uid: "cn", id: "connors", params: { ...Object.fromEntries(IND.connors.params.map((x) => [x.key, x.def])), ...o } });
+  const make = (tf, o, p) => IND.connors.make(mkCtx(tf, o), params(p));
+  let mD = {};
+  let mH = {};
+  const hD = make("1D", { setMarkers: (k, x) => (mD[k] = x) }, { plan: "all" });
+  const hH = make("1h", { setMarkers: (k, x) => (mH[k] = x) }, { plan: "all" });
+  hD.render(day, 0);
+  hH.render(hours, 0);
+  const sigOf = (h, bars) => h.signals().map((e) => [Math.floor(bars[e.i].t / D), e.short, +e.entry.toFixed(6), +e.stop.toFixed(6), +e.targets[0].price.toFixed(6)]);
+  same("일봉 차트와 1시간봉 차트가 같은 판 (신호 날 · 방향 · 진입 · 손절 · 익절)", sigOf(hD, day), sigOf(hH, hours));
+  const txt = (x) => x.cn.map((k) => k.text).sort().join();
+  same("표시(화살표 · ②③ · ½ · ○ ✕)도 같은 개수 · 신호가 3개 넘게 있음", [txt(mD) === txt(mH), hD.signals().length > 3], [true, true]);
+  same("1시간봉 차트의 신호 봉 = 그날 마지막 1시간봉", hH.signals().every((e) => hours[e.i].t % D === 23 * 3600), true);
+  // 그리기: 열려 있는 판 (또는 마지막 판) 하나에 진입 구간 + 익절 구간 상자 2개, 선 5개 (①②③ · 손절 · 익절)
+  const one = make("1D");
+  one.render(day, 0);
+  same("지금 판만: 상자 2개 (진입 구간 · 익절 구간) · 선 5개 (①②③ · 손절 · 절반 익절)", [one.prims[0].boxes.length, one.prims[1].segs.length], [2, 5]);
+  const o1 = make("1D", {}, { split: "one" });
+  o1.render(day, 0);
+  same("한 번에: 익절 구간 상자만 · 선 3개", [o1.prims[0].boxes.length, o1.prims[1].segs.length], [1, 3]);
+  const o0 = make("1D", {}, { plan: "off" });
+  o0.render(day, 0);
+  same("계획선 끄기: 상자 · 선 없음, 신호는 그대로", [o0.prims[0].boxes.length, o0.prims[1].segs.length, o0.signals().length], [0, 0, hD.signals().length]);
+  const ls = make("1D", {}, { shorts: false });
+  ls.render(day, 0);
+  same("숏 신호 끄면 숏 없음", ls.signals().filter((e) => e.short).length, 0);
+  const sg = hD.signals().map((e) => e.i);
+  const view = (h, i) => { const a = h.legend(i)[0]; return [a.badge, a.label, a.value]; };
+  // 리플레이: htf가 미래 일봉을 통째로 줘도 그 시각까지의 것만 준 것과 같다 · 옛 봉을 가리킨 글자도 그때 것
+  const diffs = [];
+  for (const k of [sg[1], sg[1] + 1, sg[1] + 3, sg[2], sg[2] + 2, 333]) for (const hr of [0, 5, 13, 23]) {
+    const i = k * 24 + hr;
+    const T = hours[i].t + 3600;
+    const cutH = hours.slice(0, i + 1);
+    const part = { ...day[k], h: Math.max(...cutH.slice(k * 24).map((b) => b.h)), l: Math.min(...cutH.slice(k * 24).map((b) => b.l)), c: hours[i].c };
+    const a = make("1h", { replaying: true, replayEnd: T }, { table: true });
+    const b = make("1h", { replaying: true, replayEnd: T, htf: () => [...day.slice(0, k), part] }, { table: true });
+    a.render(cutH, 0);
+    b.render(cutH, 0);
+    const s = (h) => JSON.stringify([h.legend(i), h.panel(i), h.signals(), h.prims[0].boxes, h.prims[1].segs]);
+    if (s(a) !== s(b)) diffs.push(`미래 ${k}일 ${hr}시`);
+    if (JSON.stringify(view(a, i)) !== JSON.stringify(view(hH, i))) diffs.push(`가리킴 ${k}일 ${hr}시: ${view(a, i)} ≠ ${view(hH, i)}`);
+  }
+  same(`리플레이: 미래 일봉을 줘도 안 씀 · 옛 봉을 가리킨 딱지 = 그때 리플레이한 딱지 (24곳)${diffs.length ? ` — ${diffs.slice(0, 3).join(" / ")}` : ""}`, diffs, []);
+  const rp = make("1D", { replaying: true, replayEnd: (sg[1] + 1) * D });
+  rp.render(day.slice(0, sg[1] + 1), 0);
+  same("신호가 막 끝난 봉에서: 후보 딱지 · 그 봉이 신호 목록 끝 (⏩ 멈춤)", [/후보/.test(rp.legend(sg[1])[0].label), rp.signals().at(-1).i === sg[1], rp.legend(sg[1])[0].badge !== "rest"], [true, true, true]);
+  // 봉이 하나씩 늘고 마지막 봉이 움직여도 처음부터 그린 것과 같다
+  const live = make("1h", { replaying: true });
+  const st = (h, i) => JSON.stringify([h.legend(i), h.signals(), h.prims[0].boxes, h.prims[1].segs]);
+  const bad = [];
+  let cfgEnd = 0;
+  const lc = mkCtx("1h", { replaying: true });
+  Object.defineProperty(lc, "replayEnd", { get: () => cfgEnd });
+  const lh = IND.connors.make(lc, params());
+  for (let i = (sg[1] - 1) * 24; i < (sg[1] + 5) * 24; i++) {
+    cfgEnd = hours[i].t + 3600;
+    const bars = hours.slice(0, i + 1);
+    lh.render(bars, i === (sg[1] - 1) * 24 ? 0 : i);
+    const full = make("1h", { replaying: true, replayEnd: cfgEnd });
+    full.render(bars, 0);
+    if (st(lh, i) !== st(full, i)) bad.push(i);
+  }
+  same("한 봉씩 흘려도 처음부터 그린 것과 같음 (144봉)", bad, []);
+  const wk = make("1W");
+  wk.render(day, 0);
+  same("주봉 이상: 안내만 · 신호 없음", [wk.legend(10)[0].badge, wk.signals().length], ["rest", 0]);
+  // 주식: 정규장이 끝나면 그날 일봉이 끝난 것 (다음 날 0시까지 안 기다림)
+  const kr = { kind: "kr", tz: "Asia/Seoul", dayTz: "Asia/Seoul", rth: [9 * 3600, 15.5 * 3600], volume: true };
+  const kd = day.slice(0, sg[1] + 1);
+  const krAt = (sec) => { const h = make("1D", { info: kr, replaying: true, replayEnd: kd.at(-1).t + sec - 9 * 3600 }); h.render(kd, 0); return h.signals().at(-1)?.i === sg[1]; };
+  same("국내 주식: 15:29엔 아직 · 15:30에 신호 (그날 밤에 다음 시가 준비)", [krAt(15.5 * 3600 - 60), krAt(15.5 * 3600)], [false, true]);
+  const all = JSON.stringify(EXP.connors) + JSON.stringify(IND.connors.params);
+  same("설명에 성적 · 한계가 있고 주소는 없음", [/34종목/.test(all), /보류/.test(all), /https?:/.test(all)], [true, true, false]);
+}
+
 // ── 주식 분할 (0.43.0): 24h 선물은 거래소에서 실제로 끊긴 시각에 맞춰 나누고, 그 시각이 든 봉은 쪼갠 봉으로 다시 만든다 ──
 section("주식 분할 — 24h 선물 · 분할 기록 (0.43.0)");
 {
@@ -4207,7 +4357,7 @@ section("분위기 카드 (0.62.0)");
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {
-  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/combo", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "flow/kis", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/cycle", "indicators/explain", "indicators/guides", "indicators/ichimoku", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/vwrot", "indicators/wanbro", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/kis", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/fillbox", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "trade/posbar", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse", "liqmap/calc", "liqmap/hl", "liqmap/hub", "liqmap/markets", "liqmap/panel", "liqmap/view", "mood/calc", "mood/events", "mood/panel"];
+  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/combo", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "flow/kis", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/cycle", "indicators/explain", "indicators/guides", "indicators/connors", "indicators/ichimoku", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/vwrot", "indicators/wanbro", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/kis", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/fillbox", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "trade/posbar", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse", "liqmap/calc", "liqmap/hl", "liqmap/hub", "liqmap/markets", "liqmap/panel", "liqmap/view", "mood/calc", "mood/events", "mood/panel"];
   const broken = [];
   for (const m of MODULES) {
     try {
