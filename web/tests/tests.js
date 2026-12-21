@@ -2270,6 +2270,61 @@ section("조건 검색 📦 박스 (0.58.0)");
   check("박스 조건 설명", condText({ cond: "box", tf: "15m", boxMin: 12, boxWithin: 1 }) === "15분봉 · 📦 박스 (최소 폭 12봉) · 방금 끝난 봉" ? 1 : 0, 1);
 }
 
+// ── 🔎 🕯 변곡 캔들 (0.73.0): 최근 최고·최저를 찍은 몸통 작은 봉, 끝난 봉만, 꼬리 끝이 깨지면 빠짐 ──
+section("조건 검색 🕯 변곡 캔들 (0.73.0)");
+{
+  const { turnState, closedCount, lastFullDay, condText, TURN_DEF, TURN_TFS } = await import("../core/scan.js");
+  const { describe } = await import("../core/symbols.js");
+  const DAY = 86400;
+  const D = 20000 * DAY;
+  // [시, 고, 저, 종] 목록 → 봉. 바탕 = 몸통 큰 봉 20개가 100 → 119로 오른다 (고가 = 종가 + 0.1)
+  const mk = (list) => list.map(([o, h, l, c], i) => ({ t: D + i * DAY, o, h, l, c, v: 1 }));
+  const up = Array.from({ length: 20 }, (_, i) => [100 + i, 101.1 + i, 99.9 + i, 101 + i]);
+  const dn = Array.from({ length: 20 }, (_, i) => [140 - i, 140.1 - i, 138.9 - i, 139 - i]);
+  const enc = (r) => (r ? [r.hit ? 1 : 0, r.side === "top" ? 1 : r.side === "bottom" ? -1 : 0, r.ago ?? -1] : [-9]);
+  const O = { n: 20, within: 5 };
+  const star = [120, 130, 119.5, 121]; // 윗꼬리 9 ÷ 10.5, 몸통 1 ÷ 10.5
+  const a = turnState(mk([...up, star]), O);
+  check("오르던 끝 긴 윗꼬리 → 꼭대기 · 방금 끝난 봉", enc(a), [1, 1, 0]);
+  check("꼬리 끝 = 고가 · 꼬리 · 몸통 비율 · 지금 가격에서 거리", [a.tip, a.tail, a.body, a.dist], [130, 9 / 10.5, 1 / 10.5, (130 / 121 - 1) * 100]);
+  const ham = [120, 120.5, 110, 119];
+  const b = turnState(mk([...dn, ham]), O);
+  check("내리던 끝 긴 아랫꼬리 → 바닥, 꼬리 끝 = 저가", [...enc(b), b.tip, b.tail], [1, -1, 0, 110, 9 / 10.5]);
+  check("도지(위아래 꼬리)도 최고가를 찍었으면 걸림", enc(turnState(mk([...up, [122, 125, 119, 122.1]]), O)), [1, 1, 0]);
+  check("같은 모양이라도 최고 · 최저가 아니면 안 걸림", enc(turnState(mk([...up, [110, 115, 109.5, 110.5]]), O)), [0, 0, -1]);
+  check("몸통이 봉의 30%를 넘으면 안 걸림 · 딱 30%는 걸림", [enc(turnState(mk([...up, [120, 130, 120, 123.1]]), O))[0], enc(turnState(mk([...up, [120, 130, 120, 123]]), O))[0]], [0, 1]);
+  check("시고저종이 같은 봉(거래 정지 · 시세만 있는 봉)은 안 봄", enc(turnState(mk([...up, [130, 130, 130, 130]]), O)), [0, 0, -1]);
+  // 최근 5봉: 4봉 전은 걸리고 5봉 전은 안 걸린다 (뒤 봉은 꼬리 끝 아래)
+  const rest = (k) => Array.from({ length: k }, () => [121, 122, 118, 118.5]);
+  check("4봉 전까지 걸림 · 5봉 전은 안 걸림", [...enc(turnState(mk([...up, star, ...rest(4)]), O)), enc(turnState(mk([...up, star, ...rest(5)]), O))[0]], [1, 1, 4, 0]);
+  const br = turnState(mk([...up, star, [121, 130.5, 120.9, 130.4]]), O);
+  check("뒤 봉이 꼬리 끝을 넘으면 빠지고 broken에 남음 · 같은 값까지는 안 깨진 것", [...enc(br), br.broken.tip, enc(turnState(mk([...up, star, [121, 130, 120.9, 129.9]]), O))[0]], [0, 0, -1, 130, 1]);
+  // 만드는 중인 봉: 모양은 안 보고, 꼬리 끝을 깼는지와 지금 가격에만 쓴다
+  check("만드는 중인 봉의 모양은 안 봄", enc(turnState(mk([...up, star]), { ...O, closed: 20 })), [0, 0, -1]);
+  const f = turnState(mk([...up, star, [121, 131, 120, 125]]), { ...O, closed: 21 });
+  check("만드는 중인 봉이 꼬리 끝을 넘으면 깨진 것 · 지금 가격은 그 봉 종가", [f.hit ? 1 : 0, f.broken.tip, f.close], [0, 130, 125]);
+  // 여럿이면 꼬리가 긴 것: 앞의 긴 꼬리(고가 130)는 아직 안 깨졌고, 뒤는 고가가 같은 도지
+  const two = turnState(mk([...up, star, [125, 130, 121, 125.5]]), O);
+  check("한 종목에 여럿이면 꼬리가 가장 긴 것", [two.ago, two.tail], [1, 9 / 10.5]);
+  check("끝난 봉이 모자라면 null", enc(turnState(mk(up.slice(0, 19)), O)), [-9]);
+
+  // 끝난 봉 세기: 2026-12-14(월) ~ 12-21(월). 주봉은 월요일 날짜로 적는다
+  const day = (d) => Date.UTC(2026, 11, d) / 1000;
+  const days = [14, 15, 16, 17, 18, 21].map((d) => ({ t: day(d) }));
+  const weeks = [7, 14, 21].map((d) => ({ t: day(d) }));
+  check("본장 일봉: 마지막 날까지 · 주봉: 금요일까지 끝난 주만", [closedCount(days, "1D", { lastDay: day(18) }), closedCount(weeks, "1W", { lastDay: day(17) }), closedCount(weeks, "1W", { lastDay: day(18) }), closedCount(weeks, "1W", { lastDay: day(20) })], [5, 1, 2, 2]);
+  check("24시간: 봉 끝 시각이 지난 것만 (UTC 0시 정각이면 끝남)", [closedCount(days, "1D", { now: day(22) - 1 }), closedCount(days, "1D", { now: day(22) }), closedCount(weeks, "1W", { now: day(28) - 1 }), closedCount(weeks, "1W", { now: day(28) })], [5, 6, 2, 3]);
+  const [kr, us] = [describe("005930.KS"), describe("SPY")];
+  const kst = (d, h, m = 0) => day(d) + (h - 9) * 3600 + m * 60;
+  check("국내: 장중 · 마감 직후는 어제까지, 16:00부터 오늘까지", [lastFullDay(kr, kst(21, 14)), lastFullDay(kr, kst(21, 15, 50)), lastFullDay(kr, kst(21, 16))], [day(20), day(20), day(21)]);
+  check("미국: 한국 월요일 낮(현지 일요일 밤)이면 금요일 봉 끝남 · 금요일 장중(한국 토 01시)은 목요일까지", [lastFullDay(us, kst(21, 13)) >= day(18) ? 1 : 0, lastFullDay(us, kst(19, 1))], [1, day(17)]);
+  // 토요일 아침: 금요일 봉이 시세로만 붙었으면(est) 목요일까지 → 그 주 주봉은 아직
+  const late = lastFullDay(us, kst(19, 8), day(18));
+  check("시세로 붙인 봉은 모양을 못 봄 → 그 전날까지, 그 주 주봉도 아직", [late, closedCount(weeks, "1W", { lastDay: late })], [day(17), 1]);
+  check("고른 값: 일봉 20일 · 5봉, 주봉 10주 · 3봉, 일봉 · 주봉만", [TURN_DEF["1D"].n, TURN_DEF["1D"].within, TURN_DEF["1W"].n, TURN_DEF["1W"].within, TURN_TFS.join(",") === "1D,1W" ? 1 : 0], [20, 5, 10, 3, 1]);
+  check("변곡 캔들 조건 설명", condText({ cond: "turn", tf: "1W" }) === "주봉 · 🕯️ 변곡 캔들 · 최근 3봉 안" ? 1 : 0, 1);
+}
+
 // ── 🔎 조건 검색 🎢 워뇨띠 (0.59.0): 차트 워뇨띠 지표와 같은 계산으로 최근 n봉 안의 신호 ──
 section("조건 검색 🎢 워뇨띠 (0.59.0)");
 {

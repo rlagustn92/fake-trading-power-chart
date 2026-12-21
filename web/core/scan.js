@@ -12,6 +12,7 @@
 // 0.60.0 (사용자 2026-12-08 "조합 검색"): 조건 🧩 조합 = 🧭 4시간 방향 · 📦 박스 자리(15분, 없으면 5분) · 📊 띠 봉 거래량 · ⚖ 델타 · 🛡 반대 힘 빼기.
 //   판정은 core/combo.js (순수), 여기서는 봉을 받아 넘긴다 (comboOne). 4시간 꼭짓점·이평은 trend/calc.js를 찾을 때만 불러온다 (📈 창 폴더를 따로 두려고)
 // 0.61.0 (회의 2026-12-09 순환매 세트): 조건 🔁 순환매 = 차트 순환매 세트 지표와 같은 계산 (cycleState). 24시간 쪽만, 5·15분·4시간봉 여러 개 같이
+// 0.73.0 (사용자 2026-12-21, 긴 꼬리 캔들 · 주봉 도지): 조건 🕯 변곡 캔들 = 최근 최고·최저를 찍은 몸통 작은 봉 (turnState). 일봉·주봉만, 두 시장 다, 끝난 봉만
 import * as C from "../indicators/calc.js";
 import { scanBoxes, PRIOR_NAME, boxRR } from "../indicators/box.js";
 import * as W from "../indicators/wonyotti.js";
@@ -22,7 +23,7 @@ import { describe } from "./symbols.js";
 import { loadSeries } from "./series.js";
 import { groupDaily, TF_SEC } from "./bars.js";
 import { tradingSpan } from "./session.js";
-import { localDay } from "./tz.js";
+import { localDay, localSec, DAY } from "./tz.js";
 import { krxOf } from "./krw.js";
 import { rankList, RANK_LISTS } from "./ranks.js";
 import * as BN from "../sources/binance.js";
@@ -73,6 +74,7 @@ export const SCAN_CONDS = [
   ["ma_down", "종가가 이평선 아래로 이탈"],
   ["gc", "골든크로스 (짧은 선이 긴 선 위로)"],
   ["dc", "데드크로스 (짧은 선이 긴 선 아래로)"],
+  ["turn", "변곡 캔들 (최고 · 최저를 찍은 몸통 작은 봉)"],
   ["box", "박스 (차트 Auto Box와 같은 계산)"],
   ["wony", "워뇨띠 (차트 워뇨띠 지표와 같은 계산)"],
   ["combo", "조합 (4시간 방향 · 박스 자리 · 거래량 · 델타)"],
@@ -144,6 +146,72 @@ export function maPair(bars, { fast = 5, slow = 20, dir = "up", within = 1 } = {
   const last = n - 1;
   const still = dir === "up" ? a[last] > b[last] : a[last] < b[last];
   return { hit: at >= 0 && still, ago: at >= 0 ? last - at : null, t: at >= 0 ? bars[at].t : null, back: at >= 0 && !still, fast: a[last], slow: b[last], close: c[last], dist: (a[last] / b[last] - 1) * 100 };
+}
+
+// ── 🕯 변곡 캔들 (0.73.0) ──
+/** 볼 수 있는 봉 (사용자: 일봉 · 주봉만) */
+export const TURN_TFS = ["1D", "1W"];
+/** n = 최고·최저를 보는 봉 수, within = 최근 몇 봉 안. 둘 다 160종목에 30개쯤 걸리게 고른 값 (실험기록 §17) */
+export const TURN_DEF = { "1D": { n: 20, within: 5 }, "1W": { n: 10, within: 3 } };
+/** 몸통이 봉 전체 길이의 이 비율 이하면 '작은 몸통' */
+export const TURN_BODY = 0.3;
+
+/**
+ * 변곡 캔들 (순수): 최근 n봉의 최고가(최저가)를 찍었는데 몸통이 작은 봉. 긴 꼬리 하나짜리도 도지도 이 한 줄에 걸린다.
+ * - 끝난 봉만 모양을 본다: bars[0..closed). 그 뒤 봉(만드는 중)은 꼬리 끝이 깨졌는지와 지금 가격에만 쓴다.
+ * - 꼬리 끝 = 꼭대기는 고가, 바닥은 저가. 뒤 봉이 그 가격을 넘어서면 깨진 것 → 안 걸림 (broken에 남긴다)
+ * - 한 종목에 여럿이면 그쪽 꼬리(tail = 꼬리 ÷ 봉 길이)가 가장 긴 것, 같으면 최근 것
+ * @returns null(봉이 모자람) | {hit, close, side: "top"|"bottom", ago(0 = 마지막 끝난 봉), t, tip, tail, body, bar, dist(지금 가격에서 꼬리 끝까지 %), broken}
+ */
+export function turnState(bars, { n = 20, within = 5, closed = bars.length } = {}) {
+  if (closed < n) return null;
+  const close = bars[bars.length - 1].c;
+  let best = null;
+  let broken = null;
+  for (let i = closed - 1; i >= Math.max(n - 1, closed - within); i--) {
+    const b = bars[i];
+    const range = b.h - b.l;
+    const body = Math.abs(b.c - b.o) / range;
+    if (!(range > 0) || body > TURN_BODY) continue;
+    let hi = -Infinity;
+    let lo = Infinity;
+    for (let j = i - n + 1; j < i; j++) {
+      if (bars[j].h > hi) hi = bars[j].h;
+      if (bars[j].l < lo) lo = bars[j].l;
+    }
+    const after = bars.slice(i + 1);
+    for (const side of ["top", "bottom"]) {
+      const top = side === "top";
+      if (top ? b.h < hi : b.l > lo) continue;
+      const tip = top ? b.h : b.l;
+      const x = { side, ago: closed - 1 - i, t: b.t, tip, tail: (top ? b.h - Math.max(b.o, b.c) : Math.min(b.o, b.c) - b.l) / range, body, bar: { o: b.o, h: b.h, l: b.l, c: b.c }, dist: (tip / close - 1) * 100 };
+      if (after.some((k) => (top ? k.h > tip : k.l < tip))) {
+        if (!broken || x.tail > broken.tail) broken = x;
+      } else if (!best || x.tail > best.tail) best = x;
+    }
+  }
+  return { hit: !!best, close, ...best, broken };
+}
+
+/**
+ * 끝난 봉 수 (순수). 본장: lastDay = 봉이 다 만들어진 마지막 날 (날짜 값) → 일봉은 그날까지, 주봉은 금요일까지 끝난 주만.
+ * 24시간: 봉 끝 시각이 now를 지난 것만.
+ */
+export function closedCount(bars, tf, { lastDay = null, now = null } = {}) {
+  const done = lastDay != null ? (b) => b.t + (tf === "1W" ? 4 * DAY : 0) <= lastDay : (b) => b.t + TF_SEC[tf] <= now;
+  let k = bars.length;
+  while (k > 0 && !done(bars[k - 1])) k--;
+  return k;
+}
+
+/**
+ * 본장 일봉이 다 만들어진 마지막 날 (순수): 오늘 정규장이 끝나고 20분이 지났으면 오늘, 아니면 어제 (Yahoo가 조금 늦는다).
+ * est = 시세로 붙인 봉의 날 (withQuote가 새로 붙인 봉은 종가뿐이라 고가·저가가 없다) → 그 전날까지만
+ */
+export function lastFullDay(info, now, est = null) {
+  const today = localDay(info.dayTz, now);
+  const day = localSec(info.tz, now) >= (info.rth?.[1] ?? 16 * 3600) + 1200 ? today : today - DAY;
+  return est != null ? Math.min(day, est - DAY) : day;
 }
 
 // ── 📦 박스 (0.58.0) ──
@@ -496,6 +564,7 @@ export function condText(o) {
   if (o.cond === "cycle") return cycText(o);
   if (o.cond === "wony") return `${wonyTfText(o.wonyTfs ?? ["5m"])} · 🎢 워뇨띠 (급변 기준 ${(o.wonyWins ?? [1]).join("·")}시간) · ${wonyWithinText(o.wonyWithin ?? 5)}`;
   const tf = o.tf ?? "1D";
+  if (o.cond === "turn") return `${TF_NAME[tf]} · 🕯️ 변곡 캔들 · 최근 ${TURN_DEF[tf].within}봉 안`;
   if (o.cond === "box") return `${TF_NAME[tf]} · 📦 박스 (최소 폭 ${o.boxMin ?? 20}봉) · ${boxWithinText(o.boxWithin ?? 3)}`;
   const pair = `${o.fast}·${lenName(o.slow, tf)}`;
   const what = {
@@ -591,7 +660,8 @@ export async function runScan(o, { data, watch = [], mine = [], onProgress } = {
   const cyc = o.cond === "cycle"; // 🔁 순환매도 24시간 쪽만 (0.61.0)
   const T = combo ? await import("../trend/calc.js") : null;
   const market = wony || combo || cyc || o.market === "perp" ? "perp" : "stock";
-  const tf = SCAN_TFS[market].includes(o.tf) ? o.tf : SCAN_TFS[market][0];
+  const turn = o.cond === "turn"; // 🕯 변곡 캔들은 일봉 · 주봉만 (0.73.0)
+  const tf = (turn ? TURN_TFS : SCAN_TFS[market]).includes(o.tf) ? o.tf : (turn ? TURN_TFS : SCAN_TFS[market])[0];
   const wTfs = WONY_TFS.filter((x) => (o.wonyTfs ?? ["5m"]).includes(x));
   const wWins = WONY_WINS.filter((x) => (o.wonyWins ?? [1]).includes(x));
   const cTfs = CYC_TFS.filter((x) => (o.cycTfs ?? ["15m"]).includes(x));
@@ -627,7 +697,14 @@ export async function runScan(o, { data, watch = [], mine = [], onProgress } = {
         const lastT = lv.bars.length ? lv.bars[lv.bars.length - 1].t : null;
         // 장중 = 지금 정규장이 열려 있고 마지막 일봉이 오늘 봉 (아직 안 끝남)
         row.live = !!tradingSpan(info, now) && lastT === localDay(info.dayTz, now);
-        row.r = scanCalc(groupDaily(lv.bars, tf), o);
+        const grouped = groupDaily(lv.bars, tf);
+        if (turn) {
+          // 시세로 새로 붙인 봉은 종가뿐 → 꼬리를 못 재니 그 전 봉까지만 모양을 본다 (Yahoo는 미국장이 끝나고 몇 시간 뒤에야 그날 봉을 준다)
+          const est = lv.bars.length > bars.length ? lastT : null;
+          const full = lastFullDay(info, now);
+          row.late = est != null && est <= full;
+          row.r = turnState(grouped, { ...TURN_DEF[tf], closed: closedCount(grouped, tf, { lastDay: lastFullDay(info, now, est) }) });
+        } else row.r = scanCalc(grouped, o);
         row.err = null;
       } else if (wony) {
         row.live = true;
@@ -649,7 +726,7 @@ export async function runScan(o, { data, watch = [], mine = [], onProgress } = {
         }
         if (!bars.length) throw new Error("봉이 없어요");
         row.live = true; // 24시간 시장: 마지막 봉은 아직 안 끝난 지금 봉
-        row.r = scanCalc(bars, o);
+        row.r = turn ? turnState(bars, { ...TURN_DEF[tf], closed: closedCount(bars, tf, { now }) }) : scanCalc(bars, o);
       }
     } catch (e) {
       row.err = String(e?.message ?? e);

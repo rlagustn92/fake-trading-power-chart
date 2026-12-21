@@ -4,7 +4,7 @@ import { h, segment } from "./dom.js";
 import { displayName, describe } from "../core/symbols.js";
 import { localDay } from "../core/tz.js";
 import { upColor, downColor } from "../core/colors.js";
-import { runScan, condText, withinText, lenName, buildTargets, boxWithinText, wonyWithinText, RANK_NS, SCAN_LENS, SCAN_FAST, SCAN_SLOW, SCAN_TFS, TF_NAME, BOX_MINS, BOX_WITHIN, BOX_OPT, BOX_NARROW, WONY_TFS, WONY_WINS, WONY_WITHIN, CYC_TFS, CYC_KINDS, CYC_WITHIN, CYC_REGIMES } from "../core/scan.js";
+import { runScan, condText, withinText, lenName, buildTargets, boxWithinText, wonyWithinText, RANK_NS, SCAN_LENS, SCAN_FAST, SCAN_SLOW, SCAN_TFS, TF_NAME, BOX_MINS, BOX_WITHIN, BOX_OPT, BOX_NARROW, TURN_TFS, TURN_DEF, WONY_TFS, WONY_WINS, WONY_WITHIN, CYC_TFS, CYC_KINDS, CYC_WITHIN, CYC_REGIMES } from "../core/scan.js";
 import { CY_NAME, regimeName } from "../indicators/cycle.js";
 import { fillCombo, applyRecipe, isRecipe, currentRecipe, recipeOf, RECIPES, DIRS, DIR_NAME, DIR_TREND, BANDS, VOL_XS, DELTA_SIDES, VOL_N } from "../core/combo.js";
 import { rules as tradeRules } from "../trade/engine.js";
@@ -65,6 +65,7 @@ const CONDS = [
   ["ma_down", "▼ 종가 이탈"],
   ["gc", "✚ 골든크로스"],
   ["dc", "✖ 데드크로스"],
+  ["turn", "🕯️ 변곡 캔들"],
   ["box", "📦 박스"],
   ["wony", "🎢 워뇨띠"],
   ["combo", "🧩 조합"],
@@ -166,10 +167,12 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
     render();
   };
   const market = () => opt().market;
+  /** 지금 조건에서 고를 수 있는 봉 (🕯 변곡 캔들은 일봉 · 주봉만, 저장된 4시간봉 같은 값은 안 건드린다) */
+  const tfList = () => (opt().cond === "turn" ? TURN_TFS : SCAN_TFS[opt().market]);
   const tf = () => {
     const o = opt();
     const t = o.tf[o.market];
-    return SCAN_TFS[o.market].includes(t) ? t : SCAN_TFS[o.market][0];
+    return tfList().includes(t) ? t : tfList()[0];
   };
   const lists = () => new Set(opt().lists[market()] ?? []);
   /** 지금 고른 값 (찾기에 넘기는 모양) */
@@ -263,6 +266,9 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
     const cyc = o.cond === "cycle";
     findBtn.disabled = busy || badPair || !use.size || (wony && (!o.wonyTfs.length || !o.wonyWins.length)) || (combo && !!comboProblem(o.combo)) || (cyc && (!o.cycTfs.length || !o.cycKinds.length));
     const box = o.cond === "box";
+    const turn = o.cond === "turn";
+    // 🕯 변곡 캔들 줄 (0.73.0): 고를 것은 위의 봉(일 · 주)뿐, 여기는 설명 한 줄 (사용자: "너무 복잡한데")
+    const turnRows = () => [h("div.set-row", h("span.set-label", ""), h("span.hint", `최근 ${TURN_DEF[t].n}${t === "1W" ? "주" : "일"} 최고가 · 최저가를 찍은 몸통 작은 봉 (긴 꼬리 · 도지) · 최근 ${TURN_DEF[t].within}봉 안 · 끝난 봉만`))];
     // 이평선 조건 줄 (선 · 언제)
     const maRows = () => [
       pair
@@ -416,15 +422,15 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
         "div.set-row",
         h("span.set-label", "시장"),
         segment(MARKETS, () => o.market, (v) => setMarket(v)),
-        h("span.hint", wony ? "워뇨띠는 분봉이라 24시간 선물·코인에서만 찾아요" : cyc ? "순환매는 분봉이라 24시간 선물·코인에서만 찾아요" : combo ? "조합은 4시간·15분·5분봉이라 24시간 선물·코인에서만 찾아요" : m === "stock" ? "정규장 봉 · 장중이면 오늘 봉은 토스 실시간 가격" : "바이낸스 기준 · 안 끝난 봉도 지금 가격으로")
+        h("span.hint", wony ? "워뇨띠는 분봉이라 24시간 선물·코인에서만 찾아요" : cyc ? "순환매는 분봉이라 24시간 선물·코인에서만 찾아요" : combo ? "조합은 4시간·15분·5분봉이라 24시간 선물·코인에서만 찾아요" : turn ? (m === "stock" ? "정규장 봉 · 끝난 봉만" : "바이낸스 기준 · 끝난 봉만 (한국 시각 오전 9시에 하루가 끝나요)") : m === "stock" ? "정규장 봉 · 장중이면 오늘 봉은 토스 실시간 가격" : "바이낸스 기준 · 안 끝난 봉도 지금 가격으로")
       ),
       h("div.set-row", h("span.set-label", "대상"), toggles(listOpts, (v) => use.has(v), flip)),
       m === "stock" && use.has("us") ? h("div.set-row", h("span.set-label", ""), h("span.hint", "미국은"), segment([[30, "30위"], [50, "50위"], [100, "100위"]], () => o.usN, (v) => set("usN", v)), h("span.hint", "까지")) : null,
       perpRankRow(),
       ownNote ? h("div.set-row", h("span.set-label", ""), h("span.hint", ownNote)) : null,
-      wony || combo || cyc ? null : h("div.set-row", h("span.set-label", "봉"), segment(SCAN_TFS[m].map((x) => [x, TF_SHORT[x]]), () => t, (v) => ((o.tf[m] = v), save(), render()))),
+      wony || combo || cyc ? null : h("div.set-row", h("span.set-label", "봉"), segment(tfList().map((x) => [x, TF_SHORT[x]]), () => t, (v) => ((o.tf[m] = v), save(), render()))),
       h("div.set-row", h("span.set-label", "조건"), segment(CONDS, () => o.cond, (v) => setCond(v))),
-      wony ? wonyRows() : combo ? comboRows() : cyc ? cycRows() : box ? boxRows() : maRows(),
+      wony ? wonyRows() : combo ? comboRows() : cyc ? cycRows() : box ? boxRows() : turn ? turnRows() : maRows(),
       h(
         "div.set-row.scan-mine",
         h("span.set-label", "내 목록"),
@@ -639,6 +645,62 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
       ...shown.map(boxRow),
       mids.length ? h("details.scan-miss", h("summary", `박스 안 · 가운데 ${mids.length}개`), ...mids.map(boxMissRow)) : null,
       miss.length ? h("details.scan-miss", h("summary", `박스 없음 · 못 읽음 ${miss.length}개`), ...miss.map(boxMissRow)) : null,
+    ];
+  }
+
+  // ── 🕯 변곡 캔들 결과 (0.73.0): 꼬리가 긴 순서, 작은 캔들 그림 + 꼬리 끝 가격 ──
+  /** 언제: 일봉 "12/18(금)" · 주봉 "이번 주 · 지난주 · 2주 전" */
+  function turnWhen(row, t) {
+    if (last.o.tf !== "1W") return md(t);
+    const today = localDay(row.info.dayTz, Date.now() / 1000);
+    const w = Math.floor((today - t) / (7 * 86400));
+    return w <= 0 ? "이번 주" : w === 1 ? "지난주" : `${w}주 전`;
+  }
+  const turnSide = (x) => (x.side === "top" ? "▼ 꼭대기" : "▲ 바닥");
+  /** 그 봉을 작게 그린 그림 (가는 선 = 꼬리, 굵은 칸 = 몸통, 색 = 차트 캔들 색) */
+  function miniCandle(b) {
+    const y = (p) => ((b.h - p) / (b.h - b.l)) * 100;
+    const [a, z] = [y(Math.max(b.o, b.c)), y(Math.min(b.o, b.c))];
+    return h("span.scan-candle", { style: `color:${b.c >= b.o ? upColor() : downColor()}` }, h("b"), h("i", { style: `top:${a}%;height:max(2px, ${z - a}%)` }));
+  }
+  function turnRow(row) {
+    const { r } = row;
+    const o = last.o;
+    const top = r.side === "top";
+    const col = top ? downColor() : upColor();
+    return h(
+      "div.scan-row.turn",
+      {
+        onclick: () => (close(), onPick(row.id, o.tf)),
+        "data-tip-text": `${barTime(r.t, o.tf)} 봉 · 시 ${px(r.bar.o)} 고 ${px(r.bar.h)} 저 ${px(r.bar.l)} 종 ${px(r.bar.c)}\n${top ? "윗꼬리" : "아랫꼬리"} ${Math.round(r.tail * 100)}% · 몸통 ${Math.round(r.body * 100)}% (봉 전체 길이에서)\n누르면 ${describe(row.id).label} ${TF_NAME[o.tf]} 차트로`,
+      },
+      nameCell(row),
+      h("span.scan-badge", { style: `color:${col};border-color:${col}` }, `${turnSide(r)} · ${turnWhen(row, r.t)}`),
+      miniCandle(r.bar),
+      h("span.scan-tip", h("b", `꼬리 끝 ${px(r.tip)}`), h("span.hint", ` 지금보다 ${pctText(r.dist)}`)),
+      h("span.scan-price", px(r.close))
+    );
+  }
+  function turnMissRow(row) {
+    const { r } = row;
+    const o = last.o;
+    let text;
+    if (!r) text = row.err ? `못 읽음 · ${row.err}` : `봉이 모자라요 (끝난 봉 ${TURN_DEF[o.tf].n}개 필요)`;
+    else if (r.broken) text = `${turnSide(r.broken)} · ${turnWhen(row, r.broken.t)} · 꼬리 끝 ${px(r.broken.tip)} 깨짐`;
+    else text = `최근 ${TURN_DEF[o.tf].within}봉 안에 없음`;
+    return h("div.scan-row.miss", { onclick: () => (close(), onPick(row.id, o.tf)) }, nameCell(row), h("span.hint", text));
+  }
+  function turnResults(sum) {
+    const hits = last.rows.filter((x) => x.r?.hit).sort((a, b) => b.r.tail - a.r.tail);
+    const miss = last.rows.filter((x) => !x.r?.hit).sort((a, b) => !!b.r?.broken - !!a.r?.broken);
+    const late = last.rows.filter((x) => x.late).length;
+    return [
+      sum(hits.length),
+      rankLine(),
+      h("p.hint", "꼬리가 긴 순서예요. 꼬리 끝 가격이 이미 깨진 종목은 뺐어요. 볼 종목을 골라 주는 검색이지 롱 · 숏 신호가 아니에요 (지난 기록으로 세어 보니 이 모양만으로는 방향이 반반이었어요)."),
+      late ? h("p.hint", `⏳ ${late}개는 방금 끝난 장의 봉이 아직 안 와서 그 전 봉까지만 봤어요 (미국 주식은 장이 끝나고 몇 시간 걸려요).`) : null,
+      ...hits.map(turnRow),
+      miss.length ? h("details.scan-miss", h("summary", `안 걸린 종목 ${miss.length}개`), ...miss.map(turnMissRow)) : null,
     ];
   }
 
@@ -968,6 +1030,10 @@ export function createScanPanel(root, { cfg, data, onPick, pickSymbol }) {
     if (last.o.cond === "wony") {
       const t = `${pad(last.at.getHours())}:${pad(last.at.getMinutes())}`;
       return wonyResults((nSym, nSig) => h("div.scan-sum", h("b", nSym ? `${nSym}개 걸림 · 신호 ${nSig}개` : "걸린 종목 없음"), h("span.hint", ` · ${last.rows.length}개 중 · ${condText(last.o)} · ${t}에 찾음`))).filter(Boolean);
+    }
+    if (last.o.cond === "turn") {
+      const t = `${pad(last.at.getHours())}:${pad(last.at.getMinutes())}`;
+      return turnResults((n) => h("div.scan-sum", h("b", n ? `${n}개 걸림` : "걸린 종목 없음"), h("span.hint", ` · ${last.rows.length}개 중 · ${condText(last.o)} · ${t}에 찾음`))).filter(Boolean);
     }
     if (last.o.cond === "box") {
       const t = `${pad(last.at.getHours())}:${pad(last.at.getMinutes())}`;

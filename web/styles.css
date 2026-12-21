@@ -777,6 +777,11 @@ button.tr-tog.on { background: #123526; border-color: #2b7a4b; color: #4fd69c; }
 .scan-gauge i { position: absolute; top: 0; width: 4px; height: 14px; margin-left: -2px; border-radius: 2px; }
 .scan-boxinfo { flex: 1 1 260px; color: #c9ced6; font-size: 14px; }
 .scan-flag { color: #ffb020; }
+/* 🕯 변곡 캔들 결과 (0.73.0): 그 봉을 작게 그린 그림 + 꼬리 끝 가격 */
+.scan-candle { position: relative; flex: 0 0 14px; height: 34px; }
+.scan-candle b { position: absolute; left: 6px; width: 2px; top: 0; bottom: 0; background: currentColor; }
+.scan-candle i { position: absolute; left: 1px; width: 12px; background: currentColor; }
+.scan-tip { flex: 0 0 270px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .scan-wstate { white-space: nowrap; font-size: 14px; }
 .scan-wstate.run { color: #ffb020; }
 .scan-wstate.done { color: var(--muted); }

@@ -71,6 +71,9 @@
 ## 2026-12-swing10 — 며칠 들고 10% 먹기, 롱 · 숏 (실험기록 §16)
 - `python data.py` (야후 일봉 받기 + 값 확인, 코인은 `_data/vwrot`의 4시간봉) → `score.py` (종목별 10% 도달 비율 · 방법 6개) → `fetch_new.py` (새 종목 26개) → `confirm.py` (확인 · 검산) → `money.py` (계좌 모양) → `split3.py` (3번 나눠 들어가기 · 나눠 팔기) → `app_check.py` (앱 `web/indicators/connors.js`와 같은 셈인지 맞출 값, tests.js에 적음). 규칙은 `RULES.md`
 
+## 2026-12-turn-candle — 긴 꼬리 · 도지 캔들은 변곡점인가 (실험기록 §17)
+- `python score.py [wick|body|count]` — 방향 · 안 깨진 비율 · 검색에 걸리는 개수. 자료는 `2026-12-swing10`의 `data.py` · `fetch_new.py`로 받은 것을 그대로 쓴다 (먼저 그 둘을 한 번 돌린다)
+
 ## 2026-12-kis — 한투 재기 (실험기록 §3, CLAUDE.md 0.57.0 · 0.57.1)
 - `kiscred.py` · `probe2.py` — 자격 증명 관리자에서 키 읽기 · 토큰(메모리만) · 1분봉 조회 공통 함수
 - `minute_probe.py` · `today_probe.py` — 1분봉 조회 모양 · 깊이 · 한도
