@@ -3295,6 +3295,167 @@ section("코너스 신호 — 계산 · 지표");
   same("설명에 성적 · 한계가 있고 주소는 없음", [/34종목/.test(all), /보류/.test(all), /https?:/.test(all)], [true, true, false]);
 }
 
+// ── 시간 없는 차트 (0.74.0): 삼선전환 + 20일선 · 렌코 · 카기 ──
+section("삼선전환 · 렌코 · 카기 — 계산 · 지표 (0.74.0)");
+{
+  const LB = await import("../indicators/linebreak.js");
+  const { PriceBlocks, KagiLine } = await import("../ui/primitives.js");
+  const D = 86400;
+  const same = (name, a, b) => check(name, JSON.stringify(a) === JSON.stringify(b) ? 1 : 0, 1);
+  const bad = (list) => (list.length ? ` — ${list.slice(0, 3).join(" / ")}` : "");
+  const cl = (list) => list.map((c, i) => ({ t: i * D, o: c, h: c, l: c, c, v: 1 }));
+  const r6 = (v) => (v == null ? null : +v.toFixed(6));
+  const box = (b) => [b.i, r6(b.lo), r6(b.hi), b.d];
+
+  // 손으로: 삼선전환
+  const t1 = LB.lineBreak(cl([10, 11, 12, 13, 12.5, 10.9, 9.9, 9.5, 11, 13.1]));
+  same("삼선전환 손계산: 상승 3줄 → 10 아래(9.9)로 끝나야 하락 줄 → 13 위(13.1)로 끝나야 상승 줄", t1.blocks.map(box), [[1, 10, 11, 1], [2, 11, 12, 1], [3, 12, 13, 1], [6, 9.9, 12, -1], [7, 9.5, 9.9, -1], [9, 9.9, 13.1, 1]]);
+  same("삼선전환: 봉마다 방향 · 뒤집히는 값 (그 봉까지만 보고)", [t1.dir, t1.turn], [[0, 1, 1, 1, 1, 1, -1, -1, -1, 1], [null, 10, 10, 10, 10, 10, 13, 13, 13, 9.5]]);
+  same("뒤집히는 값과 똑같이 끝나면 안 뒤집힘", LB.lineBreak(cl([10, 11, 12, 13, 10])).dir.at(-1), 1);
+  // 손으로: 렌코 10%
+  const t2 = LB.renko(cl([100, 110, 121, 115, 99, 96, 97, 120]), 10);
+  same("렌코 손계산(10%): 두 칸을 못 채운 99는 그대로 · 96에서 한 칸 비우고 하락 벽돌 · 120에서 다시 상승", t2.blocks.map(box), [[1, 100, 110, 1], [2, 110, 121, 1], [5, 96.8, 108.9, -1], [7, 106.48, 116.16, 1]]);
+  same("렌코: 방향 · 뒤집히는 값 = 두 칸 반대쪽", [t2.dir, r6(t2.turn[2]), r6(t2.turn[5])], [[0, 1, 1, 1, 1, -1, -1, 1], 96.8, 116.16]);
+  same("렌코 자동 크기: ATR 14가 나오기 전(13봉)에는 벽돌 없음", LB.renko(cl([...Array(13).keys()].map((x) => 100 + x * 5))).blocks.length, 0);
+  same("렌코: 한 봉에 100개 넘게 나올 만큼 튀면 큰 벽돌 하나", [LB.renko(cl([100, 1000]), 0.1).blocks.length, LB.renko(cl([100, 105]), 1).blocks.length], [1, 5]);
+  // 손으로: 카기 10%
+  const t3 = LB.kagi(cl([100, 111, 120, 105, 100, 95, 112, 121]), 10);
+  same("카기 손계산(10%): 95에서 앞 허리 100을 깨서 가는 선 · 121에서 앞 어깨 120을 넘어 굵은 선", t3.moves.map((m) => [m.i, m.a, m.b, m.s0, m.s1, m.cut]), [[1, 100, 111, 0, 0, null], [2, 111, 120, 0, 0, null], [3, 120, 105, 0, 0, null], [4, 105, 100, 0, 0, null], [5, 100, 95, 0, -1, 100], [6, 95, 112, -1, -1, null], [7, 112, 121, -1, 1, 120]]);
+  same("카기: 방향 · 뒤집히는 값 (가는 선 = 앞 어깨 120, 굵은 선 = 앞 허리 95)", [t3.dir, t3.turn], [[0, 0, 0, 0, 0, -1, -1, 1], [null, null, null, null, null, 120, 120, 95]]);
+  same("카기 자동 되돌림: 일봉 이상 4 · 4시간 1.6 · 1시간 0.8 · 15분 0.4 · 5분 0.2 · 1분 0.1", ["1W", "1D", "4h", "1h", "15m", "5m", "1m"].map(LB.kagiAuto), [4, 4, 1.6, 0.8, 0.4, 0.2, 0.1]);
+
+  // 채점 코드(파이썬)와 같은 셈: 같은 가짜 봉 3,000개 (tools/research/2026-12-linebreak/score.py check)
+  const fb = (() => {
+    let x = 7;
+    const u = () => (x = (x * 48271) % 2147483647) / 2147483647;
+    const out = [];
+    let p = 100;
+    for (let i = 0; i < 3000; i++) {
+      const o = p * (1 + (u() - 0.5) * 0.01);
+      const c = o * (1 + (u() - 0.5) * 0.08 + (Math.floor(i / 200) % 2 === 0 ? 0.004 : -0.004));
+      const h = Math.max(o, c) * (1 + u() * 0.02);
+      const l = Math.min(o, c) * (1 - u() * 0.02);
+      out.push({ t: i * D, o, h, l, c, v: 1 });
+      p = c;
+    }
+    return out;
+  })();
+  const sd = LB.maSide(fb).side;
+  const sum = (dir) => {
+    const f = LB.flips(dir, sd);
+    return [f.length, f.filter((e) => e.ok).length, f.filter((e) => e.ok && e.d > 0).length, f.reduce((a, e) => a + e.i, 0), dir.reduce((a, v) => a + v, 0), f.slice(0, 4).map((e) => e.i).join()];
+  };
+  same("채점 코드와 같은 셈: 삼선 3 · 2 (바뀐 수 · 20일선과 같은 방향 · 그중 롱 · 자리 합 · 방향 합 · 처음 4곳)", [sum(LB.lineBreak(fb).dir), sum(LB.lineBreak(fb, 2).dir)], [[185, 66, 35, 293249, -133, "4,13,21,28"], [384, 149, 77, 601167, -293, "4,10,20,27"]]);
+  same("채점 코드와 같은 셈: 렌코 ATR · 2%", [sum(LB.renko(fb).dir), sum(LB.renko(fb, 2).dir)], [[94, 34, 21, 153417, -434, "28,46,78,97"], [278, 99, 51, 450956, -174, "4,13,20,27"]]);
+  same("채점 코드와 같은 셈: 카기 4% · 10%", [sum(LB.kagi(fb, 4).dir), sum(LB.kagi(fb, 10).dir)], [[89, 43, 19, 148118, -153, "82,110,172,434"], [21, 20, 10, 39204, -198, "229,512,611,893"]]);
+  const ALL = [["삼선", (b) => LB.lineBreak(b)], ["렌코", (b) => LB.renko(b)], ["렌코 2%", (b) => LB.renko(b, 2)], ["카기", (b) => LB.kagi(b)]];
+  same("미래 금지: 앞에서 자른 봉 = 전체에서 그때까지의 방향 · 뒤집히는 값 · 그림", ALL.flatMap(([n, f]) => {
+    const w = f(fb);
+    const pic = (x, k) => (x.blocks ?? x.moves).filter((b) => b.i < k);
+    return [40, 333, 1501, 2600].filter((k) => { const c = f(fb.slice(0, k)); return JSON.stringify([c.dir, c.turn, c.blocks ?? c.moves]) !== JSON.stringify([w.dir.slice(0, k), w.turn.slice(0, k), pic(w, k)]); }).map((k) => `${n} ${k}`);
+  }), []);
+  const wrong = ALL.flatMap(([n, f]) => {
+    const w = f(fb);
+    const out = [];
+    for (let i = 1; i < fb.length; i++) {
+      const [d, t] = [w.dir[i - 1], w.turn[i - 1]];
+      if (!d || t == null) continue;
+      const over = (t - fb[i].c) * d; // + = 뒤집히는 값 너머에서 끝남
+      if (Math.abs(over) > t * 1e-9 && over > 0 !== (w.dir[i] !== d)) out.push(`${n} ${i}`);
+    }
+    return out;
+  });
+  same(`뒤집히는 값: 다음 봉이 그 너머에서 끝난 때만 뒤집힘 (3,000봉 × 4)${bad(wrong)}`, wrong, []);
+  same("판정: 막 바뀜 + 20일선 같은 방향 = 롱 · 그 뒤는 n봉째 · 반대면 쉼 · 처음 정해진 방향은 '막 바뀜' 아님", [LB.verdict([-1, 1, 1], [0, 1, 1], 1), LB.verdict([-1, 1, 1], [0, 1, 1], 2), LB.verdict([-1, 1, 1], [0, -1, 1], 1).kind, LB.verdict([0, 1], [0, 1], 1).fresh], [{ kind: "long", d: 1, side: 1, n: 1, fresh: true }, { kind: "long", d: 1, side: 1, n: 2, fresh: false }, "rest", false]);
+
+  // 끝난 봉
+  const kr = { rth: [9 * 3600, 15.5 * 3600], tz: "Asia/Seoul", dayTz: "Asia/Seoul" };
+  const mon = 20444 * D; // 2025-12-22 월요일
+  const at = (h) => mon + h * 3600 - 9 * 3600; // 한국 시각 h시
+  const one = [{ t: mon, c: 1 }];
+  same("끝난 봉: 국내 일봉은 15:30 (실시간은 20분 뒤) · 주봉은 금요일 15:30 · 24시간 종목 일봉은 다음 날 0시, 주봉은 다음 월요일 0시", [
+    [at(15.4), at(15.5)].map((x) => LB.closedBars(one, "1D", kr, x, false)),
+    [at(15.7), at(15.9)].map((x) => LB.closedBars(one, "1D", kr, x, true)),
+    [at(4 * 24 + 15), at(4 * 24 + 15.5)].map((x) => LB.closedBars(one, "1W", kr, x, false)),
+    [mon + D - 1, mon + D].map((x) => LB.closedBars(one, "1D", { kind: "perp", dayTz: "UTC" }, x)),
+    [mon + 7 * D - 1, mon + 7 * D].map((x) => LB.closedBars(one, "1W", { kind: "perp", dayTz: "UTC" }, x)),
+    [mon + 3599, mon + 3600].map((x) => LB.closedBars(one, "1h", kr, x)),
+  ], Array(6).fill([0, 1]));
+
+  // 지표
+  const { INDICATORS: IND, ORDER: ORD, withDefaults: wd } = await import("../indicators/index.js");
+  const { GUIDE_ORDER } = await import("../indicators/guides.js");
+  const { EXPLAIN: EXP } = await import("../indicators/explain.js");
+  const IDS = ["linebreak", "renko", "kagi"];
+  same("지표 3개: 매매 방식 묶음 바로 뒤 · 아래 창 · 설명 있음", [ORD.slice(GUIDE_ORDER.length, GUIDE_ORDER.length + 3), IDS.map((id) => IND[id].pane), IDS.every((id) => EXP[id]?.one && /\[추세\].*\[신호\].*\[성적\]/.test(EXP[id].read))], [IDS, ["sub", "sub", "sub"], true]);
+  same("처음 값: 신호는 삼선전환만 켬 · 지난 신호는 셋 다 끔", IDS.map((id) => { const p = wd({ id }).params; return [p.sig, p.past]; }), [[true, false], [false, false], [false, false]]);
+  const mk = (pane) => ({ pane, data: [], prims: [], setData(d) { this.data = d; }, update(pt) { this.data.push(pt); }, attachPrimitive(x) { this.prims.push(x); }, applyOptions() {} });
+  const run = (id, params, o = {}) => {
+    const log = { marks: null, set: [], lines: [] };
+    const ctx = { tf: "1D", decimals: 2, replaying: true, replayEnd: 1e12, info: { kind: "perp", tz: "UTC", dayTz: "UTC", rth: null }, time: (t) => t, fmt: (v) => (v == null ? "—" : v.toFixed(2)), newPane: () => 1, addLine: (pane) => (log.lines.push(mk(pane)), log.lines.at(-1)), setMarkers: (k, x) => (log.marks = x), setParam: (inst, k, v) => log.set.push([k, v]), ...o };
+    const h = IND[id].make(ctx, wd({ id, params }));
+    return { h, log, ctx };
+  };
+  const bars = fb.slice(0, 600);
+  const N = bars.length - 1;
+  const acts = (h, i = N) => h.legend(i).filter((x) => x.action).map((x) => x.action.text);
+  const badge = (h, i = N) => h.legend(i).find((x) => x.badge);
+  const a = run("linebreak");
+  a.h.render(bars, 0);
+  same("삼선전환: 20일선은 가격 창에 한 세트로, 그림은 아래 창에", [a.log.lines.map((x) => x.pane), a.log.lines[1].data.length, a.log.lines[0].prims.length], [[1, 0], 581, 2]);
+  same("신호 켬 · 지난 신호 끔: 표시는 가장 최근에 바뀐 자리 하나 · 딱지 하나 · 단추 둘", [a.log.marks.length, a.log.marks[0].time === LB.flips(LB.lineBreak(bars).dir, LB.maSide(bars).side).at(-1).i * D, !!badge(a.h), acts(a.h)], [1, true, true, ["신호 끄기", "지난 신호 켜기"]]);
+  a.h.legend(N).filter((x) => x.action).forEach((x) => x.action.onclick());
+  same("범례 단추: 신호 끄기 · 지난 신호 켜기 설정을 바꿈", a.log.set, [["sig", false], ["past", true]]);
+  const off = run("linebreak", { sig: false });
+  off.h.render(bars, 0);
+  same("신호 끔: 화살표 · 딱지 없음, 추세와 단추 하나만 남음", [off.log.marks, badge(off.h) ?? null, /상승|하락/.test(off.h.legend(N)[0].value), acts(off.h)], [[], null, true, ["신호 켜기"]]);
+  const all = run("linebreak", { past: true });
+  all.h.render(bars, 0);
+  const fl = LB.flips(LB.lineBreak(bars).dir, LB.maSide(bars).side);
+  same("지난 신호 켬: 바뀐 자리마다 롱 · 숏(20일선 같은 방향) 또는 쉼", [all.log.marks.length, all.log.marks.map((m) => m.text.slice(2)).join() === fl.map((e) => (e.ok ? (e.d > 0 ? "롱" : "숏") : "쉼")).join(), new Set(all.log.marks.map((m) => m.text)).size], [fl.length, true, 3]);
+  const okI = fl.find((e) => e.ok).i;
+  const noI = fl.find((e) => !e.ok).i;
+  same("리플레이 ⏩ 다음 신호: 신호를 켠 지표의 롱 · 숏 봉에서만 멈춤 (쉼 · 끈 지표는 아님), 손절이 없어 📝 주문선은 안 나옴", [a.h.signals().map((e) => [e.i, e.short]), off.h.signals(), a.h.signals().some((e) => e.stop != null), a.h.tag], [fl.filter((e) => e.ok).map((e) => [e.i, e.d < 0]), [], false, "삼선전환"]);
+  same("옛 봉을 가리키면 그때 딱지: 막 바뀐 봉 = '들어가 볼 자리', 서로 다르면 쉼", [/방금/.test(badge(all.h, okI).value), badge(all.h, okI).badge !== "rest", badge(all.h, noI).badge], [true, true, "rest"]);
+  // 만들어지는 봉 · 한 봉씩 · 리플레이
+  const st = (x, i) => { const s = x.h.state(); return JSON.stringify([x.h.legend(i), x.log.marks, s.pic.blocks ?? s.pic.moves, s.pic.end, s.lv.segs]); };
+  const diff = [];
+  for (const id of IDS) {
+    let end = 0;
+    const lc = run(id, { sig: true, past: true });
+    Object.defineProperty(lc.ctx, "replayEnd", { get: () => end });
+    for (let i = 300; i < 420; i++) for (const part of [0.5, 1]) {
+      const b = bars.slice(0, i + 1);
+      if (part < 1) b[i] = { ...b[i], c: b[i].c * 1.3, h: b[i].h * 1.3 }; // 만들어지는 중: 크게 튀어도
+      end = b[i].t + D * part;
+      lc.h.render(b, i === 300 && part < 1 ? 0 : i);
+      const full = run(id, { sig: true, past: true }, { replayEnd: end });
+      full.h.render(b, 0);
+      if (st(lc, i) !== st(full, i)) diff.push(`${id} ${i} ${part}`);
+      if (part < 1) {
+        const before = run(id, { sig: true, past: true }, { replayEnd: end });
+        before.h.render(bars.slice(0, i), 0);
+        if (JSON.stringify(before.log.marks) !== JSON.stringify(full.log.marks) || JSON.stringify(before.h.legend(i - 1)) !== JSON.stringify(full.h.legend(i))) diff.push(`${id} ${i} 안 끝난 봉을 씀`);
+      }
+    }
+  }
+  same(`한 봉씩 흘려도 처음부터 그린 것과 같음 · 안 끝난 봉은 안 씀 (3개 × 120봉)${bad(diff)}`, diff, []);
+  const small = IDS.map((id) => { const x = run(id, { sig: true }); x.h.render([], 0); const e = x.h.legend(-1).length; x.h.render(bars.slice(0, 3), 0); return [e, x.h.legend(2).length > 0]; });
+  same("봉이 없거나 3개뿐이어도 오류 없음", small, [[1, true], [1, true], [1, true]]);
+  const tfBad = [];
+  for (const id of IDS) for (const tf of ["1m", "5m", "1h", "4h", "1D", "1W", "1M", "1Y"]) try { const x = run(id, { sig: true, past: true }, { tf }); x.h.render(bars, 0); x.h.legend(N); } catch (e) { tfBad.push(`${id} ${tf} ${e.message}`); }
+  same(`모든 봉에서 오류 없음${bad(tfBad)}`, tfBad, []);
+
+  // 그림: 칸의 오른쪽 끝 · 눈금 범위
+  const pb = new PriceBlocks();
+  pb.setData([{ i: 2, lo: 1, hi: 2, d: 1 }, { i: 5, lo: 2, hi: 3, d: 1 }, { i: 5, lo: 3, hi: 4, d: 1 }, { i: 9, lo: 0, hi: 2, d: -1 }], 12);
+  same("칸은 다음 칸 앞 봉까지 (같은 봉의 두 벽돌은 같은 폭) · 마지막 칸은 마지막 봉까지", [pb.ends, pb.end], [[4, 8, 8, null], 12]);
+  same("눈금 범위 = 보이는 칸만", [pb.autoscaleInfo(3, 6), pb.autoscaleInfo(10, 12), pb.autoscaleInfo(0, 1)], [{ priceRange: { minValue: 1, maxValue: 4 } }, { priceRange: { minValue: 0, maxValue: 2 } }, null]);
+  const kl = new KagiLine();
+  kl.setData(t3.moves, 7);
+  same("카기 눈금 범위 = 보이는 선만", [kl.autoscaleInfo(0, 7), kl.autoscaleInfo(6, 7)], [{ priceRange: { minValue: 95, maxValue: 121 } }, { priceRange: { minValue: 95, maxValue: 121 } }]);
+}
+
 // ── 주식 분할 (0.43.0): 24h 선물은 거래소에서 실제로 끊긴 시각에 맞춰 나누고, 그 시각이 든 봉은 쪼갠 봉으로 다시 만든다 ──
 section("주식 분할 — 24h 선물 · 분할 기록 (0.43.0)");
 {
@@ -4412,7 +4573,7 @@ section("분위기 카드 (0.62.0)");
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {
-  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/combo", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "flow/kis", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/cycle", "indicators/explain", "indicators/guides", "indicators/connors", "indicators/ichimoku", "indicators/index", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/vwrot", "indicators/wanbro", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/kis", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/fillbox", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "trade/posbar", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse", "liqmap/calc", "liqmap/hl", "liqmap/hub", "liqmap/markets", "liqmap/panel", "liqmap/view", "mood/calc", "mood/events", "mood/panel"];
+  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/combo", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "flow/kis", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/cycle", "indicators/explain", "indicators/guides", "indicators/connors", "indicators/ichimoku", "indicators/index", "indicators/linebreak", "indicators/linebreak_view", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/vwrot", "indicators/wanbro", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/kis", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/fillbox", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "trade/posbar", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse", "liqmap/calc", "liqmap/hl", "liqmap/hub", "liqmap/markets", "liqmap/panel", "liqmap/view", "mood/calc", "mood/events", "mood/panel"];
   const broken = [];
   for (const m of MODULES) {
     try {

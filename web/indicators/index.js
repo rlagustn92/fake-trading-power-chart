@@ -9,6 +9,7 @@ import { scanBoxes, gradeBox, boxProfile, boxRR, PRIOR_NAME } from "./box.js";
 import { rules as tradeRules } from "../trade/engine.js";
 import { upColor, downColor, rgba } from "../core/colors.js";
 import { guideIndicators, GUIDE_ORDER } from "./guides.js";
+import { lineBreakIndicators } from "./linebreak_view.js";
 import { openFlow, subTfFor } from "../flow/flow.js";
 import { openFootprint, FootprintView, MIN_SPACING as FP_MIN_SPACING } from "../flow/footprint.js";
 import { krCodeOf, openKisFootprint, kisState } from "../flow/kis.js";
@@ -1737,6 +1738,8 @@ export const INDICATORS = {
       };
     },
   },
+  // ── 시간 없는 차트 (0.74.0, linebreak_view.js): 삼선전환 + 20일선 · 렌코 · 카기 ──
+  ...lineBreakIndicators({ paintLine }),
   // ── 매매 방식 지표 (0.21.0, guides.js): 손익 계획선·국면 신호등·6선 자리·20·200 눌림·50·200 셋업·권총·ㄴ자·VWAP 스윙·봉 읽기 ──
   ...guideIndicators({ paintLine, paintHist, paintSessionLine, hexA, mapHtf, mapHtfLive, htfOpt, tfMode }),
 };
@@ -1812,4 +1815,4 @@ export function withDefaults(inst, k = 0) {
 }
 
 /** 지표 목록 화면 순서 */
-export const ORDER = [...GUIDE_ORDER, "sma", "ema", "kama", "mtfma", "dualma", "vwma", "bb", "vwbb", "volume", "rvol", "delta", "rsi", "rsi_div", "macd", "stoch", "atr", "drawdown", "disparity", "fractals", "hl52", "triangle_auto", "box_auto", "vwap", "pvwap", "vpvr", "footprint", "orb", "pdhl", "pivots"];
+export const ORDER = [...GUIDE_ORDER, "linebreak", "renko", "kagi", "sma", "ema", "kama", "mtfma", "dualma", "vwma", "bb", "vwbb", "volume", "rvol", "delta", "rsi", "rsi_div", "macd", "stoch", "atr", "drawdown", "disparity", "fractals", "hl52", "triangle_auto", "box_auto", "vwap", "pvwap", "vpvr", "footprint", "orb", "pdhl", "pivots"];

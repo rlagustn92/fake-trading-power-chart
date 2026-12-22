@@ -1034,3 +1034,187 @@ export class HoleMarks extends Base {
     });
   }
 }
+
+/**
+ * 시간 없는 차트의 칸 (0.74.0 삼선전환 줄 · 렌코 벽돌). blocks: [{i(생긴 봉), lo, hi, d(1 오름 · −1 내림)}] 봉 순서.
+ * 칸은 생긴 봉부터 다음 칸이 생기기 앞 봉까지 넓어진다 (같은 봉에 여럿이면 위아래로 쌓임) → 날짜가 위 캔들과 맞는다.
+ * end = 마지막 봉 번호 (마지막 칸의 오른쪽 끝), title = 창 왼쪽 위 이름
+ */
+export class PriceBlocks extends Base {
+  constructor(title = "") {
+    super();
+    this.title = title;
+    this.blocks = [];
+    this.ends = [];
+    this.end = -1;
+    this._views = [viewOf((t) => this.draw(t), "normal")];
+  }
+  setData(blocks, end) {
+    this.blocks = blocks;
+    this.end = end;
+    this.ends = new Array(blocks.length);
+    let next = null; // 다음 칸이 생긴 봉
+    for (let k = blocks.length - 1; k >= 0; k--) {
+      if (k + 1 < blocks.length && blocks[k + 1].i !== blocks[k].i) next = blocks[k + 1].i;
+      this.ends[k] = next == null ? null : next - 1;
+    }
+    this.update();
+  }
+  /** 봉이 늘었는데 새 칸은 없을 때 (만들어지는 봉까지 마지막 칸을 늘인다) */
+  setEnd(end) {
+    if (end === this.end) return;
+    this.end = end;
+    this.update();
+  }
+  paneViews() {
+    return this._views;
+  }
+  /** 보이는 첫 칸 */
+  first(from) {
+    let a = 0;
+    let z = this.blocks.length;
+    while (a < z) {
+      const m = (a + z) >> 1;
+      if ((this.ends[m] ?? this.end) < from) a = m + 1;
+      else z = m;
+    }
+    return a;
+  }
+  autoscaleInfo(from, to) {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let k = this.first(from); k < this.blocks.length && this.blocks[k].i <= to; k++) {
+      lo = Math.min(lo, this.blocks[k].lo);
+      hi = Math.max(hi, this.blocks[k].hi);
+    }
+    return hi > lo ? { priceRange: { minValue: lo, maxValue: hi } } : null;
+  }
+  draw(target) {
+    if (!this.chart) return;
+    const ts = this.chart.timeScale();
+    const r = ts.getVisibleLogicalRange();
+    if (!r) return;
+    const half = ts.options().barSpacing / 2;
+    const [up, dn] = [upColor(), downColor()];
+    target.useBitmapCoordinateSpace(({ context: ctx, horizontalPixelRatio: hr, verticalPixelRatio: vr }) => {
+      for (let k = this.first(r.from - 1); k < this.blocks.length && this.blocks[k].i <= r.to + 1; k++) {
+        const b = this.blocks[k];
+        const x1 = ts.logicalToCoordinate(b.i);
+        const x2 = ts.logicalToCoordinate(this.ends[k] ?? this.end);
+        const y1 = this.series.priceToCoordinate(b.hi);
+        const y2 = this.series.priceToCoordinate(b.lo);
+        if (x1 == null || x2 == null || y1 == null || y2 == null) continue;
+        const L = Math.round((x1 - half) * hr);
+        const T = Math.round(y1 * vr);
+        const w = Math.max(1, Math.round((x2 + half) * hr) - L);
+        const h = Math.max(1, Math.round(y2 * vr) - T);
+        const col = b.d > 0 ? up : dn;
+        ctx.fillStyle = rgba(col, 0.55);
+        ctx.fillRect(L, T, w, h);
+        if (w < 4 || h < 4) continue; // 많이 줄여 봤을 때는 칠만
+        ctx.strokeStyle = col;
+        ctx.lineWidth = Math.max(1, Math.round(hr));
+        ctx.strokeRect(L + 0.5, T + 0.5, w - 1, h - 1);
+      }
+    });
+    paneTitle(target, this.title);
+  }
+}
+
+/**
+ * 카기 선 (0.74.0). moves: linebreak.js kagi()의 moves (봉 i에서 a → b, cut에서 굵기 s0 → s1), 그 사이는 가로로 잇는다 (계단 모양이라 날짜가 위 캔들과 맞는다).
+ * 굵은 선 = 양(오름 색) · 가는 선 = 음(내림 색) · 아직 안 정해진 앞부분은 회색
+ */
+export class KagiLine extends Base {
+  constructor(title = "") {
+    super();
+    this.title = title;
+    this.moves = [];
+    this.end = -1;
+    this._views = [viewOf((t) => this.draw(t), "normal")];
+  }
+  setData(moves, end) {
+    this.moves = moves;
+    this.end = end;
+    this.update();
+  }
+  setEnd(end) {
+    if (end === this.end) return;
+    this.end = end;
+    this.update();
+  }
+  paneViews() {
+    return this._views;
+  }
+  /** from 앞의 마지막 움직임 (그 가로선이 화면 왼쪽 끝에 걸친다) */
+  first(from) {
+    let a = 0;
+    let z = this.moves.length;
+    while (a < z) {
+      const m = (a + z) >> 1;
+      if (this.moves[m].i < from) a = m + 1;
+      else z = m;
+    }
+    return Math.max(0, a - 1);
+  }
+  autoscaleInfo(from, to) {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let k = this.first(from); k < this.moves.length && this.moves[k].i <= to; k++) {
+      const m = this.moves[k];
+      lo = Math.min(lo, m.b, m.i >= from ? m.a : m.b);
+      hi = Math.max(hi, m.b, m.i >= from ? m.a : m.b);
+    }
+    return hi > lo ? { priceRange: { minValue: lo, maxValue: hi } } : null;
+  }
+  draw(target) {
+    if (!this.chart) return;
+    const ts = this.chart.timeScale();
+    const r = ts.getVisibleLogicalRange();
+    if (!r) return;
+    const col = { 1: upColor(), "-1": downColor(), 0: "#8e99a6" };
+    target.useMediaCoordinateSpace(({ context: ctx }) => {
+      ctx.lineCap = "square";
+      const line = (x1, y1, x2, y2, s) => {
+        ctx.strokeStyle = col[s];
+        ctx.lineWidth = s > 0 ? 4 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      };
+      const Y = (v) => this.series.priceToCoordinate(v);
+      for (let k = this.first(r.from - 1); k < this.moves.length && this.moves[k].i <= r.to + 1; k++) {
+        const m = this.moves[k];
+        const x = ts.logicalToCoordinate(m.i);
+        const x2 = ts.logicalToCoordinate(this.moves[k + 1]?.i ?? this.end);
+        const ya = Y(m.a);
+        const yb = Y(m.b);
+        if (x == null || x2 == null || ya == null || yb == null) continue;
+        const yc = m.cut == null ? null : Y(m.cut);
+        if (yc == null) line(x, ya, x, yb, m.s1);
+        else {
+          line(x, ya, x, yc, m.s0);
+          line(x, yc, x, yb, m.s1);
+        }
+        if (x2 > x) line(x, yb, x2, yb, m.s1);
+      }
+    });
+    paneTitle(target, this.title);
+  }
+}
+
+/** 보조 창 왼쪽 위 이름 (창이 여러 개일 때 무엇인지 알아보게) */
+function paneTitle(target, text) {
+  if (!text) return;
+  target.useMediaCoordinateSpace(({ context: ctx }) => {
+    ctx.font = '600 13px "Segoe UI", "Malgun Gothic", sans-serif';
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    const w = ctx.measureText(text).width;
+    ctx.fillStyle = "rgba(14,17,21,0.75)";
+    ctx.fillRect(4, 4, w + 10, 20);
+    ctx.fillStyle = "#c9ced6";
+    ctx.fillText(text, 9, 7);
+  });
+}
