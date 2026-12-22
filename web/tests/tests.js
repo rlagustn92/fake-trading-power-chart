@@ -3296,7 +3296,7 @@ section("코너스 신호 — 계산 · 지표");
 }
 
 // ── 시간 없는 차트 (0.74.0): 삼선전환 + 20일선 · 렌코 · 카기 ──
-section("삼선전환 · 렌코 · 카기 — 계산 · 지표 (0.74.0)");
+section("삼선전환 · 렌코 · 카기 — 계산 · 지표 (0.74.0, 책의 조합 0.75.0)");
 {
   const LB = await import("../indicators/linebreak.js");
   const { PriceBlocks, KagiLine } = await import("../ui/primitives.js");
@@ -3348,6 +3348,32 @@ section("삼선전환 · 렌코 · 카기 — 계산 · 지표 (0.74.0)");
   same("채점 코드와 같은 셈: 삼선 3 · 2 (바뀐 수 · 20일선과 같은 방향 · 그중 롱 · 자리 합 · 방향 합 · 처음 4곳)", [sum(LB.lineBreak(fb).dir), sum(LB.lineBreak(fb, 2).dir)], [[185, 66, 35, 293249, -133, "4,13,21,28"], [384, 149, 77, 601167, -293, "4,10,20,27"]]);
   same("채점 코드와 같은 셈: 렌코 ATR · 2%", [sum(LB.renko(fb).dir), sum(LB.renko(fb, 2).dir)], [[94, 34, 21, 153417, -434, "28,46,78,97"], [278, 99, 51, 450956, -174, "4,13,20,27"]]);
   same("채점 코드와 같은 셈: 카기 4% · 10%", [sum(LB.kagi(fb, 4).dir), sum(LB.kagi(fb, 10).dir)], [[89, 43, 19, 148118, -153, "82,110,172,434"], [21, 20, 10, 39204, -198, "229,512,611,893"]]);
+  // 캔들 신호 (0.75.0). 손으로: 앞 12봉은 내려오는 음봉(몸통 1), 그 뒤에 모양
+  const C0 = (list) => { // [시, 고, 저, 종]
+    const pre = [...Array(14).keys()].map((i) => [120 - i, 120.2 - i, 118.8 - i, 119 - i]);
+    return [...pre, ...list].map(([o, h, l, c], i) => ({ t: i * D, o, h, l, c, v: 1 }));
+  };
+  const flipB = (b) => b.map((x) => ({ ...x, o: 300 - x.o, h: 300 - x.l, l: 300 - x.h, c: 300 - x.c }));
+  const last1 = (list) => { const b = C0(list); const c = LB.candles(b).at(-1); const m = LB.candles(flipB(b)).at(-1); return [c && [c.d, c.name], m && [m.d, m.name]]; };
+  same("캔들 손계산 (뒤집으면 내림 모양): 망치형 · 장악형 · 관통형 · 샛별형", [
+    last1([[105.8, 106.05, 104, 106]]),
+    last1([[106, 106.2, 104.8, 105], [105, 106.8, 104.7, 106.5]]),
+    last1([[106, 106.2, 103.8, 104], [104, 105.6, 103.7, 105.4]]),
+    last1([[106, 106.2, 103.8, 104], [103.9, 104.2, 103.5, 104.1], [104.2, 105.9, 104.1, 105.8]]),
+  ], [[[1, "망치형"], [-1, "유성형"]], [[1, "상승 장악형"], [-1, "하락 장악형"]], [[1, "관통형"], [-1, "흑운형"]], [[1, "샛별형"], [-1, "석별형"]]]);
+  same("캔들 아님: 꼬리가 몸통의 2.5배 · 앞 몸통 가운데를 못 넘음 · 최근 5봉 최저 자리가 아님", [
+    last1([[105.6, 106.05, 104.6, 106]])[0],
+    last1([[106, 106.2, 103.8, 104], [104, 105.1, 103.7, 104.9]])[0],
+    last1([[106, 109, 100, 108.8], [108.5, 108.8, 106.5, 108.7]])[0],
+  ], [null, null, null]);
+  const cs = LB.candles(fb);
+  const grp = (names) => [1, -1].map((d) => cs.filter((c) => c && c.d === d && names.includes(c.name)).length);
+  same("채점 코드와 같은 셈: 캔들 신호 (오름 · 내림 · 자리 합) · 카기 단 수", [grp(["망치형", "유성형", "상승 장악형", "하락 장악형", "관통형", "흑운형", "샛별형", "석별형"]), cs.reduce((a, c, i) => a + (c ? i : 0), 0), LB.kagi(fb, 4).step.reduce((a, v) => a + v, 0), LB.kagi(fb, 4).step.filter((v) => Math.abs(v) >= 2).length], [[260, 248], 764880, -9812, 1273]);
+  same("캔들 미래 금지: 앞에서 자른 봉과 같음", [40, 333, 1501, 2600].filter((k) => JSON.stringify(LB.candles(fb.slice(0, k))) !== JSON.stringify(cs.slice(0, k))), []);
+  same("신호 자리: 추세와 같은 방향 캔들만 · 바뀐 봉과 겹치면 하나 (이평이 달라도 롱 · 숏)", LB.events([-1, 1, 1, 1, -1], [0, 0, 0, 0, -1], [null, { d: 1, name: "가" }, { d: -1, name: "나" }, { d: 1, name: "다" }, null]), [{ i: 1, d: 1, ok: true, kind: "flip", name: "가" }, { i: 3, d: 1, ok: true, kind: "candle", name: "다" }, { i: 4, d: -1, ok: true, kind: "flip" }]);
+  same("거래량 배수: 앞 20봉 평균의 몇 배 · 20봉 전과 거래량 없는 종목은 없음", [LB.volTimes([...Array(20).fill({ v: 2 }), { v: 5 }], 20), LB.volTimes([{ v: 1 }], 0), LB.volTimes(Array(21).fill({ v: 0 }), 20)], [2.5, null, null]);
+  const kg = LB.kagi(cl([100, 111, 120, 105, 95, 112, 121, 108, 130, 115]), 10);
+  same("카기 손계산: 121 = 앞 고점 1개 · 130 = 2개 넘음, 고점 · 저점이 같이 높아지면 1", [kg.step.slice(5), kg.tide.slice(6)], [[0, 1, 0, 2, 0], [0, 0, 1, 1]]);
   const ALL = [["삼선", (b) => LB.lineBreak(b)], ["렌코", (b) => LB.renko(b)], ["렌코 2%", (b) => LB.renko(b, 2)], ["카기", (b) => LB.kagi(b)]];
   same("미래 금지: 앞에서 자른 봉 = 전체에서 그때까지의 방향 · 뒤집히는 값 · 그림", ALL.flatMap(([n, f]) => {
     const w = f(fb);
@@ -3388,7 +3414,7 @@ section("삼선전환 · 렌코 · 카기 — 계산 · 지표 (0.74.0)");
   const { EXPLAIN: EXP } = await import("../indicators/explain.js");
   const IDS = ["linebreak", "renko", "kagi"];
   same("지표 3개: 매매 방식 묶음 바로 뒤 · 아래 창 · 설명 있음", [ORD.slice(GUIDE_ORDER.length, GUIDE_ORDER.length + 3), IDS.map((id) => IND[id].pane), IDS.every((id) => EXP[id]?.one && /\[추세\].*\[신호\].*\[성적\]/.test(EXP[id].read))], [IDS, ["sub", "sub", "sub"], true]);
-  same("처음 값: 신호는 삼선전환만 켬 · 지난 신호는 셋 다 끔", IDS.map((id) => { const p = wd({ id }).params; return [p.sig, p.past]; }), [[true, false], [false, false], [false, false]]);
+  same("처음 값: 신호 · 캔들은 셋 다 켬, 지난 신호는 셋 다 끔", IDS.map((id) => { const p = wd({ id }).params; return [p.sig, p.cdl, p.past]; }), Array(3).fill([true, true, false]));
   const mk = (pane) => ({ pane, data: [], prims: [], setData(d) { this.data = d; }, update(pt) { this.data.push(pt); }, attachPrimitive(x) { this.prims.push(x); }, applyOptions() {} });
   const run = (id, params, o = {}) => {
     const log = { marks: null, set: [], lines: [] };
@@ -3403,19 +3429,25 @@ section("삼선전환 · 렌코 · 카기 — 계산 · 지표 (0.74.0)");
   const a = run("linebreak");
   a.h.render(bars, 0);
   same("삼선전환: 20일선은 가격 창에 한 세트로, 그림은 아래 창에", [a.log.lines.map((x) => x.pane), a.log.lines[1].data.length, a.log.lines[0].prims.length], [[1, 0], 581, 2]);
-  same("신호 켬 · 지난 신호 끔: 표시는 가장 최근에 바뀐 자리 하나 · 딱지 하나 · 단추 둘", [a.log.marks.length, a.log.marks[0].time === LB.flips(LB.lineBreak(bars).dir, LB.maSide(bars).side).at(-1).i * D, !!badge(a.h), acts(a.h)], [1, true, true, ["신호 끄기", "지난 신호 켜기"]]);
+  const evs = LB.events(LB.lineBreak(bars).dir, LB.maSide(bars).side, LB.candles(bars));
+  const lastF = evs.filter((e) => e.kind === "flip").at(-1).i;
+  same("신호 켬 · 지난 신호 끔: 표시는 가장 최근에 바뀐 자리와 그 뒤 마지막 캔들만 · 딱지 하나 · 단추 둘", [a.log.marks.map((m) => m.time / D), !!badge(a.h), acts(a.h)], [[...new Set([lastF, evs.at(-1).i])], true, ["신호 끄기", "지난 신호 켜기"]]);
   a.h.legend(N).filter((x) => x.action).forEach((x) => x.action.onclick());
   same("범례 단추: 신호 끄기 · 지난 신호 켜기 설정을 바꿈", a.log.set, [["sig", false], ["past", true]]);
   const off = run("linebreak", { sig: false });
   off.h.render(bars, 0);
   same("신호 끔: 화살표 · 딱지 없음, 추세와 단추 하나만 남음", [off.log.marks, badge(off.h) ?? null, /상승|하락/.test(off.h.legend(N)[0].value), acts(off.h)], [[], null, true, ["신호 켜기"]]);
-  const all = run("linebreak", { past: true });
+  const all = run("linebreak", { past: true, cdl: false });
   all.h.render(bars, 0);
   const fl = LB.flips(LB.lineBreak(bars).dir, LB.maSide(bars).side);
   same("지난 신호 켬: 바뀐 자리마다 롱 · 숏(20일선 같은 방향) 또는 쉼", [all.log.marks.length, all.log.marks.map((m) => m.text.slice(2)).join() === fl.map((e) => (e.ok ? (e.d > 0 ? "롱" : "숏") : "쉼")).join(), new Set(all.log.marks.map((m) => m.text)).size], [fl.length, true, 3]);
   const okI = fl.find((e) => e.ok).i;
   const noI = fl.find((e) => !e.ok).i;
-  same("리플레이 ⏩ 다음 신호: 신호를 켠 지표의 롱 · 숏 봉에서만 멈춤 (쉼 · 끈 지표는 아님), 손절이 없어 📝 주문선은 안 나옴", [a.h.signals().map((e) => [e.i, e.short]), off.h.signals(), a.h.signals().some((e) => e.stop != null), a.h.tag], [fl.filter((e) => e.ok).map((e) => [e.i, e.d < 0]), [], false, "삼선전환"]);
+  same("리플레이 ⏩ 다음 신호: 신호를 켠 지표의 롱 · 숏 봉에서만 멈춤 (쉼 · 끈 지표는 아님), 손절이 없어 📝 주문선은 안 나옴", [all.h.signals().map((e) => [e.i, e.short]), a.h.signals().map((e) => [e.i, e.short]), off.h.signals(), a.h.signals().some((e) => e.stop != null), a.h.tag], [fl.filter((e) => e.ok).map((e) => [e.i, e.d < 0]), evs.filter((e) => e.ok).map((e) => [e.i, e.d < 0]), [], false, "삼선전환"]);
+  const cE = evs.find((e) => e.kind === "candle");
+  const cX = LB.candles(bars).findIndex((c, i) => c && LB.lineBreak(bars).dir[i] === -c.d && LB.verdict(LB.lineBreak(bars).dir, LB.maSide(bars).side, i).n > 1);
+  const say = (i) => { const b = badge(a.h, i); return [b.badge, b.label, b.value]; };
+  same("책의 조합 딱지: 추세 방향 캔들 = 들어가 볼 자리 · 반대 캔들 = 조심 · 바뀐 봉 = 반대쪽은 나갈 자리", [say(cE.i)[0] === (cE.d > 0 ? "long" : "short"), !/쪽/.test(say(cE.i)[1]), say(cE.i)[2].includes(`${cE.name} → 들어가 볼 자리`), say(cX)[2].includes("새로 들어가지 말고"), /방금 (상승|하락)으로 바뀜 → (롱|숏)은 나갈 자리/.test(say(noI)[2])], Array(5).fill(true));
   same("옛 봉을 가리키면 그때 딱지: 막 바뀐 봉 = '들어가 볼 자리', 서로 다르면 쉼", [/방금/.test(badge(all.h, okI).value), badge(all.h, okI).badge !== "rest", badge(all.h, noI).badge], [true, true, "rest"]);
   // 만들어지는 봉 · 한 봉씩 · 리플레이
   const st = (x, i) => { const s = x.h.state(); return JSON.stringify([x.h.legend(i), x.log.marks, s.pic.blocks ?? s.pic.moves, s.pic.end, s.lv.segs]); };

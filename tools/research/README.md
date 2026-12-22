@@ -74,7 +74,8 @@
 ## 2026-12-turn-candle — 긴 꼬리 · 도지 캔들은 변곡점인가 (실험기록 §17)
 - `python score.py [wick|body|count]` — 방향 · 안 깨진 비율 · 검색에 걸리는 개수. 자료는 `2026-12-swing10`의 `data.py` · `fetch_new.py`로 받은 것을 그대로 쓴다 (먼저 그 둘을 한 번 돌린다)
 
-## 2026-12-linebreak — 삼선전환 · 렌코 · 카기 + 이평선 (실험기록 §18)
+## 2026-12-linebreak — 삼선전환 · 렌코 · 카기 + 이평선 (실험기록 §18) · 책의 조합 (§19)
+- `python nison.py [candle|kinds|book|firm|every|neck|kagi|kagi2|renko|vol|record|check]` — 캔들 신호 + 세 차트, 뒤집힐 때 나가기, 튼튼한지 확인. 규칙은 `RULES.md`
 - `python score.py [combo|near|way|vol|state|sym|check]` — 조합 비교 · 옆 숫자 · 나가기 · 거래량 · 들어가는 때 · 종목별 · 앱 시험(tests.js)이 견줄 숫자. 부분마다 1분 안. 자료와 나가기는 `2026-12-swing10`의 것을 그대로 쓴다 (먼저 그쪽 `data.py` · `fetch_new.py`를 한 번 돌린다)
 
 ## 2026-12-kis — 한투 재기 (실험기록 §3, CLAUDE.md 0.57.0 · 0.57.1)
