@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>듀얼 이동평균 밴드 · 쉬운 설명서</title>
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<header>
+<div class="sky"><div class="w">
+<a class="home" href="index.html">☰ 목록으로</a>
+<div class="hero"><div><h1>듀얼 이동평균 밴드</h1>
+<p class="one">가격이 다니는 <b>좁은 길</b>을 그려 줘요. 길 위로 나가면 롱, 아래로 나가면 숏, 길 안이면 쉼이에요.</p>
+<p class="app">앱에서 찾는 이름: Dual Moving Average Band (High/Low MA)</p></div>
+<figure><svg id="big" viewBox="0 0 400 280" role="img" aria-label="띠 모양의 길 위로 가격이 나가서 올라가는 그림"></svg></figure></div>
+</div><svg class="puff" viewBox="0 0 1600 44" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 44V30a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0a46 30 0 0 1 50 0a37 33 0 0 1 50 0a43 36 0 0 1 50 0a34 39 0 0 1 50 0a40 30 0 0 1 50 0a46 33 0 0 1 50 0a37 36 0 0 1 50 0a43 39 0 0 1 50 0a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0V44Z"/></svg></div>
+<div class="fog"><div class="w"><div class="big">봉이 길 어디에서 끝났나만 봐요</div><p>위에서 끝나면 롱, 아래에서 끝나면 숏, 안에서 끝나면 정리하고 쉬어요.</p></div></div>
+</header>
+<section id="steps"><div class="w">
+<h2>이 순서로 봐요</h2>
+<ol>
+<li><span class="row">하늘색 띠</span><h3>길을 봐요</h3><p>20봉의 높은 가격 평균이 위 줄, 낮은 가격 평균이 아래 줄이에요. 가운데 굵은 줄은 끝 가격 평균이에요.</p></li>
+<li><span class="row">봉이 끝난 자리</span><h3>길 위 · 안 · 아래</h3><p>꼬리는 안 봐요. 봉이 다 끝났을 때 어디인지 봐요.</p></li>
+<li><span class="row">길의 기울기</span><h3>오르막인가</h3><p>길도 같은 쪽으로 기울면 더 좋아요.</p></li>
+<li><span class="row">흰 선 (설정에서 켜기)</span><h3>큰 흐름</h3><p>200봉 평균선이에요. 흰 선 위면 롱만, 아래면 숏만 봐요.</p></li>
+</ol>
+</div></section>
+<section id="spots" class="tint"><div class="w">
+<h2>길 밖으로 나갈 때</h2>
+
+<div class="pair">
+<figure><svg id="gL" viewBox="0 0 400 280" role="img" aria-label="롱: 길 위에서 끝날 때: 봉이 띠 위에서 끝남, 띠도 위로 기욺, 띠 안으로 돌아오면 정리"></svg>
+<figcaption><h3 class="up">롱: 길 위에서 끝날 때</h3><ul><li>봉이 띠 위에서 끝남</li><li>띠도 위로 기욺</li><li>띠 안으로 돌아오면 정리</li></ul></figcaption></figure>
+<figure><svg id="gS" viewBox="0 0 400 280" role="img" aria-label="숏: 길 아래에서 끝날 때: 봉이 띠 아래에서 끝남, 띠도 아래로 기욺, 띠 안으로 돌아오면 정리"></svg>
+<figcaption><h3 class="dn">숏: 길 아래에서 끝날 때</h3><ul><li>봉이 띠 아래에서 끝남</li><li>띠도 아래로 기욺</li><li>띠 안으로 돌아오면 정리</li></ul></figcaption></figure>
+</div>
+<p class="fake">모양을 알려 주려고 그린 가짜 봉이에요. 진짜 차트에서는 이대로 안 되는 일도 아주 많아요.</p>
+</div></section>
+<section id="rest"><div class="w">
+<h2>이럴 때는 쉬어요</h2>
+<div class="half">
+<figure><svg id="pRest" viewBox="0 0 400 280" role="img" aria-label="가격이 평평한 띠 안에서 오락가락하는 그림"></svg></figure>
+<div class="rest">
+<div><b>길 안에 있을 때</b>롱도 숏도 아니에요. 들고 있던 것도 정리해요.</div>
+<div><b>길이 평평할 때</b>옆으로 기는 중이에요. 나가도 금방 돌아와요.</div>
+<div><b>봉이 안 끝났을 때</b>아직 몰라요. 끝나고 봐요.</div>
+</div>
+</div>
+</div></section>
+<section id="stop" class="tint"><div class="w">
+<h2>길 안에서 끝나면 정리</h2>
+<div class="half">
+<figure><svg id="pStop" viewBox="0 0 400 280" role="img" aria-label="길 위로 나갔다가 다시 길 안으로 들어오는 그림"></svg></figure>
+<div><p><b class="up">롱</b>을 들고 있는데 봉이 길 <b>안에서</b> 끝나면 나가요. 더 버티고 싶어도 길 <b>아래</b>에서 끝나면 꼭 끝내요.</p>
+<p><b class="dn">숏</b>은 거꾸로예요.</p></div>
+</div>
+</div></section>
+<section id="quiz"><div class="w">
+<h2>퀴즈 세 개</h2>
+<div class="quiz">
+<div class="q"><h3>1. 꼬리만 길 위로 나갔다가 봉은 길 안에서 끝났어요.</h3><div class="btns"><button>롱</button><button data-ok>쉼</button></div><p class="say" hidden><b class="mark">답</b> 끝난 자리만 봐요. 안에서 끝났으니 쉬어요.</p></div>
+<div class="q"><h3>2. 봉이 길 아래에서 끝났어요. 길도 아래로 기울었어요.</h3><div class="btns"><button>롱 자리</button><button data-ok>숏 자리</button></div><p class="say" hidden><b class="mark">답</b> 길 아래에서 끝나면 약한 거예요.</p></div>
+<div class="q"><h3>3. 롱을 들고 있는데 봉이 길 안에서 끝났어요.</h3><div class="btns"><button>더 산다</button><button data-ok>정리한다</button></div><p class="say" hidden><b class="mark">답</b> 길 안은 쉬는 자리예요.</p></div>
+</div>
+</div></section>
+<section id="score" class="tint"><div class="w">
+<h2>아직 안 세어 봤어요</h2>
+<p>길 위 · 아래로만 사고팔면 100만 원에 몇 원을 버는지, 아직 안 세어 봤어요.</p>
+<p>옆으로 기는 날에는 길을 자꾸 넘나들어요. 그때마다 수수료를 내요.</p>
+</div></section>
+<footer class="w" style="padding-block:28px 48px"><a class="home" href="index.html">☰ 목록으로</a><p><small>모의매매 연습용 설명서예요. 사라 · 팔라는 말이 아니에요.</small></p></footer>
+<script type="module">
+import { C, walk, sma, map, chart, both } from "./draw.js";
+const road = (g, d) => { const m = sma(d, 13), a = map(m, (v) => v + 3.2), b = map(m, (v) => v - 3.2); return g.fill(a, b, { c: C.cyan, o: 0.2, edge: C.cyan }).line(m, { c: C.cyan, w: 3.5 }).bars(d); };
+const go = [[-16, 98], [0, 97], [4, 100], [8, 96], [11, 98], [14, 107], [18, 105.5], [29, 132]];
+road(chart("big", { lo: 84, hi: 140, n: 32 }), walk(go, 0.6, 5)).text(20, 129, "길 위 = 롱", { c: C.up }).text(7, 109, "길 안 = 쉼").text(22, 94, "길 아래 = 숏", { c: C.dn });
+both({ lo: 84, hi: 138, n: 32 }, (g, t) => road(g, walk(go, 0.6, 5)).ring(13.4, 105, 15).text(12, 116, t("여기서 롱", "여기서 숏"), { a: "end" }).text(31, 92, "길 안으로 돌아오면 정리", { c: C.stop, size: 14, a: "end" }));
+road(chart("pRest", { lo: 84, hi: 118, n: 32 }), walk([[-16, 101], [0, 100], [4, 103], [8, 98], [12, 103], [16, 98], [20, 103], [24, 98], [31, 102]], 0.5, 5)).text(15.5, 113, "길 안에서 오락가락 = 쉬기");
+road(chart("pStop", { lo: 84, hi: 132, n: 32 }), walk([[-16, 98], [0, 97], [8, 97], [11, 105], [17, 118], [20, 116], [24, 108], [31, 92]], 0.6, 5)).ring(24, 109, 15, { c: C.stop }).text(26, 122, "여기서 정리", { c: C.stop });
+</script>
+</body>
+</html>

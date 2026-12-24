@@ -9,6 +9,7 @@ import { describe } from "../core/symbols.js";
 import { ymd } from "../core/tz.js";
 import { num } from "./format.js";
 import { confirmBox, toast } from "./dialog.js";
+import { guideButton } from "./indpanel.js";
 
 const TF_ORDER = ["1D", "1W", "1h", "4h", "30m", "15m", "5m", "3m", "1m"];
 
@@ -76,7 +77,7 @@ export function createSettings(root, app) {
       note("프리·애프터 = 04:00~20:00 (알파카·야후)"),
       row("국내 주식 분봉 (한투)", segment([[false, "넥스트레이드 포함"], [true, "정규장만"]], () => c.kr_regular_only ?? false, setReload("kr_regular_only"))),
       note("한투 키가 있을 때: 정규장 09:00~15:30은 KRX 봉(야후·토스와 같음), 그 앞뒤 08:00~08:50 · 15:40~20:00은 넥스트레이드 봉. 키가 없으면 정규장만 있어요"),
-      row("분할·병합 표시", toggle(() => c.show_split_markers, set("show_split_markers"))),
+      row("분할·병합 표시", toggle(() => c.show_split_markers, set("show_split_markers")), guideButton("splits")),
       row("세션 구분선", toggle(() => c.session_breaks, set("session_breaks"))),
       row("심리 지표 설명", toggle(() => c.show_sentiment_events, set("show_sentiment_events")), note("VIX·풋/콜·공포탐욕에 단계 색 띠와 과거 사건 표시")),
       row("FOMC 날짜 표시", toggle(() => c.show_fomc ?? false, set("show_fomc")), note("차트 아래에 보라색 FOMC 표시 (보기 ▾에서도 켜고 꺼요)")),

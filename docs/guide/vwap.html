@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>당일 평균가 (VWAP) · 쉬운 설명서</title>
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<header>
+<div class="sky"><div class="w">
+<a class="home" href="index.html">☰ 목록으로</a>
+<div class="hero"><div><h1>당일 평균가 (VWAP)</h1>
+<p class="one">오늘 산 사람들이 <b>평균 얼마에 샀나</b> 보여 주는 선이에요.</p>
+<p class="app">앱에서 찾는 이름: Volume Weighted Average Price (VWAP)</p></div>
+<figure><svg id="big" viewBox="0 0 400 280" role="img" aria-label="분홍 평균선 위아래로 점선 두 쌍이 있고 가격이 오르내리는 그림"></svg></figure></div>
+</div><svg class="puff" viewBox="0 0 1600 44" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 44V30a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0a46 30 0 0 1 50 0a37 33 0 0 1 50 0a43 36 0 0 1 50 0a34 39 0 0 1 50 0a40 30 0 0 1 50 0a46 33 0 0 1 50 0a37 36 0 0 1 50 0a43 39 0 0 1 50 0a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0V44Z"/></svg></div>
+<div class="fog"><div class="w"><div class="big">선 위면 오늘 산 사람들이 웃고, 아래면 울어요</div><p>위아래 점선은 '평소에 이만큼 벌어진다'는 줄이에요. 1배와 2배가 있어요.</p></div></div>
+</header>
+<section id="steps"><div class="w">
+<h2>이 순서로 봐요</h2>
+<ol>
+<li><span class="row">분홍 선</span><h3>위인가 아래인가</h3><p>위면 사는 쪽이 세고, 아래면 파는 쪽이 세요.</p></li>
+<li><span class="row">첫째 점선 (1배)</span><h3>보통 범위인가</h3><p>이 안에 있으면 평소만큼 움직인 거예요.</p></li>
+<li><span class="row">둘째 점선 (2배)</span><h3>너무 멀리 갔나</h3><p>여기까지 가면 많이 벌어진 거예요. 따라가지 않아요.</p></li>
+<li><span class="row">옆의 한마디</span><h3>앱이 말해 줘요</h3><p>'위 · 보통 범위', '+1~2배 · 강함', '+2배 넘음 · 따라 사지 말기'처럼 나와요.</p></li>
+</ol>
+</div></section>
+<section id="spots" class="tint"><div class="w">
+<h2>분홍 선까지 돌아왔을 때</h2>
+
+<div class="pair">
+<figure><svg id="gL" viewBox="0 0 400 280" role="img" aria-label="롱: 오르는 날, 선까지 내려옴: 가격이 선 위에서 놀고 있음, 선 근처까지 내려옴, 선을 안 깨고 다시 올라감"></svg>
+<figcaption><h3 class="up">롱: 오르는 날, 선까지 내려옴</h3><ul><li>가격이 선 위에서 놀고 있음</li><li>선 근처까지 내려옴</li><li>선을 안 깨고 다시 올라감</li></ul></figcaption></figure>
+<figure><svg id="gS" viewBox="0 0 400 280" role="img" aria-label="숏: 내리는 날, 선까지 올라옴: 가격이 선 아래에서 놀고 있음, 선 근처까지 올라옴, 선을 못 넘고 다시 내려감"></svg>
+<figcaption><h3 class="dn">숏: 내리는 날, 선까지 올라옴</h3><ul><li>가격이 선 아래에서 놀고 있음</li><li>선 근처까지 올라옴</li><li>선을 못 넘고 다시 내려감</li></ul></figcaption></figure>
+</div>
+<p class="fake">모양을 알려 주려고 그린 가짜 봉이에요. 진짜 차트에서는 이대로 안 되는 일도 아주 많아요.</p>
+</div></section>
+<section id="rest"><div class="w">
+<h2>이럴 때는 쉬어요</h2>
+<div class="half">
+<figure><svg id="pRest" viewBox="0 0 400 280" role="img" aria-label="가격이 평평한 분홍 선을 자꾸 넘나드는 그림"></svg></figure>
+<div class="rest">
+<div><b>선을 자꾸 넘나들 때</b>어느 쪽도 힘이 없는 날이에요.</div>
+<div><b>2배 점선에 닿았을 때</b>따라 사지도, 바로 숏하지도 않아요. 센 날은 점선을 타고 더 가요.</div>
+<div><b>장이 열리고 30분</b>많이 흔들려요. 이때 선은 덜 믿어요.</div>
+</div>
+</div>
+</div></section>
+<section id="stop" class="tint"><div class="w">
+<h2>손절은 선 너머</h2>
+<div class="half">
+<figure><svg id="pStop" viewBox="0 0 400 280" role="img" aria-label="분홍 선에서 샀는데 선 아래로 뚝 떨어지는 그림"></svg></figure>
+<div><p><b class="up">롱</b>은 분홍 선 아래, 또는 방금 찍은 바닥 바로 아래예요. <b class="dn">숏</b>은 거꾸로예요.</p>
+<p>선에 딱 붙이면 살짝만 흔들려도 나가게 돼요. 조금 띄워요.</p></div>
+</div>
+</div></section>
+<section id="quiz"><div class="w">
+<h2>퀴즈 세 개</h2>
+<div class="quiz">
+<div class="q"><h3>1. 가격이 분홍 선 위에 있어요. 오늘 산 사람들은?</h3><div class="btns"><button data-ok>평균으로 벌고 있다</button><button>평균으로 잃고 있다</button></div><p class="say" hidden><b class="mark">답</b> 평균보다 지금 가격이 비싸니까요.</p></div>
+<div class="q"><h3>2. 위 2배 점선에 닿았어요. 바로 숏일까요?</h3><div class="btns"><button>숏</button><button data-ok>따라 사지만 않는다</button></div><p class="say" hidden><b class="mark">답</b> 센 날은 점선을 타고 계속 올라가요.</p></div>
+<div class="q"><h3>3. 날이 바뀌면 이 선은 어떻게 될까요?</h3><div class="btns"><button>그대로 이어진다</button><button data-ok>처음부터 다시 잰다</button></div><p class="say" hidden><b class="mark">답</b> '오늘' 산 사람들의 평균이니까요.</p></div>
+</div>
+</div></section>
+<section id="score" class="tint"><div class="w">
+<h2>방향은 아주 조금 맞았지만, 비용을 빼면 0원이었어요</h2>
+<p>코스피200 ETF로 2년을 세어 봤어요. 가격이 VWAP과 아침 첫 가격보다 <b>둘 다 위</b>면 오른다, 둘 다 아래면 내린다고 쳐 봤어요.</p>
+<div class="bars"><div><b>1시간 뒤에 맞은 것 (100번 중)</b><div><i class="e" style="width:52%">52~53번</i></div></div><div class="ref"><b>동전 던지기</b><div><i class="e" style="width:50%">50번</i></div></div></div>
+<p style="margin-top:20px">사고파는 비용을 아주 조금(0.015%)만 빼도, 100만 원에 평균 <b>0원</b>이었어요. 방향을 볼 때 참고만 해요.</p>
+<p><small>1시간봉 728일. 분홍 선까지 돌아온 자리(눌림)만 따로 센 성적은 아직 없어요.</small></p>
+</div></section>
+<footer class="w" style="padding-block:28px 48px"><a class="home" href="index.html">☰ 목록으로</a><p><small>모의매매 연습용 설명서예요. 사라 · 팔라는 말이 아니에요.</small></p></footer>
+<script type="module">
+import { C, walk, sma, map, chart, pullback, chop } from "./draw.js";
+const m = (d, k = 0.07) => { let v = d[0]; return Object.assign(d.map((x) => (v += (x - v) * k)), { from: d.from ?? 0 }); };
+{
+  const d = walk([[0, 100], [4, 107], [8, 102], [16, 117], [21, 109.5], [30, 128], [34, 125]], 0.8, 5), g = chart("big", { lo: 82, hi: 142, n: 41 }), v = m(d), w = map(v, (_, i) => 2.2 + i * 0.16);
+  for (const [k, o] of [[1, 2.5], [2, 1.8]]) for (const s of [1, -1]) g.line(map(v, (x, i) => x + s * k * w[i]), { c: C.pink ?? "#ff6fae", w: o, dash: true });
+  g.line(v, { c: "#ff6fae", w: 5 }).bars(d);
+  const e = v.at(-1), z = w.at(-1);
+  g.text(35.2, e, "VWAP", { c: "#ff6fae", a: "start" }).text(35.2, e + z, "1배", { c: "#ff6fae", a: "start" }).text(35.2, e + 2 * z, "2배", { c: "#ff6fae", a: "start" });
+  g.text(12, 132, "선 위 = 사는 쪽이 셈").text(18, 88, "선 아래 = 파는 쪽이 셈");
+}
+pullback({ ma: (d) => sma(d, 14), name: "VWAP", c: "#ff6fae" });
+chop("pRest", { ma: (d) => sma(d, 14), name: "평평한 VWAP", c: "#ff6fae" });
+{
+  const d = walk([[-24, 62], [0, 84], [8, 124], [11, 118], [15, 142], [21, 122], [23, 126], [30, 92]], 2, 5), g = chart("pStop", { lo: 74, hi: 156, n: 32 });
+  g.line(sma(d, 14), { c: "#ff6fae", w: 4 }).bars(d).level(111, { c: C.stop, from: 15, label: "손절", dy: -13 }).text(24, 142, "선이 뚫림");
+}
+</script>
+</body>
+</html>

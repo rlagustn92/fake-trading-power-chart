@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>지수 이동평균 (EMA) · 쉬운 설명서</title>
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<header>
+<div class="sky"><div class="w">
+<a class="home" href="index.html">☰ 목록으로</a>
+<div class="hero"><div><h1>지수 이동평균 (EMA)</h1>
+<p class="one">평균인데 <b>어제 일을 더 또렷이 기억하는</b> 평균이에요. 그래서 빨리 따라와요.</p>
+<p class="app">앱에서 찾는 이름: Exponential Moving Average (EMA)</p></div>
+<figure><svg id="big" viewBox="0 0 400 280" role="img" aria-label="가격이 꺾일 때 EMA가 SMA보다 먼저 꺾이는 그림"></svg></figure></div>
+</div><svg class="puff" viewBox="0 0 1600 44" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 44V30a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0a46 30 0 0 1 50 0a37 33 0 0 1 50 0a43 36 0 0 1 50 0a34 39 0 0 1 50 0a40 30 0 0 1 50 0a46 33 0 0 1 50 0a37 36 0 0 1 50 0a43 39 0 0 1 50 0a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0V44Z"/></svg></div>
+<div class="fog"><div class="w"><div class="big">빨리 알려 주지만, 헛말도 더 해요</div><p>보통 평균(SMA)보다 먼저 꺾여요. 대신 가짜로 꺾일 때도 더 많아요.</p></div></div>
+</header>
+<section id="steps"><div class="w">
+<h2>이 순서로 봐요</h2>
+<ol>
+<li><span class="row">선의 기울기</span><h3>오르막인가 내리막인가</h3><p>위로 기울면 롱 쪽, 아래로 기울면 숏 쪽이에요.</p></li>
+<li><span class="row">가격의 자리</span><h3>선 위인가 아래인가</h3><p>위면 힘이 세고, 아래면 약해요.</p></li>
+<li><span class="row">선까지 거리</span><h3>너무 멀리 갔나</h3><p>멀면 따라가지 않아요. 선 근처로 올 때를 기다려요.</p></li>
+<li><span class="row">기간 숫자</span><h3>얼마나 빠른가</h3><p>작을수록 가격에 딱 붙어요. 처음 값은 20이에요.</p></li>
+</ol>
+</div></section>
+<section id="spots" class="tint"><div class="w">
+<h2>선까지 돌아왔을 때</h2>
+
+<div class="pair">
+<figure><svg id="gL" viewBox="0 0 400 280" role="img" aria-label="롱: 오르막에서 선까지 내려옴: 선이 위로 기욺, 가격이 선 근처로 내려옴, 선을 안 깨고 다시 올라감"></svg>
+<figcaption><h3 class="up">롱: 오르막에서 선까지 내려옴</h3><ul><li>선이 위로 기욺</li><li>가격이 선 근처로 내려옴</li><li>선을 안 깨고 다시 올라감</li></ul></figcaption></figure>
+<figure><svg id="gS" viewBox="0 0 400 280" role="img" aria-label="숏: 내리막에서 선까지 올라옴: 선이 아래로 기욺, 가격이 선 근처로 올라옴, 선을 못 넘고 다시 내려감"></svg>
+<figcaption><h3 class="dn">숏: 내리막에서 선까지 올라옴</h3><ul><li>선이 아래로 기욺</li><li>가격이 선 근처로 올라옴</li><li>선을 못 넘고 다시 내려감</li></ul></figcaption></figure>
+</div>
+<p class="fake">모양을 알려 주려고 그린 가짜 봉이에요. 진짜 차트에서는 이대로 안 되는 일도 아주 많아요.</p>
+</div></section>
+<section id="rest"><div class="w">
+<h2>이럴 때는 쉬어요</h2>
+<div class="half">
+<figure><svg id="pRest" viewBox="0 0 400 280" role="img" aria-label="가격이 평평한 선을 자꾸 넘나드는 그림"></svg></figure>
+<div class="rest">
+<div><b>선이 평평할 때</b>오르막도 내리막도 아니에요.</div>
+<div><b>선을 자꾸 넘나들 때</b>EMA는 빨라서 더 자주 넘나들어요.</div>
+<div><b>선에서 아주 멀 때</b>이미 많이 갔어요. 쫓아가지 않아요.</div>
+</div>
+</div>
+</div></section>
+<section id="stop" class="tint"><div class="w">
+<h2>손절은 선 바로 너머</h2>
+<div class="half">
+<figure><svg id="pStop" viewBox="0 0 400 280" role="img" aria-label="선까지 내려와 샀는데 선 아래로 뚝 떨어지는 그림"></svg></figure>
+<div><p><b class="up">롱</b>은 선 아래, 또는 방금 찍은 바닥 바로 아래예요. <b class="dn">숏</b>은 거꾸로예요.</p>
+<p>EMA는 가격에 가까이 붙어 있어요. 그래서 너무 바짝 두면 금방 손절돼요.</p></div>
+</div>
+</div></section>
+<section id="quiz"><div class="w">
+<h2>퀴즈 세 개</h2>
+<div class="quiz">
+<div class="q"><h3>1. EMA와 SMA 중에 누가 먼저 꺾일까요?</h3><div class="btns"><button data-ok>EMA</button><button>SMA</button></div><p class="say" hidden><b class="mark">답</b> 요즘 가격에 점수를 더 주니까 먼저 움직여요.</p></div>
+<div class="q"><h3>2. 빨리 움직이면 늘 좋을까요?</h3><div class="btns"><button>늘 좋다</button><button data-ok>헛신호도 많아진다</button></div><p class="say" hidden><b class="mark">답</b> 잠깐 흔들려도 같이 흔들려요.</p></div>
+<div class="q"><h3>3. 5분봉에서 9 EMA에 닿을 때마다 사면 돈을 벌까요?</h3><div class="btns"><button>번다</button><button data-ok>아무 때나 산 것과 같았다</button></div><p class="say" hidden><b class="mark">답</b> 세어 보니 그랬어요. 아래 성적을 봐요.</p></div>
+</div>
+</div></section>
+<section id="score" class="tint"><div class="w">
+<h2>5분봉에서는 아무 때나 산 것과 같았어요</h2>
+<p>영상에 자주 나오는 방법이에요. 5분봉에서 9 EMA까지 내려온 뒤 다시 오르면 사고, 선 아래에서 끝나면 팔아요. 한 번에 100만 원을 넣으면 평균 얼마였을까요?</p>
+<div class="bars"><div><b>비트코인: 9 EMA 눌림</b><div><i style="width:80%">−1,050원</i></div></div><div class="ref"><b>비트코인: 아무 때나</b><div><i class="e" style="width:84%">−1,100원</i></div></div><div><b>QQQ: 9 EMA 눌림</b><div><i style="width:12%">−80원</i></div></div><div class="ref"><b>QQQ: 아무 때나</b><div><i class="e" style="width:10%">−60원</i></div></div></div>
+<p style="margin-top:20px">비트코인은 <b>수수료</b>가 다 먹었어요. 하루에 20번쯤 사고팔게 되거든요. EMA는 방향을 볼 때만 써요.</p>
+<p><small>수수료 뺀 뒤, 롱 쪽. 비트코인은 선물 수수료 0.1%, QQQ는 아주 작은 비용만 뺐어요.</small></p>
+</div></section>
+<footer class="w" style="padding-block:28px 48px"><a class="home" href="index.html">☰ 목록으로</a><p><small>모의매매 연습용 설명서예요. 사라 · 팔라는 말이 아니에요.</small></p></footer>
+<script type="module">
+import { C, walk, sma, ema, chart, pullback, chop } from "./draw.js";
+const m = (d) => ema(d, 14);
+{
+  const d = walk([[-24, 92], [0, 96], [12, 128], [16, 131], [27, 98], [31, 94]], 1, 5), g = chart("big", { lo: 84, hi: 142, n: 33 });
+  g.line(sma(d, 20), { c: C.gray, w: 4 }).line(ema(d, 20), { c: "#ff8a3d", w: 5 }).bars(d).text(1, 136, "EMA = 먼저 꺾임", { c: "#ff8a3d", a: "start" }).text(32, 130, "SMA = 늦게 꺾임", { c: "#b9c0cc", a: "end" });
+}
+pullback({ ma: m, name: "EMA", c: "#ff8a3d" });
+chop("pRest", { ma: m, name: "평평한 선", c: "#ff8a3d" });
+{
+  const d = walk([[-24, 62], [0, 84], [8, 124], [11, 118], [15, 142], [21, 124], [23, 127], [30, 92]], 2, 5), g = chart("pStop", { lo: 74, hi: 156, n: 32 });
+  g.line(m(d), { c: "#ff8a3d", w: 4 }).bars(d).level(113, { c: C.stop, from: 15, label: "손절", dy: -13 }).text(24, 143, "선이 뚫림");
+}
+</script>
+</body>
+</html>

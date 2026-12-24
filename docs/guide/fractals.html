@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>윌리엄스 프랙탈 · 쉬운 설명서</title>
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<header>
+<div class="sky"><div class="w">
+<a class="home" href="index.html">☰ 목록으로</a>
+<div class="hero"><div><h1>윌리엄스 프랙탈</h1>
+<p class="one">줄을 선 다섯 사람 중 <b>가운데 사람이 가장 크면</b> 깃발을 꽂아 줘요.</p>
+<p class="app">앱에서 찾는 이름: Williams Fractals</p></div>
+<figure><svg id="big" viewBox="0 0 400 280" role="img" aria-label="다섯 봉 가운데 봉이 가장 높아 꼭대기 표시가 붙은 그림"></svg></figure></div>
+</div><svg class="puff" viewBox="0 0 1600 44" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 44V30a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0a46 30 0 0 1 50 0a37 33 0 0 1 50 0a43 36 0 0 1 50 0a34 39 0 0 1 50 0a40 30 0 0 1 50 0a46 33 0 0 1 50 0a37 36 0 0 1 50 0a43 39 0 0 1 50 0a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0V44Z"/></svg></div>
+<div class="fog"><div class="w"><div class="big">양옆 두 봉보다 높으면 꼭대기, 낮으면 바닥</div><p>손으로 찾던 꼭대기와 바닥을 앱이 대신 표시해 줘요.</p></div></div>
+</header>
+<section id="steps"><div class="w">
+<h2>이 순서로 봐요</h2>
+<ol>
+<li><span class="row">▼ 표시</span><h3>작은 꼭대기</h3><p>양옆 2봉씩보다 높았던 봉이에요. 봉 위에 붙어요.</p></li>
+<li><span class="row">▲ 표시</span><h3>작은 바닥</h3><p>양옆 2봉씩보다 낮았던 봉이에요. 봉 아래에 붙어요.</p></li>
+<li><span class="row">바닥들의 높이</span><h3>계단이 어느 쪽인가</h3><p>바닥이 점점 높아지면 오르는 계단이에요. 꼭대기가 점점 낮아지면 내리는 계단이에요.</p></li>
+<li><span class="row">맨 오른쪽 두 봉</span><h3>아직 표시가 없어요</h3><p>오른쪽에 두 봉이 더 생겨야 "꼭대기였네" 하고 알 수 있어요.</p></li>
+</ol>
+</div></section>
+<section id="spots" class="tint"><div class="w">
+<h2>이건 방향은 몰라요</h2>
+<p>▲가 "사라", ▼가 "팔아라"가 아니에요. <b>지나간</b> 꼭대기와 바닥에 꽂은 깃발이에요.</p>
+<div class="pair">
+<figure><svg id="a" viewBox="0 0 400 280" role="img" aria-label="바닥이 높아지는 계단: 오르는 힘이 있어요. 롱을 했다면 마지막 바닥 아래에 손절을 둬요."></svg>
+<figcaption><h3>바닥이 높아지는 계단</h3><p>오르는 힘이 있어요. 롱을 했다면 마지막 바닥 아래에 손절을 둬요.</p></figcaption></figure>
+<figure><svg id="b" viewBox="0 0 400 280" role="img" aria-label="꼭대기가 낮아지는 계단: 내리는 힘이 있어요. 숏을 했다면 마지막 꼭대기 위에 손절을 둬요."></svg>
+<figcaption><h3>꼭대기가 낮아지는 계단</h3><p>내리는 힘이 있어요. 숏을 했다면 마지막 꼭대기 위에 손절을 둬요.</p></figcaption></figure>
+</div>
+<p class="fake">모양을 알려 주려고 그린 가짜 그림이에요.</p>
+</div></section>
+<section id="rest"><div class="w">
+<h2>이럴 때는 믿지 않아요</h2>
+<div class="rest">
+<div><b>깃발이 막 나왔을 때</b>벌써 두 봉이 지난 뒤예요. 꼭대기에서 판 게 아니에요.</div>
+<div><b>좁게 오락가락할 때</b>깃발이 너무 많이 나와요.</div>
+<div><b>옛날 차트를 볼 때</b>늘 딱 맞은 것처럼 보여요. 그때는 아직 깃발이 없었어요.</div>
+</div>
+</div></section>
+<section id="stop" class="tint"><div class="w">
+<h2>손절 자리를 찾을 때 좋아요</h2>
+<p><b class="up">롱</b>이면 마지막 ▲ 바닥 바로 아래, <b class="dn">숏</b>이면 마지막 ▼ 꼭대기 바로 위예요.</p>
+<p>거기를 지나가면 계단이 무너진 거예요.</p>
+</div></section>
+<section id="quiz"><div class="w">
+<h2>퀴즈 세 개</h2>
+<div class="quiz">
+<div class="q"><h3>1. 방금 생긴 봉이 아주 높아요. 왜 ▼가 안 나올까요?</h3><div class="btns"><button>고장이라서</button><button data-ok>오른쪽 두 봉이 아직 없어서</button></div><p class="say" hidden><b class="mark">답</b> 두 봉이 더 생겨야 꼭대기인지 알 수 있어요.</p></div>
+<div class="q"><h3>2. ▲가 나왔어요. 바로 살까요?</h3><div class="btns"><button>산다</button><button data-ok>바닥 자리만 기억한다</button></div><p class="say" hidden><b class="mark">답</b> 지나간 바닥에 꽂은 깃발이에요. 사라는 말이 아니에요.</p></div>
+<div class="q"><h3>3. 바닥 깃발이 100원, 110원, 120원에 차례로 생겼어요.</h3><div class="btns"><button data-ok>오르는 계단</button><button>내리는 계단</button></div><p class="say" hidden><b class="mark">답</b> 바닥이 점점 높아지고 있어요.</p></div>
+</div>
+</div></section>
+<section id="score" class="tint"><div class="w">
+<h2>아직 안 세어 봤어요</h2>
+<p>깃발만 보고 사고팔면 100만 원에 몇 원을 버는지, 아직 안 세어 봤어요.</p>
+<p>이건 신호보다 <b>자리를 찾는 도구</b>로 써요.</p>
+</div></section>
+<footer class="w" style="padding-block:28px 48px"><a class="home" href="index.html">☰ 목록으로</a><p><small>모의매매 연습용 설명서예요. 사라 · 팔라는 말이 아니에요.</small></p></footer>
+<script type="module">
+import { C, walk, chart } from "./draw.js";
+const flag = (g, i, p, up) => g.raw(`<path d="${up ? `M${g.X(i)} ${g.Y(p) + 8}l8 13h-16z` : `M${g.X(i)} ${g.Y(p) - 8}l8 -13h-16z`}" fill="${up ? C.dn : C.up}"/>`);
+{
+  const g = chart("big", { lo: 86, hi: 134, n: 9 });
+  const b = [[96, 104, 94, 102], [102, 111, 100, 109], [109, 121, 107, 113], [113, 115, 103, 105], [105, 107, 97, 99]];
+  g.bars(b.map((x, i) => x), { from: 0 }).text(2, 129, "가운데가 제일 커요!", { a: "middle" });
+  flag(g, 2, 121, false);
+  g.text(0, 108, "1", { size: 18 }).text(1, 115, "2", { size: 18 }).text(3, 119, "4", { size: 18 }).text(4, 111, "5", { size: 18 }).text(6.6, 112, "▼ = 꼭대기 깃발", { size: 15, c: C.up }).text(6.6, 103, "양옆 2봉보다", { size: 15 }).text(6.6, 96, "높아야 해요", { size: 15 });
+}
+const stairs = (id, up) => {
+  const g = chart(id, { lo: 82, hi: 142, n: 31, flip: !up }), p = [[0, 90], [5, 110], [9, 98], [15, 121], [19, 108], [25, 132], [28, 121], [30, 125]], d = walk(p, 0.4, 5);
+  g.bars(d);
+  const F = (i, q, low) => { const y = g.Y(q), dn = low === up; g.raw(`<path d="${dn ? `M${g.X(i)} ${y + 12}l7 11h-14z` : `M${g.X(i)} ${y - 12}l7 -11h-14z`}" fill="${dn ? C.dn : C.up}"/>`); };
+  for (const [i, q] of p.slice(1, 7)) F(i, q, q === 98 || q === 108 || q === 121 && i === 28);
+  g.level(100.5, { c: C.stop, from: 19, label: "손절", on: "end", dy: -13 });
+};
+stairs("a", true);
+stairs("b", false);
+</script>
+</body>
+</html>

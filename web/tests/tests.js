@@ -4638,7 +4638,8 @@ section("쉬운 설명서 (단추 · 웹페이지)");
   const { guideButton } = await import("../ui/indpanel.js");
   const { ORDER } = await import("../indicators/index.js");
   const { EXPLAIN } = await import("../indicators/explain.js");
-  same("설명서 이름은 모두 진짜 지표 · 겹침 없음", [GUIDE_PAGES.filter((id) => !ORDER.includes(id) || !EXPLAIN[id]), new Set(GUIDE_PAGES).size === GUIDE_PAGES.length], [[], true]);
+  // splits(분할·병합 표시)는 지표＋ 목록이 아니라 설정 화면에 단추가 있다
+  same("설명서 이름은 모두 진짜 지표 · 겹침 없음", [GUIDE_PAGES.filter((id) => !(ORDER.includes(id) || id === "splits") || !EXPLAIN[id]), new Set(GUIDE_PAGES).size === GUIDE_PAGES.length], [[], true]);
 
   // 단추: 눌러도 줄(지표 추가)은 안 눌린다 · 페이지 없는 지표엔 없음
   let added = 0;

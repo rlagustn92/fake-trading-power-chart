@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>거래량 가중 이동평균 (VWMA) · 쉬운 설명서</title>
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<header>
+<div class="sky"><div class="w">
+<a class="home" href="index.html">☰ 목록으로</a>
+<div class="hero"><div><h1>거래량 가중 이동평균 (VWMA)</h1>
+<p class="one"><b>사람이 많이 모인 날의 가격</b>에 점수를 더 주는 평균이에요.</p>
+<p class="app">앱에서 찾는 이름: Volume Weighted Moving Average (VWMA)</p></div>
+<figure><svg id="big" viewBox="0 0 400 280" role="img" aria-label="거래량이 큰 봉 쪽으로 평균선이 더 끌려가는 그림"></svg></figure></div>
+</div><svg class="puff" viewBox="0 0 1600 44" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 44V30a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0a46 30 0 0 1 50 0a37 33 0 0 1 50 0a43 36 0 0 1 50 0a34 39 0 0 1 50 0a40 30 0 0 1 50 0a46 33 0 0 1 50 0a37 36 0 0 1 50 0a43 39 0 0 1 50 0a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0V44Z"/></svg></div>
+<div class="fog"><div class="w"><div class="big">많이 사고판 가격을 따라가는 선</div><p>그래서 이 선 근처에서 멈추거나 튕기는 일이 있어요.</p></div></div>
+</header>
+<section id="steps"><div class="w">
+<h2>이 순서로 봐요</h2>
+<ol>
+<li><span class="row">초록 선의 기울기</span><h3>오르막인가 내리막인가</h3><p>위로 기울면 롱 쪽, 아래로 기울면 숏 쪽이에요.</p></li>
+<li><span class="row">가격의 자리</span><h3>선 위인가 아래인가</h3><p>위면 많이 산 사람들이 벌고 있어요. 아래면 잃고 있어요.</p></li>
+<li><span class="row">보통 평균선과의 차이</span><h3>어느 쪽에 사람이 많았나</h3><p>초록 선이 보통 평균선보다 위면, 비싼 가격에서 더 많이 거래된 거예요.</p></li>
+<li><span class="row">기간 숫자</span><h3>얼마나 느린가</h3><p>처음 값은 20이에요. 100으로 두고 큰 받침대로 쓰는 사람도 많아요.</p></li>
+</ol>
+</div></section>
+<section id="spots" class="tint"><div class="w">
+<h2>선까지 돌아왔을 때</h2>
+
+<div class="pair">
+<figure><svg id="gL" viewBox="0 0 400 280" role="img" aria-label="롱: 오르막에서 선까지 내려옴: 선이 위로 기욺, 가격이 선 근처로 내려옴, 선을 안 깨고 다시 올라감"></svg>
+<figcaption><h3 class="up">롱: 오르막에서 선까지 내려옴</h3><ul><li>선이 위로 기욺</li><li>가격이 선 근처로 내려옴</li><li>선을 안 깨고 다시 올라감</li></ul></figcaption></figure>
+<figure><svg id="gS" viewBox="0 0 400 280" role="img" aria-label="숏: 내리막에서 선까지 올라옴: 선이 아래로 기욺, 가격이 선 근처로 올라옴, 선을 못 넘고 다시 내려감"></svg>
+<figcaption><h3 class="dn">숏: 내리막에서 선까지 올라옴</h3><ul><li>선이 아래로 기욺</li><li>가격이 선 근처로 올라옴</li><li>선을 못 넘고 다시 내려감</li></ul></figcaption></figure>
+</div>
+<p class="fake">모양을 알려 주려고 그린 가짜 봉이에요. 진짜 차트에서는 이대로 안 되는 일도 아주 많아요.</p>
+</div></section>
+<section id="rest"><div class="w">
+<h2>이럴 때는 쉬어요</h2>
+<div class="half">
+<figure><svg id="pRest" viewBox="0 0 400 280" role="img" aria-label="가격이 평평한 선을 자꾸 넘나드는 그림"></svg></figure>
+<div class="rest">
+<div><b>선이 평평할 때</b>오르막도 내리막도 아니에요.</div>
+<div><b>거래량이 없는 종목</b>지수나 환율은 거래량이 없어서 못 그려요.</div>
+<div><b>선에서 아주 멀 때</b>이미 많이 갔어요. 쫓아가지 않아요.</div>
+</div>
+</div>
+</div></section>
+<section id="stop" class="tint"><div class="w">
+<h2>손절은 선 바로 너머</h2>
+<div class="half">
+<figure><svg id="pStop" viewBox="0 0 400 280" role="img" aria-label="선까지 내려와 샀는데 선 아래로 뚝 떨어지는 그림"></svg></figure>
+<div><p><b class="up">롱</b>은 선 아래, 또는 방금 찍은 바닥 바로 아래예요. <b class="dn">숏</b>은 거꾸로예요.</p>
+<p>많이 산 가격이 뚫리면, 그 사람들이 한꺼번에 팔 수도 있어요. 그래서 손절을 꼭 지켜요.</p></div>
+</div>
+</div></section>
+<section id="quiz"><div class="w">
+<h2>퀴즈 세 개</h2>
+<div class="quiz">
+<div class="q"><h3>1. 100원에 1명, 200원에 9명이 샀어요. VWMA는 어느 쪽에 가까울까요?</h3><div class="btns"><button>100원</button><button data-ok>200원</button></div><p class="say" hidden><b class="mark">답</b> 사람이 많은 쪽에 점수를 더 줘요. 190원이 돼요.</p></div>
+<div class="q"><h3>2. 가격이 VWMA 위에 있어요. 많이 산 사람들은 지금 어떨까요?</h3><div class="btns"><button data-ok>벌고 있다</button><button>잃고 있다</button></div><p class="say" hidden><b class="mark">답</b> 산 평균보다 지금 가격이 높으니까요.</p></div>
+<div class="q"><h3>3. 환율 차트에 VWMA가 안 나와요.</h3><div class="btns"><button>고장이다</button><button data-ok>거래량이 없어서다</button></div><p class="say" hidden><b class="mark">답</b> 거래량으로 만드는 선이에요.</p></div>
+</div>
+</div></section>
+<section id="score" class="tint"><div class="w">
+<h2>이 선 하나로는 아직 안 세어 봤어요</h2>
+<p>선에 닿을 때마다 사면 100만 원에 몇 원을 버는지, 아직 안 세어 봤어요.</p>
+<p>대신 이 선에서 <b>아주 멀어졌을 때</b> 나눠 사는 방법은 세어 봤어요. <a href="vwrot.html">거가중 순환매</a> 설명서에 있어요.</p>
+</div></section>
+<footer class="w" style="padding-block:28px 48px"><a class="home" href="index.html">☰ 목록으로</a><p><small>모의매매 연습용 설명서예요. 사라 · 팔라는 말이 아니에요.</small></p></footer>
+<script type="module">
+import { C, walk, sma, map, chart, pullback, chop } from "./draw.js";
+const m = (d) => sma(d, 14);
+{
+  const g = chart("big", { lo: 90, hi: 134, n: 30, y1: 176 }), d = walk([[-16, 98], [0, 98], [8, 102], [11, 124], [14, 122], [18, 106], [29, 104]], 0.7, 5), v = d.map((_, i) => (i - 16 >= 9 && i - 16 <= 14 ? 9 : 1.6 + ((i * 7) % 5) / 5));
+  const vw = map(d, (_, i) => { let a = 0, b = 0; for (let k = Math.max(0, i - 13); k <= i; k++) (a += d[k] * v[k]), (b += v[k]); return a / b; });
+  g.line(m(d), { c: C.gray, w: 3 }).line(vw, { c: C.good, w: 5 }).bars(d);
+  g.pane(196, 268, 0, 10).cols(Object.assign(v, { from: -16 }), { c: (x) => (x > 5 ? C.yel : C.gray) }).text(16, 8, "사람이 많이 모임", { a: "start", c: C.yel });
+  g.text(29, 128, "VWMA가 더 끌려감", { c: C.good, a: "end" }).text(21, 96, "보통 평균선", { c: "#b9c0cc", a: "start" });
+}
+pullback({ ma: m, name: "VWMA", c: C.good });
+chop("pRest", { ma: m, name: "평평한 선", c: C.good });
+{
+  const d = walk([[-24, 62], [0, 84], [8, 124], [11, 118], [15, 142], [21, 122], [23, 126], [30, 92]], 2, 5), g = chart("pStop", { lo: 74, hi: 156, n: 32 });
+  g.line(m(d), { c: C.good, w: 4 }).bars(d).level(111, { c: C.stop, from: 15, label: "손절", dy: -13 }).text(24, 142, "선이 뚫림");
+}
+</script>
+</body>
+</html>

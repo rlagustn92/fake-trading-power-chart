@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>멀티 이평 · 쉬운 설명서</title>
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<header>
+<div class="sky"><div class="w">
+<a class="home" href="index.html">☰ 목록으로</a>
+<div class="hero"><div><h1>멀티 이평</h1>
+<p class="one">동네 지도를 보면서 <b>나라 지도의 큰길</b>도 같이 보는 거예요. 여러 봉의 평균선을 한 화면에 그려요.</p>
+<p class="app">앱에서 찾는 이름: Multi-Timeframe Moving Averages (MTF MA)</p></div>
+<figure><svg id="big" viewBox="0 0 400 280" role="img" aria-label="작은 봉 위에 15분 1시간 4시간 평균선이 차례로 놓인 그림"></svg></figure></div>
+</div><svg class="puff" viewBox="0 0 1600 44" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 44V30a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0a46 30 0 0 1 50 0a37 33 0 0 1 50 0a43 36 0 0 1 50 0a34 39 0 0 1 50 0a40 30 0 0 1 50 0a46 33 0 0 1 50 0a37 36 0 0 1 50 0a43 39 0 0 1 50 0a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0V44Z"/></svg></div>
+<div class="fog"><div class="w"><div class="big">짧은 선이 위, 긴 선이 아래면 '정배열 ▲'</div><p>모두가 같은 쪽으로 걷는다는 뜻이에요. 거꾸로 놓이면 '역배열 ▼'이에요.</p></div></div>
+</header>
+<section id="steps"><div class="w">
+<h2>이 순서로 봐요</h2>
+<ol>
+<li><span class="row">선 옆의 이름표</span><h3>어느 봉의 선인가</h3><p>'1시간 20'은 1시간봉 20개의 평균이라는 뜻이에요.</p></li>
+<li><span class="row">정배열 · 역배열</span><h3>줄을 잘 섰나</h3><p>글자 줄에 나와요. 정배열이면 롱 쪽, 역배열이면 숏 쪽이에요.</p></li>
+<li><span class="row">글자의 %</span><h3>얼마나 떨어졌나</h3><p>+면 가격이 그 선보다 위, −면 아래예요. 너무 멀면 따라가지 않아요.</p></li>
+<li><span class="row">큰 봉의 선</span><h3>어디서 멈출까</h3><p>4시간봉이나 일봉의 선에서 쉬어 가는 일이 많아요.</p></li>
+</ol>
+</div></section>
+<section id="spots" class="tint"><div class="w">
+<h2>줄을 잘 섰을 때, 선까지 돌아오면</h2>
+
+<div class="pair">
+<figure><svg id="gL" viewBox="0 0 400 280" role="img" aria-label="롱: 정배열에서 눌림: 짧은 선부터 위에서 차례로 섬, 가격이 1시간 선까지 내려옴, 선을 안 깨고 다시 올라감"></svg>
+<figcaption><h3 class="up">롱: 정배열에서 눌림</h3><ul><li>짧은 선부터 위에서 차례로 섬</li><li>가격이 1시간 선까지 내려옴</li><li>선을 안 깨고 다시 올라감</li></ul></figcaption></figure>
+<figure><svg id="gS" viewBox="0 0 400 280" role="img" aria-label="숏: 역배열에서 반등: 짧은 선부터 아래에서 차례로 섬, 가격이 1시간 선까지 올라옴, 선을 못 넘고 다시 내려감"></svg>
+<figcaption><h3 class="dn">숏: 역배열에서 반등</h3><ul><li>짧은 선부터 아래에서 차례로 섬</li><li>가격이 1시간 선까지 올라옴</li><li>선을 못 넘고 다시 내려감</li></ul></figcaption></figure>
+</div>
+<p class="fake">모양을 알려 주려고 그린 가짜 봉이에요. 진짜 차트에서는 이대로 안 되는 일도 아주 많아요.</p>
+</div></section>
+<section id="rest"><div class="w">
+<h2>이럴 때는 쉬어요</h2>
+<div class="half">
+<figure><svg id="pRest" viewBox="0 0 400 280" role="img" aria-label="선들이 엉켜 있고 가격이 넘나드는 그림"></svg></figure>
+<div class="rest">
+<div><b>선이 엉켰을 때</b>큰 봉과 작은 봉이 서로 다른 말을 해요.</div>
+<div><b>큰 선 바로 앞일 때</b>4시간봉이나 일봉 선이 코앞을 막고 있으면 얻을 자리가 좁아요.</div>
+<div><b>선이 안 보일 때</b>멀리 있는 선은 화면 밖이에요. 글자의 %로 확인해요.</div>
+</div>
+</div>
+</div></section>
+<section id="stop" class="tint"><div class="w">
+<h2>손절은 돌아온 선 너머</h2>
+<div class="half">
+<figure><svg id="pStop" viewBox="0 0 400 280" role="img" aria-label="1시간 선에서 샀는데 그 아래로 뚝 떨어지는 그림"></svg></figure>
+<div><p>1시간 선에서 롱을 샀다면, 1시간 선 아래에 둬요. 선에 딱 붙이지 말고 조금 띄워요.</p>
+<p>다음 큰 선(4시간)까지 내려갔다면, 작은 봉의 계획은 끝난 거예요.</p></div>
+</div>
+</div></section>
+<section id="quiz"><div class="w">
+<h2>퀴즈 세 개</h2>
+<div class="quiz">
+<div class="q"><h3>1. 15분 선이 맨 위, 1시간 선이 가운데, 4시간 선이 맨 아래예요.</h3><div class="btns"><button data-ok>정배열</button><button>역배열</button></div><p class="say" hidden><b class="mark">답</b> 짧은 선부터 위에서 차례로 섰어요. 오르는 쪽이에요.</p></div>
+<div class="q"><h3>2. '일봉 200 −12%'라고 나와요. 가격은 어디 있을까요?</h3><div class="btns"><button>그 선보다 12% 위</button><button data-ok>그 선보다 12% 아래</button></div><p class="say" hidden><b class="mark">답</b> −는 선보다 아래라는 뜻이에요.</p></div>
+<div class="q"><h3>3. 선 네 개가 한데 엉켜 있어요.</h3><div class="btns"><button>아무 쪽이나 고른다</button><button data-ok>쉰다</button></div><p class="say" hidden><b class="mark">답</b> 봉마다 하는 말이 달라요.</p></div>
+</div>
+</div></section>
+<section id="score" class="tint"><div class="w">
+<h2>아직 안 세어 봤어요</h2>
+<p>정배열일 때 눌림을 사면 100만 원에 몇 원을 버는지, 아직 안 세어 봤어요.</p>
+<p>선이 많으면 어느 하나는 늘 맞아 보여요. 처음에는 두 줄만 켜는 것도 좋아요.</p>
+</div></section>
+<section id="more"><div class="w">
+<h2>'매끄럽게'와 '계단'은 뭐가 달라요?</h2>
+<p><b>매끄럽게</b>는 큰 봉이 만들어지는 중에도 조금씩 움직여요. <b>계단</b>은 큰 봉이 끝나야 한 칸 움직여요. 둘 다 미래를 미리 보지 않아요.</p>
+</div></section>
+<footer class="w" style="padding-block:28px 48px"><a class="home" href="index.html">☰ 목록으로</a><p><small>모의매매 연습용 설명서예요. 사라 · 팔라는 말이 아니에요.</small></p></footer>
+<script type="module">
+import { C, walk, sma, chart, both } from "./draw.js";
+const L = [[7, C.cyan, "15분", 2.5], [16, C.yel, "1시간", 4], [30, C.vio, "4시간", 5]];
+const three = (g, d) => { for (const [n, c, , w] of [...L].reverse()) g.line(sma(d, n), { c, w }); return g.bars(d); };
+{
+  const d = walk([[-34, 62], [0, 90], [8, 106], [12, 101], [20, 122], [24, 116], [31, 136]], 1, 5), g = three(chart("big", { lo: 66, hi: 146, n: 38 }), d);
+  L.forEach(([n, c, name]) => g.text(32, sma(d, n).at(-1), name, { c, a: "start", dy: n === 7 ? 8 : n === 16 ? -2 : -4 }));
+  g.text(9, 134, "정배열 ▲", { size: 20, c: C.up });
+}
+{
+  let d, v = 114;
+  for (let k = 0; k < 6; k++) (d = walk([[-34, 58], [0, 88], [12, 126], [20, v], [22, v + 6], [31, 146]], 0.8, 5)), (v = sma(d, 16)[54] + 0.5);
+  both({ lo: 68, hi: 152, n: 34 }, (g, t) => three(g, d).ring(20, v, 16).level(v - 11, { c: C.stop, from: 17, label: "손절", dy: -13 }).text(15, 142, t("여기서 롱", "여기서 숏")).point(16, 137, 19.4, v + 9));
+}
+{
+  const d = walk([[-34, 100], [0, 102], [4, 110], [8, 98], [12, 109], [16, 97], [20, 109], [24, 98], [31, 106]], 0.9, 3);
+  three(chart("pRest", { lo: 84, hi: 124, n: 33 }), d).text(16, 119, "선이 엉킴 = 쉬기");
+}
+{
+  const d = walk([[-34, 58], [0, 88], [12, 126], [20, 113], [22, 118], [31, 90]], 0.8, 5);
+  three(chart("pStop", { lo: 68, hi: 140, n: 34 }), d).level(105, { c: C.stop, from: 13, label: "손절", dy: -13 }).text(26, 130, "선이 뚫림");
+}
+</script>
+</body>
+</html>
