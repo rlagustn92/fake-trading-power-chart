@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>MACD · 쉬운 설명서</title>
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<header>
+<div class="sky"><div class="w">
+<a class="home" href="index.html">☰ 목록으로</a>
+<div class="hero"><div><h1>MACD</h1>
+<p class="one">토끼(빠른 평균)와 거북이(느린 평균) 사이의 <b>거리</b>를 재는 지표예요.</p>
+<p class="app">앱에서 찾는 이름: MACD (Moving Average Convergence Divergence)</p></div>
+<figure><svg id="big" viewBox="0 0 400 280" role="img" aria-label="위에는 봉, 아래에는 두 선이 교차하고 막대가 위아래로 자라는 그림"></svg></figure></div>
+</div><svg class="puff" viewBox="0 0 1600 44" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 44V30a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0a46 30 0 0 1 50 0a37 33 0 0 1 50 0a43 36 0 0 1 50 0a34 39 0 0 1 50 0a40 30 0 0 1 50 0a46 33 0 0 1 50 0a37 36 0 0 1 50 0a43 39 0 0 1 50 0a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0V44Z"/></svg></div>
+<div class="fog"><div class="w"><div class="big">하늘색 선이 주황 선을 뚫을 때를 봐요</div><p>위로 뚫으면 오르는 힘이 생긴 거예요. 아래로 뚫으면 내리는 힘이 생긴 거예요.</p></div></div>
+</header>
+<section id="steps"><div class="w">
+<h2>이 순서로 봐요</h2>
+<ol>
+<li><span class="row">하늘색 선 (MACD)</span><h3>토끼가 얼마나 앞섰나</h3><p>12봉 평균에서 26봉 평균을 뺀 값이에요. 0보다 크면 토끼가 위에 있어요.</p></li>
+<li><span class="row">주황 선 (Signal)</span><h3>뚫었나 봐요</h3><p>하늘색 선을 9봉으로 부드럽게 만든 선이에요. '시그널'이라고 읽어요.</p></li>
+<li><span class="row">막대 (Hist)</span><h3>힘이 커지나 줄어드나</h3><p>두 선의 차이예요. 진한 막대는 힘이 커지는 중이에요. 흐린 막대는 줄어드는 중이에요.</p></li>
+<li><span class="row">0 선</span><h3>큰 쪽을 봐요</h3><p>두 선이 모두 0 위에 있으면 요즘 오르는 쪽이에요.</p></li>
+</ol>
+</div></section>
+<section id="spots" class="tint"><div class="w">
+<h2>두 선이 만나는 곳</h2>
+
+<div class="pair">
+<figure><svg id="gL" viewBox="0 0 400 280" role="img" aria-label="롱: 위로 뚫을 때: 하늘색 선이 주황 선을 위로 뚫음, 막대가 0 위로 올라옴, 가격도 오르는 쪽"></svg>
+<figcaption><h3 class="up">롱: 위로 뚫을 때</h3><ul><li>하늘색 선이 주황 선을 위로 뚫음</li><li>막대가 0 위로 올라옴</li><li>가격도 오르는 쪽</li></ul></figcaption></figure>
+<figure><svg id="gS" viewBox="0 0 400 280" role="img" aria-label="숏: 아래로 뚫을 때: 하늘색 선이 주황 선을 아래로 뚫음, 막대가 0 아래로 내려감, 가격도 내리는 쪽"></svg>
+<figcaption><h3 class="dn">숏: 아래로 뚫을 때</h3><ul><li>하늘색 선이 주황 선을 아래로 뚫음</li><li>막대가 0 아래로 내려감</li><li>가격도 내리는 쪽</li></ul></figcaption></figure>
+</div>
+<p class="fake">모양을 알려 주려고 그린 가짜 봉이에요. 진짜 차트에서는 이대로 안 되는 일도 아주 많아요.</p>
+</div></section>
+<section id="rest"><div class="w">
+<h2>이럴 때는 쉬어요</h2>
+<div class="half">
+<figure><svg id="pRest" viewBox="0 0 400 280" role="img" aria-label="가격이 옆으로 기면서 두 선이 꼬여 있는 그림"></svg></figure>
+<div class="rest">
+<div><b>두 선이 꼬일 때</b>가격이 옆으로 기는 중이에요. 뚫을 때마다 지기 쉬워요.</div>
+<div><b>막대가 아주 짧을 때</b>두 선이 붙어 있어요. 힘이 없어요.</div>
+<div><b>이미 멀리 갔을 때</b>MACD는 평균이라 늦게 움직여요. 뚫었을 때는 벌써 많이 갔을 수 있어요.</div>
+</div>
+</div>
+</div></section>
+<section id="stop" class="tint"><div class="w">
+<h2>손절은 바로 앞 바닥 너머</h2>
+<div class="half">
+<figure><svg id="pStop" viewBox="0 0 400 280" role="img" aria-label="위로 뚫어서 샀는데 앞 바닥 아래로 떨어지는 그림"></svg></figure>
+<div><p>MACD에는 가격 선이 없어요. 그래서 봉에서 찾아요.</p>
+<p><b class="up">롱</b>은 뚫기 전에 생긴 마지막 바닥 바로 아래예요. <b class="dn">숏</b>은 마지막 꼭대기 바로 위예요.</p></div>
+</div>
+</div></section>
+<section id="quiz"><div class="w">
+<h2>퀴즈 세 개</h2>
+<div class="quiz">
+<div class="q"><h3>1. 하늘색 선이 주황 선을 위로 뚫었어요. 무슨 뜻이에요?</h3><div class="btns"><button data-ok>오르는 힘이 생겼다</button><button>내리는 힘이 생겼다</button></div><p class="say" hidden><b class="mark">답</b> 막대도 0 위로 올라와요.</p></div>
+<div class="q"><h3>2. 막대가 점점 짧아져요. 무슨 뜻이에요?</h3><div class="btns"><button>힘이 커진다</button><button data-ok>힘이 줄어든다</button></div><p class="say" hidden><b class="mark">답</b> 두 선이 가까워지는 중이에요. 곧 뚫을 수도 있어요.</p></div>
+<div class="q"><h3>3. 두 선이 실타래처럼 꼬여 있어요.</h3><div class="btns"><button>뚫을 때마다 산다</button><button data-ok>쉰다</button></div><p class="say" hidden><b class="mark">답</b> 옆으로 길 때는 헛신호가 많아요.</p></div>
+</div>
+</div></section>
+<section id="score" class="tint"><div class="w">
+<h2>아직 안 세어 봤어요</h2>
+<p>MACD가 뚫을 때마다 사고팔면 100만 원에 몇 원을 버는지, 아직 안 세어 봤어요. 그러니 잘 맞는다고도, 안 맞는다고도 말할 수 없어요.</p>
+<p>리플레이에서 스무 번쯤 직접 세어 보고 정하세요.</p>
+</div></section>
+<footer class="w" style="padding-block:28px 48px"><a class="home" href="index.html">☰ 목록으로</a><p><small>모의매매 연습용 설명서예요. 사라 · 팔라는 말이 아니에요.</small></p></footer>
+<script type="module">
+import { C, walk, ema, map, chart, both } from "./draw.js";
+const scene = (g, d, mul = 1) => {
+  const a = ema(d, 5), b = ema(d, 12), m = map(d, (_, i) => a[i] - b[i]), s = ema(m, 5), h = map(d, (_, i) => (m[i] - s[i]) * 1.6);
+  g.bars(d);
+  const z = g.pane(168, 268, -9 * mul, 9 * mul);
+  z.level(0, { c: C.gray, dash: false, w: 1 });
+  z.cols(h, { c: (v, i, all) => { const c = v >= 0 !== g.flip ? C.up : C.dn; return Math.abs(v) >= Math.abs(all[i - 1] ?? 0) ? c : c + "77"; } });
+  z.line(m, { c: C.cyan, w: 2.5 }).line(s, { c: "#ff8a3d", w: 2.5 });
+  let x = null;
+  for (let i = 1; i < d.length; i++) if (i + d.from > 6 && m[i - 1] <= s[i - 1] && m[i] > s[i]) { x = i + d.from; break; }
+  return { z, x, m };
+};
+{
+  const g = chart("big", { lo: 82, hi: 138, n: 34, y1: 146 }), { z } = scene(g, walk([[-20, 112], [0, 108], [9, 92], [20, 130], [33, 104]], 1, 5));
+  z.text(33, 7, "하늘색 = 빠름", { c: C.cyan, a: "end" }).text(33, -7, "주황 = 천천히", { c: "#ff8a3d", a: "end" });
+}
+both({ lo: 78, hi: 136, n: 34, y1: 146 }, (g, t) => {
+  const d = walk([[-20, 118], [0, 114], [11, 92], [33, 130]], 0.9, 5), { z, x, m } = scene(g, d);
+  z.ring(x, m[x - d.from], 15);
+  g.ring(x, d[x - d.from], 15).text(x, d[x - d.from] + 17, t("여기서 롱", "여기서 숏")).level(86, { c: C.stop, from: 6, label: "손절", dy: 13 });
+});
+{
+  const g = chart("pRest", { lo: 74, hi: 134, n: 34, y1: 146 });
+  scene(g, walk([[-20, 104], [0, 102], [4, 108], [8, 99], [12, 108], [16, 98], [20, 107], [24, 99], [28, 107], [33, 101]], 1, 5));
+  g.text(16.5, 124, "두 선이 꼬임 = 쉬기");
+}
+{
+  const g = chart("pStop", { lo: 70, hi: 130, n: 34, y1: 146 });
+  scene(g, walk([[-20, 118], [0, 114], [11, 92], [20, 106], [33, 76]], 0.9, 5));
+  g.level(86, { c: C.stop, from: 5, to: 30, label: "손절", on: "start", dy: -13 }).text(22, 116, "뚫었지만 다시 떨어짐");
+}
+</script>
+</body>
+</html>

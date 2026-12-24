@@ -109,6 +109,15 @@ export function chart(id, { lo = 0, hi = 100, n = 30, w = 400, h = 280, flip = f
       if (line) add(`<path d="M0 ${a - 8}H${w}" stroke="#2b3342"/>`);
       return chart(svg, { lo: l, hi: h2, n, w, h, flip: f, y0: a, y1: b, x0, x1 });
     },
+    /** 쌓는 벽돌 (삼선전환 · 렌코). breaks() · bricks()가 만든 목록 */
+    blocks(list) {
+      return add(list.map((b) => { const x = X(b.i) - step / 2; return `<rect x="${r1(x)}" y="${Math.min(Y(b.lo), Y(b.hi))}" width="${r1(X(b.to) + step / 2 - x)}" height="${r1(Math.max(3, Math.abs(Y(b.lo) - Y(b.hi))))}" fill="${(b.d > 0) !== flip ? C.up : C.dn}" stroke="#0f131b"/>`; }).join(""));
+    },
+    /** 카기 선. kagi()가 만든 조각 목록: 굵은 선 = 상승, 가는 선 = 하락 */
+    kagi(list) {
+      for (const s of list) me.line(s.pts, { c: s.thick !== flip ? C.up : C.dn, w: s.thick !== flip ? 7 : 2 });
+      return me;
+    },
     raw: add,
   };
   return me;
@@ -142,6 +151,96 @@ export function chop(id, { ma, c = C.yel, name = "선", say = "선을 자꾸 넘
   const d = walk([[-24, 104], [0, 98], [4, 108], [8, 94], [12, 107], [16, 93], [20, 106], [24, 95], [28, 106], [31, 97]], 2, 3);
   const g = chart(id, { lo: 70, hi: 126, n: 32 });
   g.line(ma(d), { c }).bars(d).text(15.5, 120, say).text(1, 78, name, { c, a: "start" });
+}
+
+/** 삼선전환: 새 고점 · 새 저점으로 끝난 날만 한 줄. 색이 바뀌려면 앞의 세 줄을 넘어야 한다 */
+export function breaks(c, k = 3) {
+  const B = [];
+  c.forEach((v, i) => {
+    const w = B.slice(-k), L = B.at(-1), a = L ? 0 : v - c[0];
+    const hi = Math.max(...w.map((b) => b.hi)), lo = Math.min(...w.map((b) => b.lo));
+    const d = !L ? Math.sign(a) : L.d > 0 ? (v > L.hi ? 1 : v < lo ? -1 : 0) : v < L.lo ? -1 : v > hi ? 1 : 0;
+    if (!d) return;
+    const base = !L ? c[0] : d > 0 ? L.hi : L.lo;
+    if (L) L.to = i - 1;
+    B.push({ i, to: c.length - 1, d, lo: Math.min(base, v), hi: Math.max(base, v) });
+  });
+  return B;
+}
+/** 렌코: size만큼 갈 때마다 벽돌 하나. 반대 색은 두 칸을 가야 나온다 */
+export function bricks(c, size) {
+  const B = [];
+  let top = c[0], bot = c[0], n = 0;
+  c.forEach((v, i) => {
+    for (const d of [1, -1])
+      while (d > 0 ? v >= top + size : v <= bot - size) {
+        const from = d > 0 ? top : bot;
+        for (const b of B) if (b.open && b.i < i) (b.to = i - 1), (b.open = false);
+        B.push({ i, to: c.length - 1, d, open: true, lo: Math.min(from, from + d * size), hi: Math.max(from, from + d * size) });
+        top = d > 0 ? from + size : from;
+        bot = d > 0 ? from : from - size;
+        if (++n > 200) return;
+      }
+  });
+  return B;
+}
+/** 카기: 가는 쪽으로 긋다가 rev만큼 돌아서면 꺾는다. 앞 고점을 넘으면 굵게, 앞 저점을 깨면 가늘게 */
+export function kagi(c, rev = 0.04) {
+  const S = [{ thick: false, pts: [[0, c[0]]] }];
+  let d = 0, ext = c[0], hi = null, lo = null;
+  const go = (i, p) => {
+    const q = S.at(-1).pts.at(-1)[1], up = p > q, lv = up ? hi : lo;
+    S.at(-1).pts.push([i, q]);
+    if (lv != null && S.at(-1).thick !== up && (up ? q <= lv && p > lv : q >= lv && p < lv)) {
+      S.at(-1).pts.push([i, lv]);
+      S.push({ thick: up, pts: [[i, lv]] });
+    }
+    S.at(-1).pts.push([i, p]);
+    ext = p;
+  };
+  c.forEach((p, i) => {
+    if (!d) { if (Math.abs(p / c[0] - 1) >= rev / 2) { d = p > c[0] ? 1 : -1; S[0].thick = d > 0; go(i, p); } return; }
+    if ((p - ext) * d > 0) go(i, p);
+    else if (d > 0 ? p <= ext * (1 - rev) : p >= ext * (1 + rev)) { if (d > 0) hi = ext; else lo = ext; d = -d; go(i, p); }
+  });
+  const e = S.at(-1).pts;
+  e.push([c.length - 1, e.at(-1)[1]]);
+  return S;
+}
+/** 삼선전환 · 렌코 · 카기가 같이 쓰는 그림: 롱 · 숏(gL · gS), 쉬기(pRest), 나갈 때(pStop). draw(아래 창, 종가들)는 지표마다 */
+export function nison(draw) {
+  const O = { hi: 142, n: 30, y1: 134 }, P = [156, 268];
+  const go = walk([[0, 88], [11, 114], [15, 107.5], [16, 107.5], [18, 111], [29, 134]], 0.5, 3);
+  both({ ...O, lo: 80 }, (g, t) => {
+    const b = go.slice();
+    b[16] = [107, 108.4, 99, 108];
+    g.bars(b).ring(16, 103.5, 17).text(13, 93, t("여기서 롱", "여기서 숏"), { a: "end" });
+    const z = g.pane(...P, 80, 142);
+    draw(z, go);
+    z.text(1, 130, t("상승 추세", "하락 추세"), { a: "start" });
+  });
+  const flat = walk([[0, 104], [3, 114], [7, 99], [11, 115], [15, 98], [19, 116], [23, 98], [27, 115], [29, 108]], 0.5, 3);
+  const r = chart("pRest", { ...O, lo: 80, hi: 134 });
+  r.bars(flat).text(14.5, 128, "왔다 갔다 = 쉬기");
+  draw(r.pane(...P, 88, 126), flat);
+  const end = walk([[0, 90], [11, 120], [14, 114], [18, 126], [29, 92]], 0.5, 3);
+  const e = chart("pStop", { ...O, lo: 80 });
+  e.bars(end);
+  const z = e.pane(...P, 80, 142);
+  draw(z, end);
+  return { e, z, end };
+}
+/** 들어가는 캔들 네 가지 (위 줄 롱, 아래 줄 숏) */
+export function candles4(id) {
+  const g = chart(id), K = [["망치", [[34, 22, 104, 26]]], ["장악", [[48, 40, 78, 70], [78, 28, 86, 34]]], ["관통", [[34, 26, 78, 70], [82, 34, 88, 44]]], ["샛별", [[30, 24, 72, 66], [82, 76, 92, 86], [74, 30, 80, 38]]]], N = ["유성", "장악", "흑운", "석별"];
+  K.forEach(([name, cs], k) => {
+    const x = 50 + k * 100;
+    cs.forEach((v, j) => {
+      const at = x + (j - (cs.length - 1) / 2) * 24, up = v[0] > v[3];
+      g.raw(candle(at, 16, v, up || cs.length === 1 ? C.up : C.dn) + candle(at, 16, v.map((y) => 280 - y), up || cs.length === 1 ? C.dn : C.up));
+    });
+    g.raw(txt(x, 122, name, { c: C.up }) + txt(x, 158, N[k], { c: C.dn }));
+  });
 }
 
 // ── 퀴즈 ──
