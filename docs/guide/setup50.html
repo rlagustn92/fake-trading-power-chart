@@ -13,7 +13,7 @@
 <a class="home" href="index.html">☰ 목록으로</a>
 <div class="hero"><div><h1>50 · 200 셋업</h1>
 <p class="one">확 움직인 뒤 <b>숨을 고르고 다시 뛰는</b> 곳을 찾아요. 50선이라는 친구가 따라올 때까지 기다려요.</p>
-<p class="app">앱에서 찾는 이름: 불) 50·200 셋업</p></div>
+<p class="app">앱에서 찾는 이름: 불) 50·200 셋업<br>어느 봉에서 볼까: 5분봉부터 (안 움직이면 15분 · 1시간봉)</p></div>
 <figure><svg id="big" viewBox="0 0 400 280" role="img" aria-label="크게 오른 뒤 옆으로 쉬는 동안 50선이 따라붙고 다시 위로 나가는 그림"></svg></figure></div>
 </div><svg class="puff" viewBox="0 0 1600 44" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 44V30a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0a46 30 0 0 1 50 0a37 33 0 0 1 50 0a43 36 0 0 1 50 0a34 39 0 0 1 50 0a40 30 0 0 1 50 0a46 33 0 0 1 50 0a37 36 0 0 1 50 0a43 39 0 0 1 50 0a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0V44Z"/></svg></div>
 <div class="fog"><div class="w"><div class="big">확 움직임 → 옆으로 쉼 → 50선이 따라붙음</div><p>이 세 가지가 차례로 나온 뒤, 봉이 위로 나갈 때를 봐요.</p></div></div>
@@ -26,6 +26,7 @@
 <li><span class="row">화살표 '권총 ▲' · 'ㄴ자 ▲'</span><h3>위로 나갔나</h3><p>봉이 쉬던 구간 위에서 끝나면 나와요. 들어갈 선 · 손절 선 · 익절 선도 같이 그려요.</p></li>
 <li><span class="row">'거래량×n'</span><h3>힘이 실렸나</h3><p>그 봉의 거래량이 보통의 몇 배인지예요. 1.5배가 안 되면 회색 '거래량 약함'이에요. 넘어가요.</p></li>
 </ol>
+<p style="margin-top:22px">노란 선이 50선, 흰 선이 200선이에요. 초록 점선은 거래량까지 넣은 100봉 평균이에요. '골크'는 50선이 200선 위로 올라선 봉, '데크'는 아래로 내려간 봉이에요.</p>
 </div></section>
 <section id="spots" class="tint"><div class="w">
 <h2>이 지표는 롱 자리만 알려 줘요</h2>
@@ -82,23 +83,23 @@ const go = [[-30, 84], [0, 87], [4, 90], [10, 118], [13, 115], [16, 118], [19, 1
 const ma = (d) => sma(d, 14), ma2 = (d) => sma(d, 28);
 {
   const d = walk([...go, [26, 123], [31, 138]], 0.6, 5), g = chart("big", { lo: 78, hi: 144, n: 34 });
-  g.box(10, 24, 113, 120, { c: C.yel, o: 0.12 }).line(ma2(d), { c: C.vio, w: 3 }).line(ma(d), { c: C.cyan, w: 4 }).bars(d).arrow(25, 115, "up").text(17, 127, "쉬는 중").text(6, 109, "확 오름", { a: "end" }).text(26, 97, "50선이 따라옴", { c: C.cyan }).text(2, 81, "200선", { c: C.vio });
+  g.box(10, 24, 113, 120, { c: C.gray, o: 0.2 }).line(ma2(d), { c: "#e8eaed", w: 3 }).line(ma(d), { c: C.yel, w: 4 }).bars(d).arrow(25, 115, "up").text(17, 127, "쉬는 중").text(6, 109, "확 오름", { a: "end" }).text(26, 97, "50선이 따라옴", { c: C.yel }).text(2, 81, "200선", { c: "#e8eaed" });
 }
 {
   const d = walk([...go, [26, 123], [31, 138]], 0.6, 5), g = chart("gL", { lo: 78, hi: 144, n: 34 });
-  g.box(10, 24, 113, 120, { c: C.yel, o: 0.12 }).line(ma(d), { c: C.cyan, w: 4 }).bars(d).ring(25, 120, 15).text(23, 130, "여기서 롱", { a: "end" }).level(111, { c: C.stop, from: 18, label: "손절", dy: -13 });
+  g.box(10, 24, 113, 120, { c: C.gray, o: 0.2 }).line(ma(d), { c: C.yel, w: 4 }).bars(d).ring(25, 120, 15).text(23, 130, "여기서 롱", { a: "end" }).level(111, { c: C.stop, from: 18, label: "손절", dy: -13 });
 }
 {
   const d = walk([...go, [26, 110], [32, 96]], 0.6, 5), g = chart("gS", { lo: 78, hi: 144, n: 34 });
-  g.box(10, 24, 113, 120, { c: C.yel, o: 0.12 }).line(ma(d), { c: C.cyan, w: 4 }).bars(d).ring(25.5, 112, 15).text(28, 124, "롱 정리", { a: "start" });
+  g.box(10, 24, 113, 120, { c: C.gray, o: 0.2 }).line(ma(d), { c: C.yel, w: 4 }).bars(d).ring(25.5, 112, 15).text(28, 124, "롱 정리", { a: "start" });
 }
 {
   const d = walk(go, 0.6, 5), g = chart("pRest", { lo: 78, hi: 144, n: 34 });
-  g.box(10, 24, 113, 120, { c: C.yel, o: 0.12 }).line(ma(d), { c: C.cyan, w: 4 }).bars(d).text(17, 130, "아직 안 나감 = 쉬기").text(29, 128, "?", { size: 30, c: C.bad }).text(29, 105, "?", { size: 30, c: C.bad });
+  g.box(10, 24, 113, 120, { c: C.gray, o: 0.2 }).line(ma(d), { c: C.yel, w: 4 }).bars(d).text(17, 130, "아직 안 나감 = 쉬기").text(29, 128, "?", { size: 30, c: C.bad }).text(29, 105, "?", { size: 30, c: C.bad });
 }
 {
   const d = walk([...go, [26, 122], [27, 121], [32, 102]], 0.6, 5), g = chart("pStop", { lo: 78, hi: 144, n: 34 });
-  g.box(10, 24, 113, 120, { c: C.yel, o: 0.12 }).line(ma(d), { c: C.cyan, w: 4 }).bars(d).level(111, { c: C.stop, from: 12, label: "손절", on: "start", dy: -13 }).text(27, 132, "가짜로 나감");
+  g.box(10, 24, 113, 120, { c: C.gray, o: 0.2 }).line(ma(d), { c: C.yel, w: 4 }).bars(d).level(111, { c: C.stop, from: 12, label: "손절", on: "start", dy: -13 }).text(27, 132, "가짜로 나감");
 }
 </script>
 </body>

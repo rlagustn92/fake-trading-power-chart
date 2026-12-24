@@ -21,8 +21,8 @@
 <section id="steps"><div class="w">
 <h2>이 순서로 봐요</h2>
 <ol>
-<li><span class="row">4시간봉의 글자</span><h3>어느 쪽만 볼지 정해요</h3><p>'정배열'이면 짧은 선부터 위에서 차례로 섰어요. 롱만 봐요. '역배열'이면 거꾸로예요. 숏만 봐요.</p></li>
-<li><span class="row">'지지 ①' · '저항 ①'</span><h3>정류장을 봐요</h3><p>지금 가격에서 가장 가까운 평균선이에요. 정배열이면 지지 ①이 살 자리예요.</p></li>
+<li><span class="row">4시간봉의 글자</span><h3>어느 쪽만 볼지 정해요</h3><p>설정에서 '자세한 글자도 보기'를 켜요. '정배열'이면 짧은 선부터 위에서 차례로 섰어요. 롱만 봐요. '역배열'이면 거꾸로예요. 숏만 봐요.</p></li>
+<li><span class="row">'지지 ①' · '저항 ①'</span><h3>정류장을 봐요</h3><p>지금 가격에서 가장 가까운 평균선이에요. 정배열이면 지지 ①이 살 자리예요. 굵은 주황 선 '매물대(자동)'도 정류장이에요.</p></li>
 <li><span class="row">'첫 닿음'</span><h3>오랜만에 왔나</h3><p>20봉 넘게 안 닿던 선에 처음 닿은 봉이에요. 처음이 가장 세다고 봐요.</p></li>
 <li><span class="row">5분봉의 화살표 A · B</span><h3>그때 타요</h3><p>가격이 정류장에 왔을 때만 나와요. '▲ 롱 후보' 딱지도 같이 떠요.</p></li>
 </ol>
@@ -43,9 +43,9 @@
 <div class="half">
 <figure><svg id="pRest" viewBox="0 0 400 280" role="img" aria-label="평균선들이 엉켜 있고 가격이 옆으로 기는 그림"></svg></figure>
 <div class="rest">
-<div><b>6선이 엉켜 있을 때</b>'박스'라고 나와요. 끝에서만 짧게 하거나 쉬어요.</div>
+<div><b>6선이 엉켜 있을 때</b>자세한 글자에 '박스'라고 나와요. 끝에서만 짧게 하거나 쉬어요.</div>
 <div><b>'가격이 자리에 안 왔어요'</b>정류장 사이에서는 버스가 안 서요.</div>
-<div><b>천천히 흘러내려 닿을 때</b>훅 꽂힌 게 아니면 튕기는 힘이 약해요.</div>
+<div><b>천천히 흘러내려 닿을 때</b>훅 꽂힌 게 아니면 튕기는 힘이 약하다고 봐요.</div>
 </div>
 </div>
 </div></section>
@@ -79,29 +79,29 @@
 <footer class="w" style="padding-block:28px 48px"><a class="home" href="index.html">☰ 목록으로</a><p><small>모의매매 연습용 설명서예요. 사라 · 팔라는 말이 아니에요.</small></p></footer>
 <script type="module">
 import { C, walk, sma, ema, chart, both } from "./draw.js";
-const six = (g, d) => g.line(ema(d, 5), { c: C.cyan, w: 2 }).line(ema(d, 13), { c: C.yel, w: 2.5 });
+const six = (g, d) => g.line(ema(d, 5), { c: "#ff8a3d", w: 2 }).line(ema(d, 13), { c: "#b18cff", w: 2.5 }); // 앱 색: 7선 주황 · 21선 보라
 {
   const g = chart("big", { lo: 82, hi: 128, n: 36 });
-  g.level(94, { c: C.vio, dash: false, w: 5, label: "정류장 (4시간봉 평균선)", on: "start", dy: -16 });
+  g.level(94, { c: C.cyan, dash: false, w: 5, label: "정류장 (4시간봉 평균선)", on: "start", dy: -16 });
   const d = walk([[-14, 112], [0, 116], [6, 120], [12, 114], [17, 95], [19, 97], [28, 111], [32, 108]], 0.8, 3);
   g.bars(d).ring(17.5, 95.5, 16).text(21, 90, "여기서 타요", { a: "start" }).text(12, 124, "5분봉", { a: "start" });
 }
 both({ lo: 84, hi: 126, n: 32 }, (g, t) => {
   const d = walk([[-14, 112], [0, 115], [5, 118], [10, 113], [15, 95.5], [16, 99.5], [24, 108], [29, 113]], 0.5, 3);
-  g.level(94, { c: C.vio, dash: false, w: 5, label: "정류장", on: "start", dy: -14 });
+  g.level(94, { c: C.cyan, dash: false, w: 5, label: "정류장", on: "start", dy: -14 });
   six(g, d).bars(d).ring(16, 98, 16).text(19, 100, t("여기서 롱", "여기서 숏"), { a: "start" }).level(91, { c: C.stop, from: 13, label: "손절", dy: -12 });
-  g.text(31, 119, "노란 21선 = 익절", { a: "end", c: C.yel });
+  g.text(31, 119, "보라 21선 = 익절", { a: "end", c: "#b18cff" });
 });
 {
   const d = walk([[-14, 102], [0, 103], [5, 107], [9, 99], [14, 106], [19, 99], [24, 106], [31, 101]], 0.8, 3);
   const g = chart("pRest", { lo: 88, hi: 122, n: 32 });
-  g.line(sma(d, 13), { c: C.vio, w: 3 });
+  g.line(sma(d, 13), { c: C.cyan, w: 3 });
   six(g, d).bars(d).text(15.5, 117, "선이 엉킴 = 쉬기");
 }
 {
   const d = walk([[-14, 112], [0, 115], [5, 118], [10, 113], [15, 95.5], [16, 99.5], [19, 98], [25, 86]], 0.5, 3);
   const g = chart("pStop", { lo: 80, hi: 124, n: 32 });
-  g.level(94, { c: C.vio, dash: false, w: 5, label: "정류장", on: "start", dy: 15 }).bars(d).level(91, { c: C.stop, from: 12, label: "손절", dy: -13 }).text(24, 108, "정류장이 뚫림");
+  g.level(94, { c: C.cyan, dash: false, w: 5, label: "정류장", on: "start", dy: 15 }).bars(d).level(91, { c: C.stop, from: 12, label: "손절", dy: -13 }).text(24, 108, "정류장이 뚫림");
 }
 </script>
 </body>

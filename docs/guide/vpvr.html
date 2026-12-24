@@ -16,7 +16,7 @@
 <p class="app">앱에서 찾는 이름: Volume Profile Visible Range (VPVR)</p></div>
 <figure><svg id="big" viewBox="0 0 400 280" role="img" aria-label="오른쪽에 가로 막대가 있고 가장 긴 막대에 주황 선이 그어진 그림"></svg></figure></div>
 </div><svg class="puff" viewBox="0 0 1600 44" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 44V30a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0a46 30 0 0 1 50 0a37 33 0 0 1 50 0a43 36 0 0 1 50 0a34 39 0 0 1 50 0a40 30 0 0 1 50 0a46 33 0 0 1 50 0a37 36 0 0 1 50 0a43 39 0 0 1 50 0a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0V44Z"/></svg></div>
-<div class="fog"><div class="w"><div class="big">긴 막대 = 멈추기 쉬운 층</div><p>예전에 많이 사고판 가격이에요. 거기 오면 가격이 멈칫하기 쉬워요.</p></div></div>
+<div class="fog"><div class="w"><div class="big">긴 막대 = 멈추기 쉬운 층</div><p>예전에 많이 사고판 가격이에요. 많은 사람이 멈칫할 자리로 봐요. 세어 보니 꼭 그렇지는 않았어요.</p></div></div>
 </header>
 <section id="steps"><div class="w">
 <h2>이 순서로 봐요</h2>
@@ -26,6 +26,7 @@
 <li><span class="row">'지지' · '저항'</span><h3>내 가격 위인가 아래인가</h3><p>긴 막대가 내 아래면 받쳐 줄 자리(지지)예요. 내 위면 막힐 자리(저항)예요.</p></li>
 <li><span class="row">글자 첫 줄</span><h3>믿을 만한가</h3><p>'적음'이면 봉이 모자라요. ①과 ②가 '비슷'이면 순위는 무시해요.</p></li>
 </ol>
+<p style="margin-top:22px">막대 오른쪽 숫자는 그 층에서 <b>산 양 / 판 양 · 둘의 차이</b>예요. 진하게 칠한 막대들은 전체 거래의 70%가 모인 구간이에요.</p>
 </div></section>
 <section id="spots" class="tint"><div class="w">
 <h2>받칠 자리와 막힐 자리</h2>
@@ -54,7 +55,7 @@
 <div class="half">
 <figure><svg id="pStop" viewBox="0 0 400 280" role="img" aria-label="붐볐던 층 아래로 뚫려 손절하는 그림"></svg></figure>
 <div><p><b class="up">롱</b>은 긴 막대 층의 <b>바로 아래</b>, <b class="dn">숏</b>은 <b>바로 위</b>예요.</p>
-<p>막대가 짧은 층은 조심해요. 거기로 들어가면 가격이 휙 지나가기 쉬워요. 빈 복도를 뛰는 것과 같아요.</p></div>
+<p>막대가 짧은 층은 조심해요. 거기로 들어가면 가격이 휙 지나가기 쉽다고 봐요. 빈 복도를 뛰는 것과 같아요.</p></div>
 </div>
 </div></section>
 <section id="quiz"><div class="w">
@@ -85,7 +86,7 @@ const bars = (g, base, h, list = prof) => list.forEach((v, k) => { g.hbar(base +
 {
   const g = chart("big", { lo: 78, hi: 132, n: 36 });
   bars(g, 82, 2.6);
-  g.bars(walk([[0, 90], [4, 97], [8, 94], [13, 98], [17, 112], [21, 119], [24, 116], [27, 110]], 1.2, 3)).level(96.3, { c: C.stop, w: 4, dash: false, label: "① 가장 붐빈 층", on: "start", dy: -14 }).text(35.5, 126, "막대 = 거래한 양", { a: "end" });
+  g.bars(walk([[0, 90], [4, 97], [8, 94], [13, 98], [17, 112], [21, 119], [24, 116], [27, 110]], 1.2, 3)).level(96.3, { c: C.stop, w: 4, dash: false, label: "" }).text(6, 88.5, "① 가장 붐빈 층", { a: "start", c: C.stop }).text(35.5, 126, "막대 = 거래한 양", { a: "end" });
 }
 both({ lo: 80, hi: 128, n: 36 }, (g, t) => {
   bars(g, 82, 2.6);

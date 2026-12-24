@@ -1080,7 +1080,7 @@ dependencies = [
 
 [[package]]
 name = "fake-trading-power-chart"
-version = "0.77.0"
+version = "0.78.0"
 dependencies = [
  "flate2",
  "futures-util",

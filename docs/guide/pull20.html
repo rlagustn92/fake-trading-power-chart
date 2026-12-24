@@ -13,7 +13,7 @@
 <a class="home" href="index.html">☰ 목록으로</a>
 <div class="hero"><div><h1>20 · 200 눌림</h1>
 <p class="one">오르막길에서 <b>잠깐 쉬는 사람</b> 뒤에 붙었다가, 다시 걸을 때 같이 가요.</p>
-<p class="app">앱에서 찾는 이름: 이) 20·200 눌림</p></div>
+<p class="app">앱에서 찾는 이름: 이) 20·200 눌림<br>어느 봉에서 볼까: 일봉에서 방향을 보고 15분 · 5분봉</p></div>
 <figure><svg id="big" viewBox="0 0 400 280" role="img" aria-label="올라가는 20선까지 가격이 내려왔다가 다시 오르는 그림"></svg></figure></div>
 </div><svg class="puff" viewBox="0 0 1600 44" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 44V30a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0a46 30 0 0 1 50 0a37 33 0 0 1 50 0a43 36 0 0 1 50 0a34 39 0 0 1 50 0a40 30 0 0 1 50 0a46 33 0 0 1 50 0a37 36 0 0 1 50 0a43 39 0 0 1 50 0a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0V44Z"/></svg></div>
 <div class="fog"><div class="w"><div class="big">20선이 기울어 있을 때만 해요</div><p>선이 평평하면 배경이 회색이 돼요. 회색이면 쉬어요.</p></div></div>
@@ -21,9 +21,9 @@
 <section id="steps"><div class="w">
 <h2>이 순서로 봐요</h2>
 <ol>
-<li><span class="row">20선의 기울기</span><h3>오르막인가</h3><p>최근 20봉의 평균 가격이에요. 위로 기울면 롱, 아래로 기울면 숏만 봐요.</p></li>
+<li><span class="row">20선의 기울기</span><h3>오르막인가</h3><p>최근 20봉의 평균 가격이에요. 위로 기울면 롱, 아래로 기울면 숏만 봐요. 흰 선은 200선이에요. 더 큰 흐름을 보는 선이에요.</p></li>
 <li><span class="row">되돌림 %</span><h3>알맞게 쉬었나</h3><p>오른 만큼의 40 ~ 60%만 내려온 자리를 찾아요. 너무 조금도, 너무 많이도 아니에요.</p></li>
-<li><span class="row">화살표</span><h3>다 맞았나</h3><p>여러 조건을 앱이 대신 검사해요. 다 맞으면 화살표와 '▲ 롱 후보' 딱지가 나와요.</p></li>
+<li><span class="row">화살표</span><h3>다 맞았나</h3><p>여러 조건을 앱이 대신 검사해요. 다 맞으면 작은 봉에 화살표와 '▲ 롱 후보' 딱지가 붙어요. 들어가는 건 다음 봉이 그 봉의 맨 위를 넘을 때예요.</p></li>
 <li><span class="row">회색 동그라미</span><h3>아깝게 떨어진 자리</h3><p>다른 건 맞는데 얻을 돈이 잃을 돈의 2배가 안 되는 자리예요. 넘어가요.</p></li>
 </ol>
 </div></section>
@@ -44,8 +44,8 @@
 <figure><svg id="pRest" viewBox="0 0 400 280" role="img" aria-label="20선이 평평하고 가격이 위아래로 넘나드는 그림"></svg></figure>
 <div class="rest">
 <div><b>배경이 회색</b>20선이 평평해요. 오르막도 내리막도 아니에요.</div>
-<div><b>'이격 큼' 글자</b>가격이 20선에서 너무 멀어요. 이미 달려간 사람을 쫓는 거예요.</div>
-<div><b>주식인데 갭이 작은 날</b>오늘 시작 가격이 어제 끝 가격과 1%도 차이가 안 나면 신호를 안 내요.</div>
+<div><b>'20선에서 너무 멀어요'</b>이미 달려간 사람을 쫓는 거예요.</div>
+<div><b>주식인데 갭이 작은 날</b>롱은 어제 끝보다 1% 넘게 올라서 시작한 날만, 숏은 1% 넘게 내려서 시작한 날만 신호를 내요.</div>
 </div>
 </div>
 </div></section>
@@ -78,19 +78,19 @@ const m20 = (d) => sma(d, 16);
 const up = [[-20, 78], [0, 88], [4, 92], [12, 124], [18, 107], [19, 107.5], [21, 111], [29, 134]];
 {
   const d = walk(up, 0.7, 5), g = chart("big", { lo: 78, hi: 142, n: 32 });
-  g.line(m20(d), { c: C.yel, w: 4 }).bars(d).ring(18.5, 107, 16).text(17, 93, "잠깐 쉼", { a: "start" }).text(1, 82, "20선", { c: C.yel, a: "start", dy: -12 }).text(25, 134, "다시 출발!", { a: "end" });
+  g.line(m20(d), { c: "#3d8bff", w: 4 }).bars(d).ring(18.5, 107, 16).text(17, 93, "잠깐 쉼", { a: "start" }).text(1, 82, "20선", { c: "#3d8bff", a: "start", dy: -12 }).text(25, 134, "다시 출발!", { a: "end" });
 }
 both({ lo: 78, hi: 142, n: 32 }, (g, t) => {
   const d = walk(up, 0.7, 5);
-  g.line(m20(d), { c: C.yel, w: 4 }).bars(d).ring(18.5, 107, 16).level(101, { c: C.stop, from: 15, label: "손절", dy: -13 }).level(125, { c: C.good, from: 12, to: 31.4, label: "익절", dy: 13 }).text(17, 97, t("여기서 롱", "여기서 숏"), { dy: -8 });
+  g.line(m20(d), { c: "#3d8bff", w: 4 }).bars(d).ring(18.5, 107, 16).level(101, { c: C.stop, from: 15, label: "손절", dy: -13 }).level(125, { c: C.good, from: 12, to: 31.4, label: "익절", dy: 13 }).text(17, 97, t("여기서 롱", "여기서 숏"), { dy: -8 });
 });
 {
   const d = walk([[-20, 101], [0, 103], [4, 109], [8, 98], [12, 108], [16, 97], [20, 108], [24, 98], [31, 105]], 0.8, 3), g = chart("pRest", { lo: 84, hi: 124, n: 32 });
-  g.box(0, 31, 84.5, 123.5, { c: C.gray, o: 0.22, line: false }).line(sma(d, 20), { c: C.yel, w: 4 }).bars(d).text(15.5, 118, "20선이 평평 = 쉬기");
+  g.box(0, 31, 84.5, 123.5, { c: C.gray, o: 0.22, line: false }).line(sma(d, 20), { c: "#3d8bff", w: 4 }).bars(d).text(15.5, 118, "20선이 평평 = 쉬기");
 }
 {
   const d = walk([[-20, 78], [0, 88], [4, 92], [12, 124], [18, 107], [20, 110], [26, 92]], 0.7, 5), g = chart("pStop", { lo: 78, hi: 134, n: 32 });
-  g.line(m20(d), { c: C.yel, w: 4 }).bars(d).level(101, { c: C.stop, from: 14, label: "손절", dy: -13 }).text(24, 120, "쉬는 게 아니었음");
+  g.line(m20(d), { c: "#3d8bff", w: 4 }).bars(d).level(101, { c: C.stop, from: 14, label: "손절", dy: -13 }).text(24, 120, "쉬는 게 아니었음");
 }
 </script>
 </body>

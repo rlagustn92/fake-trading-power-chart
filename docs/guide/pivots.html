@@ -26,6 +26,7 @@
 <li><span class="row">R1 · R2</span><h3>위에서 막힐 자리</h3><p>오르다가 쉬어 갈 수 있는 자리예요.</p></li>
 <li><span class="row">S1 · S2</span><h3>아래에서 받칠 자리</h3><p>내리다가 쉬어 갈 수 있는 자리예요.</p></li>
 </ol>
+<p style="margin-top:22px"><b>코인의 어제는?</b> 코인은 쉬는 시간이 없어요. 그래서 한국 아침 9시에 새 하루가 시작돼요.</p>
 </div></section>
 <section id="spots" class="tint"><div class="w">
 <h2>이건 방향은 몰라요</h2>
@@ -69,7 +70,7 @@ import { C, walk, chart } from "./draw.js";
 const L = [["R2", 135, C.up], ["R1", 120, C.up], ["P", 105, "#fff"], ["S1", 90, C.dn], ["S2", 75, C.dn]];
 const steps = (id, pts, say) => {
   const g = chart(id, { lo: 68, hi: 144, n: 35 });
-  for (const [t, p, c] of L) g.level(p, { c, from: 0, w: t === "P" ? 3 : 2, dash: t !== "P" }).text(32.6, p, t, { c, a: "start", dy: 9 });
+  for (const [t, p, c] of L) g.level(p, { c, from: 0, w: t === "P" ? 3 : 2, dash: false }).text(32.6, p, t, { c, a: "start", dy: 9 });
   g.bars(walk(pts, 0.9, 5));
   say(g);
 };
