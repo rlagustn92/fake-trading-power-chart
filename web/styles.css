@@ -388,15 +388,20 @@ table.keys td { padding: 6px 12px 6px 0; font-size: 16px; }
 .ind-cols { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(300px, 0.8fr) 1.4fr; gap: 16px; }
 .ind-avail, .ind-mine { overflow-y: auto; min-height: 0; padding-right: 4px; }
 .ind-avail h3, .ind-mine h3 { margin-top: 0; }
-.ind-add { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name plus" "ko plus"; width: 100%; text-align: left; min-height: 56px; margin-bottom: 4px; padding: 4px 12px; }
+.ind-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; white-space: normal; word-break: keep-all; grid-template-areas: "name plus" "ko plus"; width: 100%; text-align: left; min-height: 56px; margin-bottom: 4px; padding: 4px 12px; }
 .ind-add.off { opacity: 0.45; }
 .ind-add .ind-name { grid-area: name; font-size: 16px; font-weight: 700; }
 .ind-add .ind-ko { grid-area: ko; font-size: 13px; color: var(--muted); }
+/* 📖 쉬운 설명 (0.77.0): 이름 옆 노란 단추. 누르면 그림 설명서가 브라우저로 열린다 */
+.ind-guide { display: inline-block; margin-left: 8px; padding: 3px 10px; border-radius: 999px; background: #ffd84d; color: #1b1500; font-size: 14px; font-weight: 700; line-height: 1.5; white-space: nowrap; cursor: pointer; vertical-align: middle; }
+.ind-guide:hover { background: #ffe88a; }
+.ind-guide:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.ind-row-head .ind-guide { margin-left: 0; flex: none; }
 .ind-add .ind-plus { grid-area: plus; align-self: center; font-size: 20px; }
 .ind-row { border: 1px solid #262c35; border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
 .ind-row.focus { border-color: var(--primary); }
 .ind-row-head { display: flex; align-items: center; gap: 6px; }
-.ind-row-head .ind-name { font-size: 16px; font-weight: 800; }
+.ind-row-head .ind-name { flex: none; font-size: 16px; font-weight: 800; }
 .ind-row-head .ind-ko { font-size: 13px; color: var(--muted); }
 .ind-row-head button { min-height: 38px; min-width: 40px; padding: 0 10px; font-size: 14px; }
 .ind-params { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 6px; align-items: center; font-size: 15px; }

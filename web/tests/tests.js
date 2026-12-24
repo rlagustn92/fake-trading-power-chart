@@ -4627,10 +4627,75 @@ section("분위기 카드 (0.62.0)");
   same("분위기 카드는 처음 누를 때만 불러옴 (main.js 맨 위에서 안 부름)", [/^import .*mood\//m.test(mainSrc) ? 1 : 0, mainSrc.includes('import("./mood/panel.js")') ? 1 : 0], [0, 1]);
 }
 
+// ── 📖 쉬운 설명서 (0.77.0): 단추가 보이는 지표는 웹페이지(docs/guide/<id>.html)가 있고 빈 칸이 없다 ──
+section("쉬운 설명서 (단추 · 웹페이지)");
+{
+  const same = (name, got, want) => {
+    const ok = JSON.stringify(got) === JSON.stringify(want);
+    check(ok ? name : `${name} → 얻음 ${JSON.stringify(got)}`, [ok ? 1 : 0], [1]);
+  };
+  const { GUIDE_PAGES } = await import("../indicators/guidepages.js");
+  const { guideButton } = await import("../ui/indpanel.js");
+  const { ORDER } = await import("../indicators/index.js");
+  const { EXPLAIN } = await import("../indicators/explain.js");
+  same("설명서 이름은 모두 진짜 지표 · 겹침 없음", [GUIDE_PAGES.filter((id) => !ORDER.includes(id) || !EXPLAIN[id]), new Set(GUIDE_PAGES).size === GUIDE_PAGES.length], [[], true]);
+
+  // 단추: 눌러도 줄(지표 추가)은 안 눌린다 · 페이지 없는 지표엔 없음
+  let added = 0;
+  const opened = [];
+  const row = document.createElement("button");
+  row.addEventListener("click", () => added++);
+  row.append(guideButton("nanyotti", (id) => opened.push(id)));
+  row.firstChild.click();
+  row.firstChild.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await new Promise((r) => setTimeout(r));
+  same("📖 단추: 그 지표 설명서만 열림 · 지표는 추가 안 됨 · 페이지 없는 지표엔 단추 없음", [opened, added, guideButton("없는것")], [["nanyotti", "nanyotti"], 0, null]);
+
+  // 웹페이지를 진짜로 열어서 본다 (그림은 코드가 그리니까)
+  const look = (id) =>
+    new Promise((done) => {
+      const f = document.createElement("iframe");
+      f.style.cssText = "position:fixed;left:-3000px;top:0;width:1100px;height:800px";
+      f.src = `/guide/${id}.html`;
+      document.body.append(f);
+      const t0 = performance.now();
+      const poll = () => {
+        const d = f.contentDocument;
+        const svgs = [...(d?.querySelectorAll("figure svg, .lane svg") ?? [])];
+        const ready = d?.querySelector("footer") && svgs.length && svgs.every((s) => s.childElementCount);
+        if (!ready && performance.now() - t0 < 15000) return setTimeout(poll, 60);
+        const bad = [];
+        const need = (ok, what) => ok || bad.push(what);
+        need(ready, `그림이 비었음 (${svgs.filter((s) => !s.childElementCount).map((s) => s.id).join(",") || "페이지 없음"})`);
+        need(d?.querySelector('meta[name="robots"]')?.content.includes("noindex"), "noindex 없음");
+        need(d?.querySelector('a.home[href="index.html"]'), "목록으로 단추 없음");
+        need(d?.querySelector(".one")?.textContent.trim(), "한 문장 없음");
+        const steps = d?.querySelectorAll("#steps li").length;
+        need(steps === 3 || steps === 4, "보는 순서가 3 ~ 4단계가 아님");
+        need((d?.querySelector("#gL") && d.querySelector("#gS")) || d?.querySelector("#spots")?.textContent.includes("방향은 몰라요"), "롱 · 숏 그림이 없음");
+        for (const s of ["rest", "stop", "score"]) need(d?.querySelector(`#${s}`)?.textContent.trim().length > 40, `${s} 칸이 비었음`);
+        const q = [...(d?.querySelectorAll("#quiz .q") ?? [])];
+        need(q.length === 3 && q.every((x) => x.querySelectorAll("button[data-ok]").length === 1 && x.querySelector(".say").textContent.trim().length > 5), "퀴즈 3개가 아님");
+        need(svgs.every((s) => s.getAttribute("role") === "img" && s.getAttribute("aria-label")?.trim()), "그림 설명(글)이 없음");
+        const empty = [...(d?.querySelectorAll("h1,h2,h3,p,li,b,dt,dd,button,.row") ?? [])].filter((e) => !e.textContent.trim());
+        need(!empty.length, `빈 칸: ${empty.map((e) => e.tagName).join(",")}`);
+        need(!/undefined|NaN|\{\{/.test(d?.body?.innerHTML ?? ""), "글이나 그림에 undefined · NaN");
+        f.remove();
+        done(bad.length ? `${id}: ${bad.join(" · ")}` : null);
+      };
+      poll();
+    });
+  const wrong = [];
+  for (let i = 0; i < GUIDE_PAGES.length; i += 8) wrong.push(...(await Promise.all(GUIDE_PAGES.slice(i, i + 8).map(look))).filter(Boolean));
+  same(`단추가 보이는 지표 ${GUIDE_PAGES.length}개: 웹페이지가 모두 있고 빈 칸이 없음`, wrong, []);
+  const list = await (await fetch("/guide/index.html")).text();
+  same("전체 목록 페이지에 모두 있음", GUIDE_PAGES.filter((id) => !list.includes(`href="${id}.html"`)), []);
+}
+
 // ── 모든 화면 파일이 문법 오류 없이 읽히는지 (하나라도 깨지면 EXE가 검은 화면에서 멈춘다) ──
 section("파일 읽기 (문법 오류 없는지)");
 {
-  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/combo", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "flow/kis", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/cycle", "indicators/explain", "indicators/guides", "indicators/connors", "indicators/ichimoku", "indicators/index", "indicators/linebreak", "indicators/linebreak_view", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/vwrot", "indicators/wanbro", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/kis", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/fillbox", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "trade/posbar", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse", "liqmap/calc", "liqmap/hl", "liqmap/hub", "liqmap/markets", "liqmap/panel", "liqmap/view", "mood/calc", "mood/events", "mood/panel"];
+  const MODULES = ["alerts/engine", "backtest/engine", "backtest/view", "config", "core/barclock", "core/bars", "core/colors", "core/combo", "core/csv", "core/events", "core/daily", "core/data", "core/db", "core/estimate", "core/holes", "core/intraday", "core/krw", "core/limit", "core/ranks", "core/scan", "core/series", "core/session", "core/splits", "core/stocklist", "core/symbols", "core/tz", "drawings/geom", "drawings/layer", "drawings/store", "flow/flow", "flow/footprint", "flow/kis", "indicators/box", "indicators/calc", "indicators/cloudboard", "indicators/cycle", "indicators/explain", "indicators/guidepages", "indicators/guides", "indicators/connors", "indicators/ichimoku", "indicators/index", "indicators/linebreak", "indicators/linebreak_view", "indicators/setups", "indicators/sentiment", "indicators/triangle", "indicators/vwrot", "indicators/wanbro", "indicators/wonyotti", "platform", "sources/alpaca", "sources/binance", "sources/hyperliquid", "sources/kis", "sources/okx", "sources/reconnect", "sources/sentiment", "sources/status", "sources/toss", "sources/yahoo", "trade/books", "trade/engine", "trade/fillbox", "trade/history", "trade/journal", "trade/orderlines", "trade/panel", "trade/posbar", "ui/alerts", "ui/cell", "ui/dialog", "ui/dom", "ui/drawbar", "ui/format", "ui/goto", "ui/grid", "ui/indpanel", "ui/measure", "ui/menu", "ui/picker", "ui/primitives", "ui/replay", "ui/scan", "ui/search", "ui/settings", "ui/sidebar", "ui/snapshot", "ui/statusbar", "ui/tip", "ui/toolbar", "ui/update", "trend/calc", "trend/panel", "ui/welcome", "whales/markets", "whales/panel", "whales/parse", "liqmap/calc", "liqmap/hl", "liqmap/hub", "liqmap/markets", "liqmap/panel", "liqmap/view", "mood/calc", "mood/events", "mood/panel"];
   const broken = [];
   for (const m of MODULES) {
     try {

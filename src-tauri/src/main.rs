@@ -5,6 +5,7 @@ mod alpaca;
 mod alpaca_stream;
 mod db;
 mod fparchive;
+mod guide;
 mod kis;
 mod toss;
 mod upbit;
@@ -482,6 +483,7 @@ fn main() {
             db::liq_get,
             db::liq_prune,
             upbit::upbit_get,
+            guide::open_guide,
             alpaca::alpaca_key_status,
             alpaca::alpaca_save_key,
             alpaca::alpaca_delete_key,

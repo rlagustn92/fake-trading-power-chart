@@ -47,6 +47,13 @@ export async function invoke(cmd, args, options) {
   logInfo = (...args) => send("INFO", args);
 }
 
+/** 📖 쉬운 설명서 열기 (0.77.0): EXE = Rust가 고정된 주소를 인터넷 브라우저로, 개발 서버 = 새 탭. id만 넘긴다 */
+export async function openGuide(id) {
+  if (!/^[a-z0-9_]{1,40}$/.test(id)) throw new Error("설명서 이름이 이상해요");
+  if (T) return invoke("open_guide", { id });
+  window.open(`/guide/${id}.html`, "_blank", "noopener");
+}
+
 /** 프로그램 버전 (src-tauri/tauri.conf.json의 version · 개발 서버에서는 "개발용") */
 export async function appVersion() {
   try {

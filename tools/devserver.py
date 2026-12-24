@@ -26,6 +26,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
+GUIDE = ROOT / "docs" / "guide"  # 0.77.0 쉬운 설명서 (진짜 주소는 GitHub Pages, 여기서는 /guide/)
 DATA = ROOT / "tools" / "dev-data"
 DATA.mkdir(parents=True, exist_ok=True)
 ALLOWED_HOSTS = {
@@ -366,6 +367,14 @@ class Handler(SimpleHTTPRequestHandler):
 
     def log_message(self, fmt, *args):
         pass
+
+    def translate_path(self, path):
+        """/guide/… 는 docs/guide/ 폴더에서 (0.77.0 📖 쉬운 설명서). 파일 이름 하나만, 폴더 밖으로는 못 나간다"""
+        p = urllib.parse.urlparse(path).path
+        if p.startswith("/guide/"):
+            m = re.fullmatch(r"/guide/([a-z0-9_]+\.(?:html|css|js))?", p)
+            return str(GUIDE / ((m.group(1) or "index.html") if m else "__none__"))
+        return super().translate_path(path)
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")

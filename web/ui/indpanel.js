@@ -6,9 +6,26 @@ import { EXPLAIN } from "../indicators/explain.js";
 import { TF_NAME } from "../core/data.js";
 import { TF_SEC, isDailyTf } from "../core/bars.js";
 import { upColor, downColor } from "../core/colors.js";
-import { ask } from "./dialog.js";
+import { ask, toast } from "./dialog.js";
+import { GUIDE_PAGES } from "../indicators/guidepages.js";
+import { openGuide } from "../platform.js";
 
 const TFS = ["", "5m", "15m", "30m", "1h", "4h", "1D", "1W", "1M"];
+
+const HAS_GUIDE = new Set(GUIDE_PAGES);
+/** 이름 옆 노란 "📖 쉬운 설명" (0.77.0): 그림 설명서 웹페이지를 브라우저로 연다. 목록 줄 자체가 단추라서 안쪽은 span으로 만들고,
+ *  누름이 줄까지 올라가지 않게 막는다 (안 막으면 지표가 추가된다). 페이지가 없는 지표에는 안 보인다 */
+export function guideButton(id, open = openGuide) {
+  if (!HAS_GUIDE.has(id)) return null;
+  const go = (e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    Promise.resolve()
+      .then(() => open(id))
+      .catch((err) => (console.warn("[guide] 열기 실패", err), toast("설명서를 열지 못했어요")));
+  };
+  return h("span.ind-guide", { role: "button", tabindex: "0", onclick: go, onkeydown: (e) => (e.key === "Enter" || e.key === " ") && go(e), "data-tip-text": "그림 설명서가 인터넷 브라우저로 열려요" }, "📖 쉬운 설명");
+}
 
 export function createIndicatorPanel(root, { getCell, apply, cfg }) {
   let focusUid = null;
@@ -46,7 +63,7 @@ export function createIndicatorPanel(root, { getCell, apply, cfg }) {
             commit([...list, inst]);
           },
         },
-        h("span.ind-name", e?.name ?? id),
+        h("span.ind-name", e?.name ?? id, guideButton(id)),
         h("span.ind-ko", `${e?.ko ?? ""}${note ? ` · ${note}` : ""}`),
         h("span.ind-plus", "＋")
       );
@@ -127,6 +144,7 @@ export function createIndicatorPanel(root, { getCell, apply, cfg }) {
         h(
           "div.ind-row-head",
           h("span.ind-name", { "data-tip": inst.id, style: `color:${inst.color}` }, e?.name ?? inst.id),
+          guideButton(inst.id),
           h("span.ind-ko", e?.ko ?? ""),
           h("span.grow"),
           h("button", { onclick: () => i > 0 && commit(swap(list, i, i - 1)), disabled: i === 0, "data-tip-text": "위로" }, "▲"),
