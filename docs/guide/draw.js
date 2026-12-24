@@ -136,11 +136,12 @@ export const candle = (x, wd, [o, h, l, c], color) => `<path d="M${x} ${h}V${l}"
 // ── 여러 설명서가 같이 쓰는 그림 ──
 /** 이평선 눌림: 선 위에서 놀다가 선까지 내려와 튕긴다 (숏은 거울). ma(d) = 선 계산 */
 export function pullback({ ma, c = C.yel, name = "선", labels = {} }) {
-  const d = walk([[-24, 62], [0, 84], [8, 124], [11, 118], [15, 146], [22, 123], [24, 131], [29, 160]], 2.4, 5);
+  let d, v = 123;
+  for (let k = 0; k < 6; k++) (d = walk([[-24, 62], [0, 84], [8, 124], [11, 118], [15, 146], [22, v], [24, v + 7], [29, 160]], 2.4, 5)), (v = ma(d)[46]); // 바닥이 선에 딱 닿게
   both({ lo: 66, hi: 172, n: 32 }, (g, t) => {
     const m = ma(d);
     const low = m[22 + 24];
-    g.line(m, { c }).bars(d).ring(22, 123, 17);
+    g.line(m, { c }).bars(d).ring(22, low, 17);
     g.level(low - 13, { c: C.stop, from: 19, label: "손절", dy: -13 });
     g.text(22, low - 13, t(labels.long ?? "여기서 롱", labels.short ?? "여기서 숏"), { dy: -13, a: "end" });
     g.text(1, m[25], name, { c, dy: -18, a: "start" });

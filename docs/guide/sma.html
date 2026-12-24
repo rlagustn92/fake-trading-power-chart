@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>이동평균 (SMA) · 쉬운 설명서</title>
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<header>
+<div class="sky"><div class="w">
+<a class="home" href="index.html">☰ 목록으로</a>
+<div class="hero"><div><h1>이동평균 (SMA)</h1>
+<p class="one">가격은 <b>강아지</b>, 평균선은 <b>주인</b>이에요. 강아지는 멀리 뛰어가도 다시 주인 곁으로 와요.</p>
+<p class="app">앱에서 찾는 이름: Simple Moving Average (SMA)</p></div>
+<figure><svg id="big" viewBox="0 0 400 280" role="img" aria-label="매끄러운 평균선 주위를 가격이 오르내리며 함께 올라가는 그림"></svg></figure></div>
+</div><svg class="puff" viewBox="0 0 1600 44" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 44V30a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0a46 30 0 0 1 50 0a37 33 0 0 1 50 0a43 36 0 0 1 50 0a34 39 0 0 1 50 0a40 30 0 0 1 50 0a46 33 0 0 1 50 0a37 36 0 0 1 50 0a43 39 0 0 1 50 0a34 30 0 0 1 50 0a40 33 0 0 1 50 0a46 36 0 0 1 50 0a37 39 0 0 1 50 0a43 30 0 0 1 50 0a34 33 0 0 1 50 0a40 36 0 0 1 50 0a46 39 0 0 1 50 0a37 30 0 0 1 50 0a43 33 0 0 1 50 0a34 36 0 0 1 50 0a40 39 0 0 1 50 0V44Z"/></svg></div>
+<div class="fog"><div class="w"><div class="big">선 위면 힘이 세고, 선 아래면 약해요</div><p>선이 위로 기울면 오르막이에요. 아래로 기울면 내리막이에요.</p></div></div>
+</header>
+<section id="steps"><div class="w">
+<h2>이 순서로 봐요</h2>
+<ol>
+<li><span class="row">선의 기울기</span><h3>주인이 어디로 걷나</h3><p>위로 가면 롱 쪽, 아래로 가면 숏 쪽이에요. 옆으로 가면 쉬어요.</p></li>
+<li><span class="row">가격의 자리</span><h3>선 위인가 아래인가</h3><p>위면 최근에 산 사람들이 벌고 있어요. 아래면 잃고 있어요.</p></li>
+<li><span class="row">선까지 거리</span><h3>너무 멀리 갔나</h3><p>아주 멀어지면 따라가지 않아요. 돌아올 때를 기다려요.</p></li>
+<li><span class="row">숫자 20 · 200</span><h3>며칠의 평균인가</h3><p>숫자가 작으면 빨리 움직이고, 크면 천천히 움직여요. 200일선은 '큰 흐름'을 볼 때 많이 써요.</p></li>
+</ol>
+</div></section>
+<section id="spots" class="tint"><div class="w">
+<h2>선까지 돌아왔을 때</h2>
+
+<div class="pair">
+<figure><svg id="gL" viewBox="0 0 400 280" role="img" aria-label="롱: 오르막에서 선까지 내려옴: 선이 위로 기욺, 가격이 선 근처로 내려옴, 선을 안 깨고 다시 올라감"></svg>
+<figcaption><h3 class="up">롱: 오르막에서 선까지 내려옴</h3><ul><li>선이 위로 기욺</li><li>가격이 선 근처로 내려옴</li><li>선을 안 깨고 다시 올라감</li></ul></figcaption></figure>
+<figure><svg id="gS" viewBox="0 0 400 280" role="img" aria-label="숏: 내리막에서 선까지 올라옴: 선이 아래로 기욺, 가격이 선 근처로 올라옴, 선을 못 넘고 다시 내려감"></svg>
+<figcaption><h3 class="dn">숏: 내리막에서 선까지 올라옴</h3><ul><li>선이 아래로 기욺</li><li>가격이 선 근처로 올라옴</li><li>선을 못 넘고 다시 내려감</li></ul></figcaption></figure>
+</div>
+<p class="fake">모양을 알려 주려고 그린 가짜 봉이에요. 진짜 차트에서는 이대로 안 되는 일도 아주 많아요.</p>
+</div></section>
+<section id="rest"><div class="w">
+<h2>이럴 때는 쉬어요</h2>
+<div class="half">
+<figure><svg id="pRest" viewBox="0 0 400 280" role="img" aria-label="가격이 평평한 선을 자꾸 넘나드는 그림"></svg></figure>
+<div class="rest">
+<div><b>선이 평평할 때</b>오르막도 내리막도 아니에요.</div>
+<div><b>선을 자꾸 넘나들 때</b>넘을 때마다 사고팔면 계속 져요.</div>
+<div><b>선에서 아주 멀 때</b>강아지가 너무 멀리 갔어요. 쫓아가지 않아요.</div>
+</div>
+</div>
+</div></section>
+<section id="stop" class="tint"><div class="w">
+<h2>손절은 선 바로 너머</h2>
+<div class="half">
+<figure><svg id="pStop" viewBox="0 0 400 280" role="img" aria-label="선까지 내려와 샀는데 선 아래로 뚝 떨어지는 그림"></svg></figure>
+<div><p><b class="up">롱</b>은 선 바로 아래, 또는 방금 찍은 바닥 바로 아래예요. <b class="dn">숏</b>은 거꾸로예요.</p>
+<p>선에 딱 붙이면 살짝만 흔들려도 나가게 돼요. 조금 띄워요.</p></div>
+</div>
+</div></section>
+<section id="quiz"><div class="w">
+<h2>퀴즈 세 개</h2>
+<div class="quiz">
+<div class="q"><h3>1. 어제까지 사흘 동안 100원, 110원, 120원이었어요. 평균은 얼마예요?</h3><div class="btns"><button>100원</button><button data-ok>110원</button></div><p class="say" hidden><b class="mark">답</b> 셋을 더하면 330원, 셋으로 나누면 110원이에요. 이 점을 이으면 평균선이에요.</p></div>
+<div class="q"><h3>2. 선이 평평하고 가격이 자꾸 넘나들어요.</h3><div class="btns"><button>넘을 때마다 산다</button><button data-ok>쉰다</button></div><p class="say" hidden><b class="mark">답</b> 옆으로 기는 중이에요.</p></div>
+<div class="q"><h3>3. 20일선과 200일선 중에 어느 쪽이 천천히 움직일까요?</h3><div class="btns"><button>20일선</button><button data-ok>200일선</button></div><p class="say" hidden><b class="mark">답</b> 많은 날을 섞을수록 천천히 움직여요.</p></div>
+</div>
+</div></section>
+<section id="score" class="tint"><div class="w">
+<h2>선 하나만으로는 거의 본전이었어요</h2>
+<p>가격이 20일선 위에 있고 선도 오르면 롱, 거꾸로면 숏으로 들어가 봤어요. 10% 벌면 팔고 5% 잃으면 끝냈어요.</p>
+<div class="bars"><div><b>한 번에 100만 원을 넣으면 평균</b><div><i class="g" style="width:8%">+300원</i></div></div></div>
+<p style="margin-top:20px">300원은 <b>거의 0원</b>이에요. 평균선은 방향을 볼 때 쓰고, 다른 것과 같이 봐요.</p>
+<p><small>코인 · 미국 · 한국 34종목 일봉, 수수료 뺀 뒤.</small></p>
+</div></section>
+<footer class="w" style="padding-block:28px 48px"><a class="home" href="index.html">☰ 목록으로</a><p><small>모의매매 연습용 설명서예요. 사라 · 팔라는 말이 아니에요.</small></p></footer>
+<script type="module">
+import { C, walk, sma, chart, pullback, chop } from "./draw.js";
+const m = (d) => sma(d, 14);
+{
+  const d = walk([[-20, 82], [0, 92], [5, 110], [9, 101], [15, 126], [19, 114], [26, 140], [31, 130]], 1.2, 5), g = chart("big", { lo: 82, hi: 148, n: 33 });
+  g.line(m(d), { c: C.yel, w: 5 }).bars(d).text(13, 134, "강아지 = 가격").text(24, 104, "주인 = 평균선", { c: C.yel });
+}
+pullback({ ma: m, name: "평균선" });
+chop("pRest", { ma: m, name: "평평한 선" });
+{
+  const d = walk([[-24, 62], [0, 84], [8, 124], [11, 118], [15, 142], [21, 122], [23, 126], [30, 92]], 2, 5), g = chart("pStop", { lo: 74, hi: 156, n: 32 });
+  g.line(m(d), { c: C.yel, w: 4 }).bars(d).level(111, { c: C.stop, from: 15, label: "손절", dy: -13 }).text(24, 142, "선이 뚫림");
+}
+</script>
+</body>
+</html>
