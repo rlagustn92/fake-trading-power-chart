@@ -78,6 +78,10 @@
 - `python nison.py [candle|kinds|book|firm|every|neck|kagi|kagi2|renko|vol|record|check]` — 캔들 신호 + 세 차트, 뒤집힐 때 나가기, 튼튼한지 확인. 규칙은 `RULES.md`
 - `python score.py [combo|near|way|vol|state|sym|check]` — 조합 비교 · 옆 숫자 · 나가기 · 거래량 · 들어가는 때 · 종목별 · 앱 시험(tests.js)이 견줄 숫자. 부분마다 1분 안. 자료와 나가기는 `2026-12-swing10`의 것을 그대로 쓴다 (먼저 그쪽 `data.py` · `fetch_new.py`를 한 번 돌린다)
 
+## 2026-12-nanyotti-use — 나뇨띠 지표를 쉬운 규칙대로 쓰면 (실험기록 §20)
+- `RULES.md` — 결과를 보기 전에 정한 규칙 · 합격 기준
+- `python fetch.py BTCUSDT` (ETHUSDT도, 하나에 약 4분) → `node score.mjs BTCUSDT` (1초). 앱의 `cloudboard.js` · `calc.js`를 import한다
+
 ## 2026-12-kis — 한투 재기 (실험기록 §3, CLAUDE.md 0.57.0 · 0.57.1)
 - `kiscred.py` · `probe2.py` — 자격 증명 관리자에서 키 읽기 · 토큰(메모리만) · 1분봉 조회 공통 함수
 - `minute_probe.py` · `today_probe.py` — 1분봉 조회 모양 · 깊이 · 한도

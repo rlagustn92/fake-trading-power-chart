@@ -2,8 +2,8 @@
 // 일목 구름을 기준으로 방향·위치·힘을 9줄 표로 보여 주는 우리 추정판.
 //   구름 = 트레이딩뷰 기본 일목(9·26·52, 26칸 앞으로), 계산은 마지막으로 끝난 봉 기준("마감 기준"),
 //   구름 이격 = (종가 − 가까운 구름 끝) ÷ ATR(14), 큰 시간봉 = 1시간·4시간 구름 위·안·아래,
-//   시장 활동 = 거래량 ÷ 앞 20봉 평균, ATR(14) ÷ ATR 50봉 평균
-//   내가 정한 값(추정) — 이격 큼 기준 2, 2·4·6·8의 반응 나누기, 프랙탈의 쉼 찾기 (줄마다 확인된 것과 추정을 함수 설명에 적었다)
+//   시장 활동 = 거래량 ÷ 앞 20봉 평균, ATR(14) ÷ 바로 앞 50봉 ATR 평균
+//   추정 — 이격 큼 기준 2, 매물영역 상자 (줄마다 확인된 것과 추정을 함수 설명에 적었다)
 
 export const ICHI = { conv: 9, base: 26, spanB: 52, disp: 26 };
 export const GAP_BIG = 2; // 이격 큼: 구름에서 ATR 이만큼 이상 (추정)
@@ -72,6 +72,21 @@ export function cloudTarget(c, g, a, b) {
   if (price == null) return null;
   return { side, price, pct: (price / c - 1) * 100, edge: side === "long" ? "구름 아래 끝" : "구름 위 끝" };
 }
+/**
+ * 2번 줄 큰 시간봉 (0.76.0): 차트 봉마다 큰 봉의 구름 위치 → ["above"·"below"·"inside"·null].
+ * 쓰는 큰 봉 = 차트 봉이 시작할 때 이미 끝나 있던 마지막 큰 봉 (차트 봉이 들어 있는 큰 봉의 바로 앞 봉).
+ * 그 큰 봉의 종가를 그 봉 자리 구름과 견준다. 차트 봉의 종가는 안 본다 → 한 시간(네 시간) 동안 값이 안 바뀐다.
+ * hb = 큰 봉, a · b = 큰 봉 구름 (ichimokuCloud), span = 큰 봉 길이(초)
+ */
+export function htfPos(bars, hb, a, b, span) {
+  const out = new Array(bars.length).fill(null);
+  let j = -1; // 차트 봉 시작 전에 끝난 마지막 큰 봉
+  for (let i = 0; i < bars.length; i++) {
+    while (j + 1 < hb.length && hb[j + 1].t + span <= bars[i].t) j++;
+    if (j >= 0) out[i] = cloudPos(hb[j].c, a[j], b[j]);
+  }
+  return out;
+}
 export const POS_KO = { above: "롱", below: "숏", inside: "중립" };
 /** 1번 줄: 현재 추세 */
 export const trendText = (p) => (p === "above" ? "롱 우세" : p === "below" ? "숏 우세" : p === "inside" ? "중립" : "—");
@@ -84,13 +99,13 @@ export function gapText(g) {
 }
 
 /**
- * 6번 줄: 시장 활동 → {vol, atr}. 거래량 = k번 봉 거래량 ÷ 바로 앞 20봉 평균, ATR = ATR(14) ÷ 최근 50봉 ATR 평균 (k번 봉 포함)
+ * 6번 줄: 시장 활동 → {vol, atr}. 거래량 = k번 봉 거래량 ÷ 바로 앞 20봉 평균, ATR = ATR(14) ÷ 바로 앞 50봉 ATR 평균 (0.76.0: k번 봉은 평균에서 뺀다)
  * atr = C.atr(bars, 14) 배열, rv = C.rvol(bars, 20) 배열
  */
 export function activityAt(atr, rv, k) {
   let sum = 0;
   let n = 0;
-  for (let j = k - 49; j <= k; j++) {
+  for (let j = k - 50; j < k; j++) {
     if (j < 0 || atr[j] == null) continue;
     sum += atr[j];
     n++;
@@ -103,30 +118,31 @@ export const xText = (v) => (v == null ? "—" : `${v.toFixed(1)}x`);
 export const isBtcUsd = (id) => /BTC/i.test(id ?? "") && !/KRW|EUR|JPY|GBP/i.test(id ?? "");
 
 /**
- * 5번 줄 2·4·6·8 (비트코인 3분봉 전용, 0.71.0에서 닿음 · 반응 규칙을 바꿈). 봉마다 차례로 상태를 따라간다.
+ * 5번 줄 2·4·6·8 (비트코인 3분봉 전용, 0.76.0에서 닿음 · 반응 규칙을 바꿈). 봉마다 차례로 상태를 따라간다.
  * 켜짐: 지금 봉을 포함한 최근 life(10)봉 안에, 봉의 범위가 천 단위를 지나간 봉(저가 < 천 단위 ≤ 고가)이 있을 때.
  *   없으면 "1K 조건 대기". 그런 봉이 여럿이면 가장 최근 봉의 천 단위(T)를 쓴다.
  * 칸: 종가가 T 이상이면 위쪽 2-4 (선 T+200 · T+400), 아래면 아래쪽 6-8 (선 T−200 · T−400).
- * 닿음: 봉의 저가 ~ 고가가 두 선 중 하나를 지남 (tol 3달러까지는 닿은 것으로 봄). 두 선 사이에만 머문 봉은 안 닿은 것.
- * 반응 발생: 닿음 + 켜진 뒤에 종가가 T를 한 번이라도 넘어옴 + 같은 칸의 앞 반응에서 rest(6)봉 이상 지남 (2-4와 6-8은 따로 셈).
- * 그 밖의 닿음 = "구간 관찰", 안 닿음 = "구간 반응 대기".
- * tol은 2 ~ 19달러 사이면 결과가 같다 (3을 고름). T가 바뀌면 앞 반응을 잊는 것은 추정이에요.
+ * 닿음: 두 선 중 하나에서 종가가 near(1.05) × ATR 안이고, 둘 중 하나:
+ *   ① 봉의 저가 ~ 고가가 그 선을 지남 (tol 3달러까지는 닿은 것으로 봄)
+ *   ② 꼬리가 선에 short(20달러) 안까지 다가갔다가 종가가 꼬리 끝에서 back(0.28) × ATR 넘게 되돌아옴
+ *   크게 지나쳐서 선에서 먼 곳에 마감한 봉은 안 닿은 것.
+ * 반응 발생: 닿음 + 같은 칸의 앞 반응에서 rest(6)봉 이상 지남 (2-4와 6-8은 따로 셈). 그 밖의 닿음 = "구간 관찰", 안 닿음 = "구간 반응 대기".
+ * atr = C.atr(bars, 14) 배열
  * → 봉마다 {text, T(지금 보는 천 단위 또는 null), band(닿은 칸 2·6 또는 null), react(이 봉이 반응 발생인가)}
  */
-export const LADDER = { life: 10, tol: 3, rest: 6 };
-export function ladderRun(bars, o = LADDER) {
+export const LADDER = { life: 10, tol: 3, rest: 6, near: 1.05, short: 20, back: 0.28 };
+export function ladderRun(bars, atr, o = LADDER) {
   const out = new Array(bars.length);
   let T = null;
   let seen = 0; // T를 마지막으로 지난 봉
-  let crossed = false; // 켜진 뒤 종가가 T를 넘어온 적이 있나
   let last = { 2: -Infinity, 6: -Infinity }; // 칸마다 마지막 반응 봉
   for (let k = 0; k < bars.length; k++) {
     const b = bars[k];
+    const a = atr[k] ?? 0;
     const t = Math.ceil(b.l / 1000) * 1000;
     if (b.l < t && t <= b.h) {
       if (t !== T) {
         T = t;
-        crossed = false;
         last = { 2: -Infinity, 6: -Infinity };
       }
       seen = k;
@@ -136,22 +152,28 @@ export function ladderRun(bars, o = LADDER) {
       continue;
     }
     const up = b.c >= T;
-    if (k > 0 && bars[k - 1].c >= T !== up) crossed = true;
     const band = up ? 2 : 6;
     const sg = up ? 1 : -1;
-    const touch = [200, 400].some((d) => b.l - o.tol <= T + sg * d && T + sg * d <= b.h + o.tol);
+    const tip = up ? b.h : b.l; // 선 쪽 꼬리 끝
+    const touch = [200, 400].some((d) => {
+      const line = T + sg * d;
+      if (Math.abs(b.c - line) > o.near * a) return false;
+      if (b.l - o.tol <= line && line <= b.h + o.tol) return true;
+      const gap = sg * (line - tip); // 꼬리 끝에서 선까지 남은 거리
+      return gap > 0 && gap <= o.short && sg * (tip - b.c) >= o.back * a;
+    });
     if (!touch) {
       out[k] = { text: "구간 반응 대기", T, band: null, react: false };
       continue;
     }
-    const react = crossed && k - last[band] >= o.rest;
+    const react = k - last[band] >= o.rest;
     if (react) last[band] = k;
     out[k] = { text: `${band}-${band + 2} ${react ? "반응 발생" : "구간 관찰"}`, T, band, react };
   }
   return out;
 }
 /** k번 봉 하나의 2·4·6·8 (시험용. 화면은 ladderRun을 한 번만 돌려 쓴다) */
-export const ladderAt = (bars, k) => ladderRun(bars.slice(0, k + 1))[k];
+export const ladderAt = (bars, atr, k) => ladderRun(bars.slice(0, k + 1), atr)[k];
 
 /**
  * 구름 닿음 표시 ✦ ◇ (0.71.0): 봉이 구름 두 선(a · b) 중 하나에 닿거나 가까이 온 봉.
@@ -191,59 +213,64 @@ export function cloudTouch(bars, a, b, o = STAR) {
 }
 
 /**
- * 3번 줄 프랙탈 흐름 (0.30.2): 끝난 봉 k까지 차례로 상태를 따라간다.
+ * 3번 줄 프랙탈 흐름 (0.76.0에서 쉼 찾기를 바꿈): 봉마다 차례로 상태를 따라간다.
  *   "조건 대기" → 뚜렷한 움직임 뒤 쉼이면 "상승 후 횡보"·"하락 후 횡보"
- *     쉼 = 최근 rest(6)봉 종가의 폭 ≤ restAtr(0.6) × ATR, 움직임 = 그 6봉 바로 앞 move(10)봉 동안 종가가 moveAtr(2) × ATR 넘게 움직임
- *   쉬는 동안 종가가 쉼 6봉의 고가~저가를 움직임 반대쪽으로 넘으면 "반대 이탈 · 재검토"를 hold(6)봉,
- *   같은 쪽으로 넘으면 "상승 재개 후보"·"하락 재개 후보"를 6봉, 그 뒤 "조건 대기".
- * 반대 이탈이 6봉 이어지는 것은 확인된 규칙, 쉼을 찾는 숫자와 재개 글자는 추정이에요.
- * atr = C.atr(bars, 14) 배열
+ *     쉼 = 지금 봉 바로 앞 rest(6)봉의 고가~저가 폭 ≤ restAtr(1.85) × ATR
+ *     움직임 = 그 6봉 앞 move(12)봉 동안 종가가 moveAtr(3) × ATR 넘게 움직였고, 곧게 갔고 (간 거리 ÷ 봉마다 움직인 길이 ≥ eff 0.4),
+ *       쉬는 동안 그 움직임의 ret(35%)보다 많이 되돌리지 않음. ATR은 움직임이 끝난 봉의 ATR(14)
+ *   쉬는 동안 종가가 쉼 6봉의 고가~저가를 움직임과 같은 쪽으로 넘으면 "최근 상방 재개"·"최근 하방 재개", 반대쪽이면 "반대 이탈 · 재검토".
+ *   둘 다 hold(6)봉 이어지고 그 뒤 "조건 대기". 쉼을 찾은 봉의 종가가 이미 반대쪽 밖이면 바로 "반대 이탈".
+ * atr = C.atr(bars, 14) 배열 → 봉마다 {text, state: wait · rest · opp · resume, dir: 1 · −1 · 0}
  */
-export const FRACTAL = { move: 10, moveAtr: 2, rest: 6, restAtr: 0.6, hold: 6 };
-export function fractalAt(bars, atr, k, look = 300, o = FRACTAL) {
-  let st = "wait"; // wait · rest · opp · resume
+export const FRACTAL = { move: 12, moveAtr: 3, rest: 6, restAtr: 1.85, eff: 0.4, ret: 0.35, hold: 6 };
+const FR_TEXT = {
+  wait: () => "조건 대기",
+  rest: (d) => `${d > 0 ? "상승" : "하락"} 후 횡보`,
+  resume: (d) => `최근 ${d > 0 ? "상방" : "하방"} 재개`,
+  opp: () => "반대 이탈 · 재검토",
+};
+export function fractalRun(bars, atr, o = FRACTAL) {
+  const out = new Array(bars.length);
+  let st = "wait";
   let dir = 0;
   let n = 0;
   let rh = 0;
   let rl = 0;
-  for (let i = Math.max(o.move + o.rest, k - look); i <= k; i++) {
+  for (let i = 0; i < bars.length; i++) {
     const c = bars[i].c;
     if (st === "opp" || st === "resume") {
-      n++;
-      if (n >= o.hold) st = "wait";
-    } else if (st === "rest") {
-      if (dir < 0 ? c > rh : c < rl) {
-        st = "opp";
-        n = 0;
-      } else if (dir < 0 ? c < rl : c > rh) {
-        st = "resume";
-        n = 0;
+      if (++n >= o.hold) st = "wait";
+    } else if (st === "rest" && (c > rh || c < rl)) {
+      st = (c > rh ? 1 : -1) === dir ? "resume" : "opp";
+      n = 0;
+    }
+    const p = i - o.rest - 1; // 움직임의 마지막 봉
+    const at = atr[p];
+    if (st === "wait" && p - o.move >= 1 && at > 0) {
+      const mv = bars[p].c - bars[p - o.move].c;
+      if (Math.abs(mv) >= o.moveAtr * at) {
+        const d = Math.sign(mv);
+        let hi = -Infinity;
+        let lo = Infinity;
+        for (let j = p + 1; j < i; j++) {
+          hi = Math.max(hi, bars[j].h);
+          lo = Math.min(lo, bars[j].l);
+        }
+        let path = 0;
+        for (let j = p - o.move + 1; j <= p; j++) path += Math.abs(bars[j].c - bars[j - 1].c);
+        const back = (d * (bars[p].c - bars[i - 1].c)) / Math.abs(mv);
+        if (hi - lo <= o.restAtr * at && Math.abs(mv) >= o.eff * path && back <= o.ret) {
+          st = (d > 0 ? c < lo : c > hi) ? "opp" : "rest";
+          dir = d;
+          rh = hi;
+          rl = lo;
+          n = 0;
+        }
       }
     }
-    if (st !== "wait" || !(atr[i] > 0)) continue;
-    let hc = -Infinity;
-    let lc = Infinity;
-    for (let j = i - o.rest + 1; j <= i; j++) {
-      hc = Math.max(hc, bars[j].c);
-      lc = Math.min(lc, bars[j].c);
-    }
-    if (hc - lc > o.restAtr * atr[i]) continue;
-    const mv = bars[i - o.rest].c - bars[i - o.rest - o.move].c;
-    if (Math.abs(mv) < o.moveAtr * atr[i]) continue;
-    st = "rest";
-    dir = Math.sign(mv);
-    rh = -Infinity;
-    rl = Infinity;
-    for (let j = i - o.rest + 1; j <= i; j++) {
-      rh = Math.max(rh, bars[j].h);
-      rl = Math.min(rl, bars[j].l);
-    }
+    out[i] = { text: FR_TEXT[st](dir), state: st, dir: st === "wait" ? 0 : dir };
   }
-  const word = dir > 0 ? "상승" : "하락";
-  if (st === "rest") return { text: `${word} 후 횡보`, state: st };
-  if (st === "opp") return { text: "반대 이탈 · 재검토", state: st };
-  if (st === "resume") return { text: `${word} 재개 후보`, state: st };
-  return { text: "조건 대기", state: st };
+  return out;
 }
 
 /**
@@ -258,66 +285,67 @@ export function alignText(h1, h4) {
 }
 
 /**
- * 8·9번 줄 매물영역 (0.30.2) — 가격이 모여 움직인 구간을 매물영역 봉(3분 차트는 15분봉)으로 잇달아 나눈다:
- *   앞 seed(5)봉의 고가~저가로 상자를 잡고, 다음 봉의 고가·저가가 둘 다 그 안이면 상자를 늘린다.
- *   한 봉이라도 밖으로 나가면 그 상자는 끝, 나간 봉 다음 봉부터 새 상자 (나간 봉은 어느 상자에도 안 들어감).
- *   나간 봉이 끝난 상자만 낸다 (상자는 나중에야 알 수 있다). 앞 봉부터 차례로 세므로 n봉까지 자른 결과와 앞부분이 같다.
- * → [{s, e, lo, hi}] (s~e = 상자 봉 번호)
+ * 8·9번 줄 매물영역 (0.76.0에서 새 규칙, 추정) — 가격이 좁게 모여 움직인 8봉을 상자로 잇달아 찾는다 (3분 차트는 15분봉):
+ *   상자 = 끝난 봉 len(8)개의 고가~저가. 폭 ≤ width(4.45) × ATR(28)이고, 첫 시가에서 마지막 종가까지가 폭의 net(0.505) 이하일 때.
+ *   상자가 생기면 종가가 상자 밖으로 out(0.1) × ATR(14) 넘게 나갈 때까지 기다리고(그 봉 = 벗어난 봉 k), 그다음 봉에서 끝나는 8봉부터 다시 찾는다.
+ *   새 상자 폭의 lap(42%) 이상이 살아 있는 최근 cap(4)개 상자 중 하나와 겹치면 그 새 상자는 버린다 (자리는 차지한다).
+ *   벗어난 뒤 종가가 상자 반대쪽 밖으로 나가면 죽는다 (다 뚫린 자리).
+ * 앞 봉부터 차례로 세고 그 봉까지만 보므로, n봉까지 자른 결과와 앞부분이 같다. atr14 · atr28 = C.atr(bars, 14 · 28)
+ * 확인: 3분봉 753개(2026-11-24 ~ 25, 12-24)의 가까운 영역 중 752개와 맞는다. 다만 숫자를 그 봉들로 골랐고 4시간봉 상자는 3개 중 1개만 맞아서 추정이다.
+ * → [{s, e, lo, hi, k(벗어난 봉, 아직이면 봉 수), dead(죽은 봉 번호 + 1, 아직이면 Infinity)}] (버린 상자는 뺌)
  */
-export const ZONE = { seed: 5, min: 6, look: 200, exit: 11, cap: 4 };
-export function zoneBoxes(bars, o = ZONE) {
-  const out = [];
-  let s = 0;
-  while (s + o.seed < bars.length) {
+export const ZONE = { len: 8, width: 4.45, net: 0.505, out: 0.1, lap: 0.42, wait: 12, cap: 4 };
+export function zoneBoxes(bars, atr14, atr28, o = ZONE) {
+  const kept = [];
+  const N = bars.length;
+  let i = o.len - 1;
+  while (i < N) {
+    const s = i - o.len + 1;
     let lo = Infinity;
     let hi = -Infinity;
-    for (let j = s; j < s + o.seed; j++) {
+    for (let j = s; j <= i; j++) {
       lo = Math.min(lo, bars[j].l);
       hi = Math.max(hi, bars[j].h);
     }
-    let e = s + o.seed - 1;
-    while (e + 1 < bars.length && bars[e + 1].l >= lo && bars[e + 1].h <= hi) e++;
-    if (e + 1 >= bars.length) break; // 아직 안 끝난 상자
-    out.push({ s, e, lo, hi });
-    s = e + 2;
+    if (!(atr28[i] > 0) || !(hi > lo) || hi - lo > o.width * atr28[i] || Math.abs(bars[i].c - bars[s].o) > o.net * (hi - lo)) {
+      i++;
+      continue;
+    }
+    const near = [];
+    for (let q = kept.length - 1; q >= 0 && near.length < o.cap; q--) if (kept[q].dead > i) near.push(kept[q]);
+    const drop = near.some((z) => (Math.min(z.hi, hi) - Math.max(z.lo, lo)) / (hi - lo) >= o.lap);
+    let k = i + 1;
+    while (k < N && bars[k].c <= hi + o.out * atr14[k] && bars[k].c >= lo - o.out * atr14[k]) k++;
+    if (!drop) {
+      let dead = Infinity;
+      if (k < N) {
+        const up = bars[k].c > hi;
+        for (let j = k + 1; j < N; j++) {
+          if (up ? bars[j].c < lo : bars[j].c > hi) {
+            dead = j + 1;
+            break;
+          }
+        }
+      }
+      kept.push({ s, e: i, lo, hi, k, dead });
+    }
+    i = k + 1;
   }
-  return out;
+  return kept;
 }
 /**
- * 끝난 매물영역 봉이 n개일 때 쓰는 상자 (boxes = zoneBoxes(bars), 0.31.0):
- *   살아 있는 상자 = 상자 봉이 min(6)개 이상 (앞 5봉 뒤로 한 봉 이상 안에 머묾) · 상자 첫 봉이 최근 look(200)봉 안 ·
- *     상자가 끝난 뒤 종가가 위로도 아래로도 상자 밖에서 마감한 적이 없음.
- *   count = 살아 있는 상자 수, 많아야 cap(4)개 (8번 줄).
- *   list = 보이는 상자 (9번 줄·차트 상자), 최근 것부터 cap(4)개까지:
- *     상자가 끝난 뒤 봉 전체가 상자 밖에 있는 봉(고가 < 아래 끝 또는 저가 > 위 끝)이 처음 나오고, 그 뒤로 exit(11)봉이 더 끝난 상자.
- *     다른 살아 있는 상자 안에 통째로 들어가는 상자는 뺀다.
- * → {count, list: [{s, e, lo, hi}]}
+ * 끝난 매물영역 봉이 n개일 때 보이는 상자 (boxes = zoneBoxes(bars, …)): 안 죽었고, 벗어난 봉 뒤로 wait(12)봉이 더 끝난 상자 중 최근 cap(4)개.
+ * → {count, list: [{s, e, lo, hi}]} (오래된 것부터)
  */
-export function liveZones(boxes, bars, n, o = ZONE) {
-  const live = [];
-  for (const z of boxes) {
-    if (z.e + 1 >= n) break;
-    if (z.e - z.s + 1 < o.min || n - z.s > o.look) continue;
-    let up = false;
-    let dn = false;
-    let out = -1; // 봉 전체가 상자 밖에 있는 첫 봉
-    for (let j = z.e + 1; j < n && !(up && dn); j++) {
-      const b = bars[j];
-      if (b.c > z.hi) up = true;
-      if (b.c < z.lo) dn = true;
-      if (out < 0 && (b.h < z.lo || b.l > z.hi)) out = j;
-    }
-    if (up && dn) continue;
-    live.push({ z, shown: out >= 0 && n - 1 - out >= o.exit });
+export function liveZones(boxes, n, o = ZONE) {
+  const list = [];
+  for (let q = boxes.length - 1; q >= 0 && list.length < o.cap; q--) {
+    const z = boxes[q];
+    if (z.k + 1 + o.wait <= n && z.dead > n) list.unshift(z);
   }
-  const inside = (z) => live.some((w) => w.z !== z && w.z.lo <= z.lo && w.z.hi >= z.hi);
-  const list = live
-    .filter((w) => w.shown && !inside(w.z))
-    .map((w) => w.z)
-    .slice(-o.cap);
-  return { count: Math.min(live.length, o.cap), list };
+  return { count: list.length, list };
 }
-/** 가장 가까운 상자와 가격의 위치 → {z, where: "안"·"아래"·"위"} 또는 null */
+/** 가장 가까운 상자와 가격의 위치 (거리가 같으면 먼저 생긴 상자) → {z, where: "안"·"아래"·"위"} 또는 null */
 export function nearestZone(zones, c) {
   let best = null;
   for (const z of zones) {

@@ -214,14 +214,14 @@ const WB_TIP = {
 // 읽는 순서: 방향(1·2·7) → 위치(4·5·8·9) → 힘(6) → 확인(3)
 const NYT_TIP = {
   now: "① 방향 — 지금 차트 봉이 구름 위면 롱 우세, 아래면 숏 우세, 안이면 중립\n구름 = 요즘 평균 가격대 띠 (일목균형표 9·26·52)\n끝난 봉으로 계산해요",
-  htf: "① 방향 — 1시간봉·4시간봉의 구름 위치 (위 = 롱 · 안 = 중립 · 아래 = 숏)\n큰 물살이라 이게 더 중요해요\n차트가 1시간봉보다 크면 '범위 밖'",
-  frac: "④ 확인 — 뚜렷하게 움직인 뒤 쉬는지, 다시 가는지\n'하락 후 횡보'·'상승 후 횡보' = 크게 움직이고 6봉째 좁게 쉬는 중\n'반대 이탈 · 재검토' = 쉬던 자리를 반대로 깼어요 → 생각을 다시 (6봉 동안)\n'재개 후보' = 쉬던 자리를 같은 쪽으로 깼어요\n쉼을 찾는 기준은 추정이에요",
+  htf: "① 방향 — 1시간봉·4시간봉의 구름 위치 (위 = 롱 · 안 = 중립 · 아래 = 숏)\n큰 물살이라 이게 더 중요해요\n바로 앞에 끝난 1시간봉(4시간봉)의 종가로 봐요 → 그 시간 동안은 안 바뀌어요\n차트가 1시간봉보다 크면 '범위 밖'",
+  frac: "④ 확인 — 뚜렷하게 움직인 뒤 쉬는지, 다시 가는지\n'상승 후 횡보'·'하락 후 횡보' = 크게 움직이고 6봉 동안 좁게 쉬었어요\n'최근 상방 재개'·'최근 하방 재개' = 쉬던 자리를 가던 쪽으로 깼어요 (6봉 동안)\n'반대 이탈 · 재검토' = 쉬던 자리를 반대로 깼어요 → 생각을 다시 (6봉 동안)",
   gap: "② 위치 — 가격이 구름에서 얼마나 멀리 나갔나 (평소 한 봉 크기 ATR의 몇 배)\n2배 넘으면 '이격 큼' = 고무줄이 너무 늘어난 상태\n따라 사거나 팔면 위험하고, 되돌아올 수 있어요",
-  ladder: "② 위치 — 비트코인 둥근 숫자 선\n봉이 천 단위(44,000 등)를 지나가면 10봉 동안 켜져요\n가격이 천 단위 위면 +200 · +400 선(2-4), 아래면 −200 · −400 선(6-8)을 봐요\n'반응 발생' = 봉이 그 선에 닿았어요 (차트에 작은 세로선 · 같은 칸은 6봉에 한 번만)\n'구간 관찰' = 또 닿았지만 새 반응은 아니에요 · '구간 반응 대기' = 선에 안 닿았어요\n'1K 조건 대기' = 최근 10봉 동안 천 단위를 안 지났어요\n3분봉 전용 · 사라 · 팔아라 신호는 아니에요",
-  act: "③ 힘 — 직전 봉 거래량이 앞 20봉 평균의 몇 배, ATR이 50봉 평균의 몇 배\n1.5배 넘으면 시장이 뜨거워요 (큰 손이 움직임)\n0.5배 아래면 조용해요 (움직임을 믿기 어려워요)",
+  ladder: "② 위치 — 비트코인 둥근 숫자 선\n봉이 천 단위(44,000 등)를 지나가면 10봉 동안 켜져요\n가격이 천 단위 위면 +200 · +400 선(2-4), 아래면 −200 · −400 선(6-8)을 봐요\n'반응 발생' = 봉이 그 선에 닿고 그 근처에서 끝났어요 (차트에 작은 화살표 · 같은 칸은 6봉에 한 번만)\n'구간 관찰' = 또 닿았지만 새 반응은 아니에요 · '구간 반응 대기' = 선에 안 닿았어요\n'1K 조건 대기' = 최근 10봉 동안 천 단위를 안 지났어요\n3분봉 전용 · 사라 · 팔아라 신호는 아니에요",
+  act: "③ 힘 — 직전 봉 거래량이 앞 20봉 평균의 몇 배, ATR이 앞 50봉 평균의 몇 배\n1.5배 넘으면 시장이 뜨거워요 (큰 손이 움직임)\n0.5배 아래면 조용해요 (움직임을 믿기 어려워요)",
   align: "① 방향 — 1시간봉·4시간봉 구름 위치가 같으면 '큰 방향 숏 일치'처럼 나와요\n지금 봉 방향은 안 봐요 (지금 봉이 롱 우세여도 큰 방향은 숏일 수 있어요)\n엇갈리면 '미일치' = 조심, 크게 걸지 말기",
-  zone: "② 위치 — 15분봉이 한동안 모여 움직였던 가격 상자 (최근 약 2일)\n앞 5봉 범위 안에 다음 봉들이 머문 구간이에요\n개수 = 아직 살아 있는 상자 (4개까지)\n가격이 상자 밖으로 완전히 나간 뒤 약 3시간(15분봉 11개)이 지나야 보여요\n영역 아래 = 가격이 그 아래 → 올라가다 막힐 수 있어요\n영역 위 = 내려가다 받쳐 줄 수 있어요",
-  near: "② 위치 — 가장 가까운 매물영역의 가격 범위\n차트 상자는 만들어진 자리에만 그려요 (안 보이면 왼쪽으로)\n분홍 = 가격 위, 초록 = 가격 아래",
+  zone: "② 위치 — 15분봉 8개가 좁게 모여 움직였던 가격 상자 (추정이에요)\n최근 것 4개까지 · 가격이 상자를 벗어난 뒤 약 3시간이 지나야 보여요\n벗어났다가 반대쪽으로 뚫고 나가면 지워요\n영역 아래 = 가격이 그 아래 → 올라가다 막힐 수 있어요\n영역 위 = 내려가다 받쳐 줄 수 있어요",
+  near: "② 위치 — 가장 가까운 매물영역의 가격 범위 (추정이에요)\n차트 상자는 만들어진 자리에만 그려요 (안 보이면 왼쪽으로)\n분홍 = 가격 위, 초록 = 가격 아래",
   tp: "익절 목표 — 끝난 봉이 구름에서 2 ATR 넘게 벌어졌을 때 ('이격 큼')\n가격이 구름 아래면 롱 목표 = 구름 아래 끝, 위면 숏 목표 = 구름 위 끝\n값은 다음 봉 자리 구름 (앞쪽 구름에 이미 그려져 있어요) · ( ) 안은 종가에서 거리\n이격이 2 ATR보다 작으면 '—' · 신호가 아니라 들어갈지는 직접 정해요",
 };
 
@@ -536,7 +536,7 @@ export function guideIndicators(T) {
 
     // ── 나뇨띠 지표 = 구름 상황판 (0.28.0, 사용자: "구름 상황판을 나뇨띠 지표라고 해서 넣어줘") ──
     // 표 9줄 (계산은 cloudboard.js).
-    // 차트에는 일목 구름 두 선 + 매물영역 상자 + 구름 닿음 ✦ ◇ · 2·4·6·8 반응 세로선 (0.71.0), 표는 오른쪽 위 (cell.js가 handle.panel(i)를 그린다). 신호(롱·숏)는 내지 않는다
+    // 차트에는 일목 구름 두 선 + 매물영역 상자 + 구름 닿음 ✦ ◇ · 2·4·6·8 반응 화살표 (0.71.0 세로선 → 0.76.0 화살표), 표는 오른쪽 위 (cell.js가 handle.panel(i)를 그린다). 신호(롱·숏)는 내지 않는다
     nanyotti: {
       short: "나뇨띠 지표",
       pane: "price",
@@ -547,9 +547,9 @@ export function guideIndicators(T) {
         { key: "ahead", label: "앞쪽 구름", def: true, type: "bool", tip: "아직 안 온 봉 자리(마지막 봉 뒤 25칸)까지 구름 두 선을 이어 그려요 (흰 선, 채우기 없음)\n앞쪽 칸의 값은 이미 있는 봉으로 계산한 것이라 미래를 안 봐요 (리플레이에서는 잘린 봉까지만)\n맨 끝 한 칸은 지금 만드는 봉으로 계산해서 틱마다 움직일 수 있어요\n'구름 선'이 켜져 있어야 보여요" },
         { key: "pad", label: "앞쪽 구름 보이게 여백 넓히기", def: true, type: "bool", tip: "차트 오른쪽 여백을 26칸으로 넓혀 밀지 않아도 앞쪽 구름이 보여요\n끄면 원래 여백(6칸)이에요 — 차트를 오른쪽으로 밀면 보여요\n지표를 끄면 원래 여백으로 돌아가요" },
         { key: "tp", label: "익절 목표", def: NYT_TP_ON, type: "bool", tip: `끝난 봉이 구름에서 2 ATR 넘게 벌어졌을 때 ('이격 큼') 구름 쪽 끝을 목표로 보여 줘요\n가격이 구름 아래면 롱 목표 = 구름 아래 끝, 위면 숏 목표 = 구름 위 끝 (다음 봉 자리 구름 값)\n표 맨 아래 '익절 목표' 줄 + 차트 점선 하나 · 들어갈지는 직접 정하세요 (신호 아님)\n${NYT_TP.tip}` },
-        { key: "zones", label: "매물영역 상자", def: true, type: "bool", tip: "가격이 완전히 빠져나간 뒤 약 3시간이 지난 매물영역(최근 4개)을 만들어진 자리에 상자로 그려요\n분홍 = 가격 위(막을 자리), 초록 = 가격 아래(받칠 자리)" },
+        { key: "zones", label: "매물영역 상자", def: true, type: "bool", tip: "가격이 벗어난 뒤 약 3시간이 지난 매물영역(최근 4개, 추정)을 만들어진 자리에 상자로 그려요\n분홍 = 가격 위(막을 자리), 초록 = 가격 아래(받칠 자리)" },
         { key: "star", label: "구름 닿음 ✦ ◇", def: true, type: "bool", tip: "✦ = 봉이 구름 선에 닿았어요 · ◇ = 봉 길이의 30% 안까지 가까이 왔어요\n봉 위 = 올라가다 부딪힌 자리, 봉 아래 = 내려오다 부딪힌 자리\n튕길지 뚫을지는 알려 주지 않아요 (신호 아님) · 끝난 봉만 · 같은 표시가 이어지면 처음 한 번만" },
-        { key: "tick", label: "2·4·6·8 반응 세로선", def: true, type: "bool", tip: "표의 2·4·6·8이 '반응 발생'인 봉에 작은 세로선을 그어요\n초록(봉 아래) = 6-8, 분홍(봉 위) = 2-4\n비트코인 달러 3분봉에서만 나와요 (신호 아님)" },
+        { key: "tick", label: "2·4·6·8 반응 화살표", def: true, type: "bool", tip: "표의 2·4·6·8이 '반응 발생'인 봉에 작은 화살표를 그려요 (차트를 줄이면 짧은 세로선)\n초록 ↑(봉 아래) = 6-8, 분홍 ↓(봉 위) = 2-4\n비트코인 달러 3분봉에서만 나와요 (신호 아님)" },
       ],
       color: "#e8eaed",
       make(ctx, inst) {
@@ -567,11 +567,12 @@ export function guideIndicators(T) {
         if (lv) ctx.attach(lv);
         const boxes = new Boxes();
         ctx.attach(boxes);
-        // 구름 닿음 ✦ ◇ · 2·4·6·8 반응 세로선 (0.71.0)
+        // 구름 닿음 ✦ ◇ · 2·4·6·8 반응 화살표 (0.71.0)
         const marks = new BarMarks();
         ctx.attach(marks);
         const ladOn = CB.isBtcUsd(ctx.info?.id) && ctx.tf === "3m";
         let lad = []; // 봉마다 2·4·6·8 (CB.ladderRun), 비트코인 달러 3분봉만
+        let frs = []; // 봉마다 프랙탈 흐름 (CB.fractalRun)
         let last = [];
         let lastN = -1;
         let L = null; // IC.ichiLines (ca · cb = 봉 자리 구름, fa · fb = 앞쪽 25칸)
@@ -591,19 +592,19 @@ export function guideIndicators(T) {
           const now = ctx.replaying ? ctx.replayEnd : Date.now() / 1000;
           return now != null && last[i].t + span() <= now ? i : i - 1;
         };
-        /** 큰 시간봉 구름을 차트 봉에 맞춘 것 {a, b} · 차트보다 작은 봉이면 {out} · 아직 읽는 중이면 null */
+        /** 큰 시간봉의 구름 위치 (차트 봉마다, CB.htfPos) → {at(k)} · 차트보다 작은 봉이면 {out} · 아직 읽는 중이면 null */
         const htfCloud = (tf) => {
           const mode = tfMode(tf, ctx.tf);
           if (mode === "lower") return { out: true };
-          if (mode === "same") return cl;
+          if (mode === "same") return { at: (k) => CB.cloudPos(last[k].c, cl.a[k], cl.b[k]) }; // 차트가 바로 그 봉이면 끝난 그 봉
           const hb = ctx.htf(tf);
           if (!hb || hb.length < 80) return null;
           const key = `${tf}|${hb.length}|${hb[hb.length - 1].t}|${last.length}`;
           if (!htfCache.has(key)) {
             const hc = CB.ichimokuCloud(hb);
-            const o = htfOpt(ctx, tf);
-            htfCache.clear();
-            htfCache.set(key, { a: mapHtf(last, hb, hc.a, o), b: mapHtf(last, hb, hc.b, o) });
+            const pos = CB.htfPos(last, hb, hc.a, hc.b, TF_SEC[tf]);
+            for (const old of htfCache.keys()) if (old.startsWith(`${tf}|`)) htfCache.delete(old);
+            htfCache.set(key, { at: (k) => pos[k] });
           }
           return htfCache.get(key);
         };
@@ -632,8 +633,8 @@ export function guideIndicators(T) {
           if (!zoneCache.has(key)) {
             if (zoneCache.size > 300) zoneCache.clear();
             const allKey = `${zt}|${src.length}|${src[src.length - 1]?.t}`;
-            if (zoneAll.key !== allKey) zoneAll = { key: allKey, boxes: CB.zoneBoxes(src) };
-            const { count, list } = CB.liveZones(zoneAll.boxes, src, n);
+            if (zoneAll.key !== allKey) zoneAll = { key: allKey, boxes: CB.zoneBoxes(src, C.atr(src, 14), C.atr(src, 28)) };
+            const { count, list } = CB.liveZones(zoneAll.boxes, n);
             const endOf = (z) => (same ? z.e : firstAtOrAfter(src[z.e].t + TF_SEC[zt]) - 1);
             zoneCache.set(key, { count, list, from: list.map((z) => (same ? z.s : firstAtOrAfter(src[z.s].t))), to: list.map(endOf) });
           }
@@ -658,11 +659,11 @@ export function guideIndicators(T) {
           const b = last[k];
           const f = ctx.fmt;
           const now = CB.cloudPos(b.c, cl.a[k], cl.b[k]);
-          const posOf = (H) => (H == null ? "loading" : H.out ? "out" : CB.cloudPos(b.c, H.a[k], H.b[k]));
+          const posOf = (H) => (H == null ? "loading" : H.out ? "out" : H.at(k));
           const p1 = posOf(htfCloud("1h"));
           const p4 = posOf(htfCloud("4h"));
           const htfTxt = (name, x) => `${name} ${x === "out" ? "범위 밖" : x === "loading" ? "읽는 중" : CB.POS_KO[x] ?? "—"}`;
-          const fr = CB.fractalAt(last, atr, k);
+          const fr = frs[k];
           const gap = CB.cloudGap(b.c, cl.a[k], cl.b[k], atr[k]);
           // 3분봉 전용 (0.29.0에 3분봉이 생겨서 0.28.0의 1·5분봉 임시 허용을 뺐다)
           const ladTxt = ladOn ? lad[k]?.text ?? "—" : CB.isBtcUsd(ctx.info?.id) ? "3분봉 전용" : "BTC USD계열 전용";
@@ -674,7 +675,7 @@ export function guideIndicators(T) {
           const rows = [
             { label: "현재 추세", value: CB.trendText(now), color: posColor(now), tip: NYT_TIP.now },
             { label: "큰 시간봉", value: `${htfTxt("1H", p1)} / ${htfTxt("4H", p4)}`, color: "#e8eaed", tip: NYT_TIP.htf },
-            { label: "프랙탈", value: fr.text, color: /반대/.test(fr.text) ? "#ffb020" : "#c9ced6", tip: NYT_TIP.frac },
+            { label: "프랙탈", value: fr.text, color: fr.state === "opp" ? "#ffb020" : fr.state === "resume" ? (fr.dir > 0 ? upColor() : downColor()) : "#c9ced6", tip: NYT_TIP.frac },
             { label: "구름 이격", value: CB.gapText(gap), color: gap != null && Math.abs(gap) >= CB.GAP_BIG ? "#ffb020" : "#c9ced6", tip: NYT_TIP.gap },
             { label: "2·4·6·8", value: ladTxt, color: /^2-4 반응/.test(ladTxt) ? "#ff6fae" : /^6-8 반응/.test(ladTxt) ? "#4cd5a0" : "#ffffff", bold: true, tip: NYT_TIP.ladder },
             { label: "시장 활동", value: `거래량 ${CB.xText(act.vol)} / ATR ${CB.xText(act.atr)}`, color: "#ffffff", bold: true, tip: NYT_TIP.act },
@@ -706,7 +707,7 @@ export function guideIndicators(T) {
           // 상자는 만들어진 자리에만 (지금 봉까지 늘이지 않음) · 가격 위 = 분홍(막을 자리), 아래 = 초록(받칠 자리)
           boxes.setData(zs.list.map((z, n) => ({ from: zs.from[n], to: zs.to[n], lo: z.lo, hi: z.hi, color: c != null && z.lo > c ? "#ff6fae" : "#4cd5a0", label: "매물영역" })));
         };
-        /** 끝난 봉까지의 ✦ ◇ · 세로선. 세로선은 별 바깥에 쌓이게 같은 봉에서는 별을 먼저 */
+        /** 끝난 봉까지의 ✦ ◇ · 화살표. 화살표는 별 바깥에 쌓이게 같은 봉에서는 별을 먼저 */
         const drawMarks = () => {
           const k = closedIdx(last.length - 1);
           const at = (i, o) => ({ i, hi: last[i].h, lo: last[i].l, ...o });
@@ -747,7 +748,8 @@ export function guideIndicators(T) {
             cl = { a: L.ca, b: L.cb }; // = CB.ichimokuCloud(bars) (기본 길이, 시험으로 확인)
             atr = C.atr(bars, 14);
             rv = ctx.info?.volume ? C.rvol(bars, 20) : null;
-            lad = ladOn ? CB.ladderRun(bars) : [];
+            lad = ladOn ? CB.ladderRun(bars, atr) : [];
+            frs = CB.fractalRun(bars, atr);
             zoneCache.clear();
             htfCache.clear();
             if (sA) paintLine(sA, bars, cl.a, ctx.time, 0);

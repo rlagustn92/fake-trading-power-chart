@@ -739,7 +739,7 @@ export class Boxes extends Base {
 
 /**
  * 봉 위 · 아래 작은 표시 (0.71.0 나뇨띠 지표). marks: [{i(봉 번호), side(1 위 · −1 아래), kind, hi, lo(그 봉 고가 · 저가), color}] 봉 순서
- * kind: "star" ✦ 채운 별 · "near" ◇ 빈 마름모 · "tick" 짧은 세로선. 같은 봉 같은 쪽에 여럿이면 바깥으로 쌓는다
+ * kind: "star" ✦ 채운 별 · "near" ◇ 빈 마름모 · "tick" 봉 쪽을 가리키는 화살표 (0.76.0, 봉 간격이 5px보다 좁으면 짧은 세로선). 같은 봉 같은 쪽에 여럿이면 바깥으로 쌓는다
  * 봉 간격이 좁으면 (4px 미만 = ◇ 빼기, 2px 미만 = 모두 빼기) 안 그린다: 점으로 뭉개져서 안 보인다
  */
 export class BarMarks extends Base {
@@ -793,6 +793,16 @@ export class BarMarks extends Base {
         if (m.kind === "tick") {
           ctx.fillStyle = m.color;
           ctx.fillRect(x - 1, y - half, 2, half * 2);
+          if (gap >= 5) {
+            const tip = up ? y + half : y - half; // 봉 쪽 끝
+            const w = Math.min(4, gap * 0.6);
+            ctx.beginPath();
+            ctx.moveTo(x, tip + (up ? 1 : -1));
+            ctx.lineTo(x - w, tip + (up ? -w : w));
+            ctx.lineTo(x + w, tip + (up ? -w : w));
+            ctx.closePath();
+            ctx.fill();
+          }
           continue;
         }
         const q = m.kind === "star" ? half * 0.28 : half / 2; // 별은 허리가 잘록, 마름모는 곧은 변

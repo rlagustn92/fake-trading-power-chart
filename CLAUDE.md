@@ -102,36 +102,13 @@ Tauri 2 Windows app for paper trading on replayed charts. It is a clone of `POWE
   - 나뇨띠 지표 (`nanyotti` in guides.js, pure math in `indicators/cloudboard.js`): a 9-row Ichimoku status table (our estimate).
     - **Describe it in public files by its calculation only.** Write no story of where the rules came from in docs, code comments, test names, in-app text or Release notes. The user decided this on 2026-11-25. The user works on it from several PCs, so everything needed to work on it must be in the repo as calculation rules.
     - The indicator name is the user's choice. This is an exception to the "method name, instructor only in the description" rule.
-    - Rows: Ichimoku 9/26/52 displaced 26, last closed bar, ATR 14, `C.rvol` 20, ATR/SMA(ATR,50), 1H/4H via `mapHtf`.
+    - Rows: Ichimoku 9/26/52 displaced 26, last closed bar, ATR 14, `C.rvol` 20, ATR ÷ the mean of the 50 ATRs before that bar, 1H/4H via `htfPos` (0.76.0).
     - Row 7 (0.30.2): `alignText(h1, h4)` = "큰 방향 숏/롱 일치" when the 1H and 4H cloud positions agree (both above or both below). The chart bar's own trend is ignored.
-    - 0.30.2 rules, checked bar by bar on BTCUSDT 3m, 2026-11-25 05:00–16:21 KST (228 closed bars):
-      - Rows 8–9 zones (`zoneBoxes`, `liveZones`, `ZONE`). All 228 bars matched (count and nearest zone). Zones use 15m bars on charts below 15m.
-        - Boxes are a chain from the first bar. The first 5 bars set the high–low. The box grows while each next bar's high and low stay inside. The first bar outside ends the box, and the next box starts on the bar after it.
-        - A box is live if it has at least 6 bars, its first bar is within the last 200 bars, and closes after it have not gone both above and below it.
-        - 0.31.0 changed rows 8–9 (`ZONE.exit`, `ZONE.cap`). It matches the 228 bars above and 11 more closed bars from 18:15 to 21:51.
-          - Row 8 counts live boxes, capped at 4.
-          - A box is shown in row 9 and drawn once 11 zone bars have closed after the first bar that lies fully outside it (high < box low or low > box high).
-          - A box that sits fully inside another live box is not shown.
-          - Shown boxes are the latest 4.
-          - The 0.30.2 rule (shown 72 bars after the box's last bar) fit the morning bars but not the evening: a box appeared 13 bars after its end. "13 bars after the end" broke 174 of the 228 morning bars.
-        - Boxes are drawn over their own bars and do not extend to now.
-        - The look-back works anywhere from 176 to 220 bars; 200 was picked.
-      - Row 5 2·4·6·8 (`ladderRun`, `LADDER`, BTC-USD 3m only). 0.71.0 replaced the touch and reaction rules; on/off and the band side are from 0.30.2.
-        - Active when one of the last 10 bars has low < thousand ≤ high, using the latest such thousand T; otherwise "1K 조건 대기".
-        - Band 2-4 (lines T+200, T+400) when the close is at or above T, otherwise 6-8 (lines T−200, T−400).
-        - Touch = the bar's low–high crosses one of the two lines, with a 3-dollar margin (any margin from 2 to 19 gives the same result). A bar that stays between the two lines does not touch.
-        - "반응 발생" = touch + a close has crossed T since the row became active + at least 6 bars since the last reaction in the same band (2-4 and 6-8 count separately). Other touches = "구간 관찰", no touch = "구간 반응 대기".
-        - Estimate: a change of T forgets the earlier reactions.
-        - The state is carried bar by bar, so run `ladderRun` once over all bars. `ladderAt` (one bar) is for tests.
-      - Chart marks (0.71.0, `BarMarks` in primitives.js, closed bars only, observation marks and not signals, both on by default):
-        - ✦ / ◇ (`cloudTouch`, `STAR`, param `star`, every timeframe): for each cloud line, ✦ when the line is inside the bar or within 2% of the bar's length (high − low), ◇ within 30%. Above the bar when the line is nearer the high, below when nearer the low. A side draws only when its state differs from the bar before.
-        - Short vertical line (param `tick`): each "반응 발생" bar, green below for 6-8, pink above for 2-4.
-        - `prims` order matters: tests read `prims[0]` as the forward cloud, and `marks` is last.
-      - Row 3 fractal flow (`fractalAt`, `FRACTAL`).
-        - States: 조건 대기 → 상승/하락 후 횡보 → 반대 이탈 · 재검토 (exactly 6 bars, matched twice) or 재개 후보.
-        - The break is a close beyond the high–low of the 6 pause bars.
-        - Estimate: the pause starts when the 6-bar close range is ≤ 0.6 ATR after a close-to-close move of ≥ 2 ATR over the 10 bars before. The pause starts 1–2 bars before the observed table, and 4 of 229 bars differ.
-        - The "재개 후보" text was never observed.
+    - Rows 2, 3, 5, 8 and 9 have the 0.76.0 rules (see 0.76.0 below, checked bar by bar on BTCUSDT 3m). Older rules for them are in git history.
+    - Chart marks (0.71.0, `BarMarks` in primitives.js, closed bars only, observation marks and not signals, both on by default):
+      - ✦ / ◇ (`cloudTouch`, `STAR`, param `star`, every timeframe): for each cloud line, ✦ when the line is inside the bar or within 2% of the bar's length (high − low), ◇ within 30%. Above the bar when the line is nearer the high, below when nearer the low. A side draws only when its state differs from the bar before.
+      - Small arrow (param `tick`; a short vertical line when bar spacing is under 5 px): each "반응 발생" bar, green ↑ below for 6-8, pink ↓ above for 2-4.
+      - `prims` order matters: tests read `prims[0]` as the forward cloud, and `marks` is last.
   - The table is drawn by a new cell hook: a handle may return `panel(i)` → {title, sub, rows:[{label,value,color,bold,tip}], summary, foot}. `cell.js` `paintPanel` shows the first one at the top-right; clicking the title folds it (`cc.panel_fold`). Boxes come from `primitives.js` `Boxes`.
   - Fib drawing: `dw.log` is set at draw time from the chart's log scale. `dw.ext` (1.272/2 beyond the later point) follows `cfg.chart.fib_ext` and starts on. Labels read "0.5 (103.97)" (`fibPrice`, `fibLabel`).
   - Auto fib: `autoFib(bars, look, end, log)`, with `back(c)` and an `ext` param.
@@ -477,6 +454,17 @@ Tauri 2 Windows app for paper trading on replayed charts. It is a clone of `POWE
   - View: param `cdl` (on), and `sig` is now on for all three because the user wants the combination in the indicator. Without `past`, only the last flip and the last candle after it are marked. With `past`, candle arrows carry two letters only (full names overlapped).
   - Scoring: 실험기록 §19 (`nison.py`, `RULES.md`). The exit matters most: the same candle entries are flat with +10 / −5 / 12 days and +1.3 ~ 1.4 % when held until the flip. It is a low-win, few-big-winners profile (31 ~ 37 % wins; without the best 1 % of trades it is about zero or below), 삼선전환 owes it to coins, 카기 is the most even, and shorts lose in all three. Say all of that whenever the average is quoted.
   - Not built although they scored better: a brick EMA 20 for Renko (not in the book, tiny gain). The 1.5 × volume rule is only a note in the badge.
+- 0.76.0 나뇨띠 rows recalculated (the user, 2026-12-24: "ㅇㅇ 고쳐서 릴리즈하고"; pure math in `cloudboard.js`, all causal). Checked on BTCUSDT 3m closed bars of 2026-11-24 ~ 25 and 12-24.
+  - Row 2 (and row 7) `htfPos`: for each chart bar, the last 1H/4H bar that had already ended when the chart bar **opened**; that bar's own close against its own cloud. The chart bar's close is not used, so the value holds for the whole hour. On a 1H or 4H chart the closed chart bar itself is used.
+  - Row 6 `activityAt`: ATR(14) ÷ the mean of the 50 ATRs before the bar (the bar itself left out).
+  - Row 5 `ladderRun(bars, atr)` / `LADDER` (BTC-USD 3m only). On/off and band side as before: active when one of the last 10 bars has low < thousand ≤ high (latest thousand T); 2-4 (T+200, T+400) when close ≥ T, otherwise 6-8 (T−200, T−400).
+    - Touch: the close is within 1.05 ATR of the line, and either the bar's range crosses the line (3-dollar margin), or the wick stops within 20 dollars of it and the close came back more than 0.28 ATR from the wick's end. A bar that runs through and closes far away does not count.
+    - "반응 발생" = a touch at least 6 bars after the last reaction in the same band. Other touches = "구간 관찰". The older "a close has crossed T" condition is gone.
+  - Row 3 `fractalRun(bars, atr)` / `FRACTAL`: pause = the 6 bars before this one span ≤ 1.85 ATR; move = the 12 bars before those moved ≥ 3 ATR close to close, efficiency ≥ 0.4 (net ÷ path), and the pause gave back ≤ 35 %. ATR is taken at the last bar of the move. A close beyond the pause range in the move's direction = "최근 상방 재개" / "최근 하방 재개", against it = "반대 이탈 · 재검토"; both last 6 bars.
+    - 407 of 407 bars match for rows 3, 5 and 7 (251 of 251 for row 3 on the November bars).
+  - Rows 8–9 `zoneBoxes(bars, atr14, atr28)` / `liveZones` / `ZONE`, **still an estimate**: 8 zone bars whose range ≤ 4.45 × ATR 28 and whose net move ≤ 0.505 of the range. The box waits until a close leaves it by 0.1 × ATR 14; the search restarts after that bar. A new box that overlaps one of the 4 newest live boxes by ≥ 42 % of its own height is dropped. Shown once 12 bars have closed after the exit bar; removed when a close goes out the other side. Latest 4.
+    - 752 of 753 bars match, but the numbers were picked on those same bars. Picked on one date and scored on the other they do badly (median 10 of 76 and 47 of 89), and only 1 of 3 checked 4H boxes fits. That is why the texts say 추정. Don't call it solved without bars from a new date.
+  - The guide text (`explain.js` "[쉽게 쓰는 법]") tells how to read the table: big direction → wait at a place → confirm → plan the exit. 실험기록 §20 scored exactly those rules (pre-registered, BTC and ETH 3m, 2 years): every one loses about the fees and none beats entering at any time in the same direction; even going against the big direction loses the same. Never present the table as a signal or an edge.
 - 0.19.1 ruler right-click (the user chose the plain rule): `measure.js` handles `contextmenu` in the capture phase on the cell body. While measuring (`dragging` or `waitingB`) it clears, otherwise with the ruler on it turns the ruler off (the result stays), and with the ruler off it passes through to the copy menu. `drawings/layer.js` returns early from its `contextmenu` while `measureOn()`, so a drawn line under the pointer doesn't take the click.
 - Old versions for downgrades: from 0.15.0, GitHub Releases keeps every version's EXE, so don't make versioned copies in `release\` any more (the user decided this on 2026-11-03). The older copies (`release\FAKE TRADING POWER CHART <ver>.exe`, 0.12.1 to 0.14.1) stay because they aren't on GitHub. The desktop shortcut points to the unversioned latest EXE.
 - Hooks added to original files are small and commented: `ui/cell.js` (1-minute replay stepping with partial bars, keep replay across timeframe changes, `onMain`/`onReplayStart` hooks, `setTradeMarkers`), `ui/replay.js` (🎲 random start, `onBegin`/`onStep`/`onStop`), `main.js`, `ui/toolbar.js`, `index.html`, `styles.css`.
@@ -499,7 +487,7 @@ Tauri 2 Windows app for paper trading on replayed charts. It is a clone of `POWE
   - If a meeting ends without building (later, another day or PC), offer to save it as `docs/회의/YYYY-MM-DD_HHMM_<주제>.md` (format in [docs/회의/README.md](docs/회의/README.md)) plus one line in STATUS.md "다음에 할 일" that links it. Public repo: calculation and decisions only, no course or source stories, no personal data.
   - "그 회의대로 만들어" → read that note. Once built, set its 상태 line to the version and remove the STATUS line; the note stays as history and is not read again.
   - Before proposing a design, search `docs/회의/` for the topic, so options dropped earlier are not offered again as new.
-- `web/` is plain ES modules with no bundler. Dev server: `python tools/devserver.py 5280`. Tests: http://localhost:5280/tests/test.html — all must pass (999 on 2026-12-22). They also import every module, which catches syntax errors that would give the EXE a black screen. Add new modules to the `MODULES` list there. Read only the summary line (`#sum`: "✔ 모두 맞음 (N개)" or "✘ n개 틀림 · ✔ n개 맞음") and the failing rows (`.bad`), not the whole page.
+- `web/` is plain ES modules with no bundler. Dev server: `python tools/devserver.py 5280`. Tests: http://localhost:5280/tests/test.html — all must pass (1006 on 2026-12-24). They also import every module, which catches syntax errors that would give the EXE a black screen. Add new modules to the `MODULES` list there. Read only the summary line (`#sum`: "✔ 모두 맞음 (N개)" or "✘ n개 틀림 · ✔ n개 맞음") and the failing rows (`.bad`), not the whole page.
 - Reading big files (2026-12-07, the user's choice): whatever is read stays in the chat and is read again on every later call, so search first and read only the part you need of CHANGELOG.md (to add an entry, its top ~60 lines), `web/tests/tests.js`, `web/indicators/guides.js`, `web/ui/cell.js`, `web/indicators/index.js` and `web/trade/panel.js`. Read a whole file only when the task needs it.
 - This file stays one file on purpose (2026-12-07, the user's choice): seeing every past feature at once is how new ideas reuse existing patterns (🎯 built like 🐋, 📦 scan tied to the Auto Box defaults, 🎢 scan reusing the indicator's functions). Splitting it into path-scoped `.claude/rules/` files was considered and not done. Raise it again only if this file passes 150KB or its rules start getting missed.
 - Versions: follow [CHANGELOG.md](CHANGELOG.md). Bump `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and the root package in `src-tauri/Cargo.lock`, add an entry. Patch for fixes, minor for features.
