@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <title>RSI 다이버전스 · 쉬운 설명서</title>
 <link rel="stylesheet" href="guide.css">
+<style>.jump{margin-top:30px;max-width:none;line-height:2.5}.jump b{margin-right:8px}.jump a{display:inline-block;line-height:1.5;border:2px solid var(--line);border-radius:999px;padding:4px 14px;margin-right:4px;text-decoration:none;white-space:nowrap}.jump a:hover{border-color:var(--ink)}section h3[id],section[id]{scroll-margin-top:16px}.rest b.in,.board b.in{display:inline;font-size:inherit}.ask{grid-template-columns:minmax(0,1fr);margin-top:36px}.tb{max-width:680px;margin-top:22px}.tb span{flex:none}.ok{color:var(--ok)}</style>
 </head>
 <body>
 <header>
@@ -26,6 +27,7 @@
 <li><span class="row">빨간 선 '상승'</span><h3>내리는 힘이 약해졌어요</h3><p>가격 바닥은 더 낮아졌는데 RSI 바닥은 높아졌어요.</p></li>
 <li><span class="row">파란 선 '하락'</span><h3>오르는 힘이 약해졌어요</h3><p>가격 꼭대기는 더 높아졌는데 RSI 꼭대기는 낮아졌어요.</p></li>
 </ol>
+<p class="fake">화면에 나오는 말이 어려우면 <a href="#hidden">맨 아래 그림 설명</a>에 하나씩 풀어 뒀어요.</p>
 </div></section>
 <section id="spots" class="tint"><div class="w">
 <h2>힘이 약해진 쪽의 반대로</h2>
@@ -69,6 +71,29 @@
 <h2>아직 안 세어 봤어요</h2>
 <p>이 선대로만 사고팔면 100만 원에 몇 원을 버는지, 아직 안 세어 봤어요.</p>
 <p>이 선은 '여기를 한번 봐'라는 <b>귀띔</b>으로만 써요. 리플레이로 돌아선 횟수와 계속 간 횟수를 직접 세어 보세요.</p>
+<p class="jump"><b>더 자세한 그림 설명:</b> <a href="#hidden">히든 다이버전스</a> <a href="#late">왜 5봉 늦어요?</a></p>
+</div></section>
+<section id="hidden"><div class="w">
+<h2>얇은 점선 '히든' 다이버전스 (설정에서 켜기)</h2>
+<p>'히든'은 숨었다는 영어예요. 보통 다이버전스는 <b>가던 길이 끝날 수 있다</b>는 귀띔이에요. 히든은 반대예요. <b>쉬었다가 가던 길을 더 갈 수 있다</b>는 귀띔이에요.</p>
+<div class="pair">
+<figure><svg id="hUp" viewBox="0 0 400 270" role="img" aria-label="가격 바닥은 더 높아졌는데 RSI 바닥은 더 낮아진 오르막 그림"></svg><figcaption><h3>히든 상승</h3><p><b>가격 바닥은 더 높아졌는데 RSI 바닥은 더 낮아졌어요.</b></p><p>자전거로 언덕을 오르다가 페달을 거의 안 밟고 쉬었어요. 그런데도 앞보다 높은 곳에 서 있어요. 오르던 길을 더 갈 수 있다고 봐요.</p></figcaption></figure>
+<figure><svg id="hDn" viewBox="0 0 400 270" role="img" aria-label="가격 꼭대기는 더 낮아졌는데 RSI 꼭대기는 더 높아진 내리막 그림"></svg><figcaption><h3>히든 하락</h3><p><b>가격 꼭대기는 더 낮아졌는데 RSI 꼭대기는 더 높아졌어요.</b></p><p>세게 밟았는데도 앞보다 낮은 곳까지밖에 못 갔어요. 내리던 길을 더 갈 수 있다고 봐요.</p></figcaption></figure>
+</div>
+<h3 class="sub">네 가지를 한눈에</h3>
+<div class="board tb"><div><span>상승</span><b>가격 바닥 ↓ · RSI 바닥 ↑ → 내리던 힘이 약해짐</b></div><div><span>하락</span><b>가격 꼭대기 ↑ · RSI 꼭대기 ↓ → 오르던 힘이 약해짐</b></div><div><span>히든 상승</span><b>가격 바닥 ↑ · RSI 바닥 ↓ → 오르던 길을 더</b></div><div><span>히든 하락</span><b>가격 꼭대기 ↓ · RSI 꼭대기 ↑ → 내리던 길을 더</b></div></div>
+<div class="quiz ask"><div class="q"><h3>바로 맞혀 보기: 오르는 중이에요. 가격 바닥은 앞보다 높은데 RSI 바닥은 앞보다 낮아요. 뭐예요?</h3><div class="btns"><button>상승</button><button data-ok>히든 상승</button><button>히든 하락</button></div><p class="say" hidden><b class="mark">답</b> 가격은 높은데 RSI만 낮아요. 쉬었다가 더 갈 수 있다는 귀띔이에요.</p></div></div>
+</div></section>
+<section id="late" class="tint"><div class="w">
+<h2>선이 나왔을 때는 이미 5봉이 지났어요</h2>
+<div class="half">
+<figure><svg id="hLate" viewBox="0 0 400 250" role="img" aria-label="바닥이 찍힌 뒤 다섯 봉이 더 지나서야 선이 그려지는 그림"></svg></figure>
+<div class="rest">
+<div><b>바닥은 여기</b>동그라미 친 봉이 진짜 바닥이에요. 하지만 그때는 바닥인지 아무도 몰라요.</div>
+<div><b>선은 5봉 뒤에</b>뒤에 봉 5개가 다 더 높아야 '저기가 바닥이었구나' 하고 알아요. 그때 선을 그어요.</div>
+<div><b>그래서</b>선이 나온 자리의 가격은 바닥보다 이미 올라가 있어요. 바닥 가격에 살 수 있는 게 아니에요.</div>
+</div>
+</div>
 </div></section>
 <footer class="w" style="padding-block:28px 48px"><a class="home" href="index.html">☰ 목록으로</a><p><small>모의매매 연습용 설명서예요. 사라 · 팔라는 말이 아니에요.</small></p></footer>
 <script type="module">
@@ -100,6 +125,25 @@ both({ lo: 80, hi: 130, n: 32, y1: 146 }, (g, t) => {
   const g = chart("pStop", { lo: 66, hi: 130, n: 32, y1: 146 });
   draw(g, walk([[0, 124], [7, 100], [12, 112], [20, 94], [24, 101], [31, 74]], 0.8, 3), walk([[0, 56], [7, 18], [12, 48], [20, 32], [24, 44], [31, 14]], 1.5, 4));
   g.level(88, { c: C.stop, from: 15, to: 27, label: "손절", on: "start", dy: -13 });
+}
+</script>
+<script type="module">
+import { C, W, chart, walk } from "./more.js";
+{
+  const f = (id, price, osc, up) => {
+    const g = chart(id, { lo: 0, hi: 104, n: 24, h: 270, y1: 156 }), b = g.pane(180, 260, 0, 100, { line: true }), [i, j] = [6, 17], s = up ? -7 : 7, c = up ? C.up : C.dn;
+    g.bars(price).line([[i, price[i] + s], [j, price[j] + s]], { c, w: 3, dash: "7 4" }); b.line(osc, { c: C.vio, w: 3 }).line([[i, osc[i] + s], [j, osc[j] + s]], { c, w: 3, dash: "7 4" }); return [g, b];
+  };
+  const [g, b] = f("hUp", walk([[0, 40], [3, 52], [6, 24], [11, 74], [17, 50], [23, 96]], 1.2, 3), walk([[0, 62], [3, 72], [6, 44], [11, 84], [17, 26], [23, 78]], 1, 3), true);
+  g.text(12, 20, "바닥은 더 높게", { c: C.up, a: "start" }); b.text(0, 12, "RSI 바닥은 더 낮게", { c: C.vio, a: "start", size: 15 });
+  const [h, k] = f("hDn", walk([[0, 60], [3, 50], [6, 78], [11, 30], [17, 54], [23, 10]], 1.2, 3), walk([[0, 38], [3, 30], [6, 54], [11, 16], [17, 74], [23, 24]], 1, 3), false);
+  h.text(12, 84, "꼭대기는 더 낮게", { c: C.dn, a: "start" }); k.text(0, 90, "RSI 꼭대기는 더 높게", { c: C.vio, a: "start", size: 15 });
+}
+{
+  const g = chart("hLate", { lo: 0, hi: 104, n: 20, h: 250 });
+  g.bars(walk([[0, 84], [4, 62], [6, 70], [10, 24], [13, 40], [15, 52], [19, 66]], 1.2, 3)).ring(10, 25, 15, { c: C.yel }).text(10, 7, "진짜 바닥", { c: C.yel });
+  g.raw(`<path d="M${g.X(15)} 14V236" stroke="${C.up}" stroke-width="2.5" stroke-dasharray="6 5"/>`).text(14.6, 95, "이때 선이 나옴", { c: C.up, a: "end", size: 15 });
+  for (let k = 1; k <= 5; k++) g.text(10 + k, 80, String(k), { c: C.gray, size: 15 });
 }
 </script>
 </body>

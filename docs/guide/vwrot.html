@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <title>거가중 순환매 · 쉬운 설명서</title>
 <link rel="stylesheet" href="guide.css">
+<style>.jump{margin-top:30px;max-width:none;line-height:2.5}.jump b{margin-right:8px}.jump a{display:inline-block;line-height:1.5;border:2px solid var(--line);border-radius:999px;padding:4px 14px;margin-right:4px;text-decoration:none;white-space:nowrap}.jump a:hover{border-color:var(--ink)}section h3[id],section[id]{scroll-margin-top:16px}.rest b.in,.board b.in{display:inline;font-size:inherit}.ask{grid-template-columns:minmax(0,1fr);margin-top:36px}.tb{max-width:680px;margin-top:22px}.tb span{flex:none}.ok{color:var(--ok)}</style>
 </head>
 <body>
 <header>
@@ -26,6 +27,7 @@
 <li><span class="row">표: 장세</span><h3>어느 편인가</h3><p>강세면 롱 판, 약세면 숏 판이 진하게 나와요. 거꾸로면 ⚠ 조심 판으로 흐리게 나와요.</p></li>
 <li><span class="row">사다리 ① ~ ⑤</span><h3>나눠서 들어가요</h3><p>멀어질수록 한 칸씩 더 들어가요. 아주 멀어지면 '대응'으로 크게 한 번 더 들어가요.</p></li>
 </ol>
+<p class="fake">화면에 나오는 말이 어려우면 <a href="#rank">맨 아래 그림 설명</a>에 하나씩 풀어 뒀어요.</p>
 </div></section>
 <section id="spots" class="tint"><div class="w">
 <h2>고무줄은 양쪽으로 늘어나요</h2>
@@ -74,6 +76,83 @@
 <p style="margin-top:20px">번 것은 <b>오르는 장의 롱</b>이었어요. 내리는 장의 숏만 보면 비트코인 −3,800원, 이더리움 −1,000원으로 조금 잃었어요.</p>
 <p>1년에 5 ~ 6번뿐이라 판 수가 적어요. 지난 1년만 보면 거의 본전이었어요. 주식은 아직 안 세어 봤어요.</p>
 <p><small>바이낸스 선물 4시간봉, 2019-09 ~ 2026-12-13, 레버리지 1배.</small></p>
+<p class="jump"><b>더 자세한 그림 설명:</b> <a href="#rank">이격 · 상위 몇 %</a> <a href="#steps5">사다리와 대응</a> <a href="#money">평단 · 확정 손익 · 진짜 본절</a> <a href="#ends">○ ✕ ⏱</a> <a href="#board">표의 다른 말</a></p>
+</div></section>
+<section id="rank"><div class="w">
+<h2>'−6.2% = 1년 중 상위 18%'는 무슨 뜻이에요?</h2>
+<p><b>이격</b>은 노란 가운데 선에서 떨어진 거리예요. −6.2%면 선보다 6.2% 아래에 있다는 뜻이에요. 그다음 이게 <b>얼마나 드문 일인지</b> 순위를 매겨요.</p>
+<div class="half">
+<figure><svg id="vRank" viewBox="0 0 400 270" role="img" aria-label="지난 1년 동안 벌어진 거리를 큰 것부터 줄 세우고, 앞쪽 20%를 색칠한 뒤 지금 거리가 18% 자리에 있는 그림"></svg></figure>
+<div class="rest">
+<div><b>1년치를 줄 세워요</b>지난 1년의 4시간봉마다 얼마나 떨어져 있었는지 재요. 가장 멀었던 것부터 줄을 세워요.</div>
+<div><b>상위 18%</b>줄의 앞에서 18% 자리예요. 100번 중 82번은 지금보다 가까웠다는 뜻이에요. 숫자가 작을수록 드문 일이에요.</div>
+<div><b>상위 20%가 넘어가면 시작</b>앞쪽 20% 안으로 들어와야 판이 시작돼요. '판'은 한 번의 매매예요.</div>
+<div><b>(152일)</b>상장한 지 1년이 안 된 종목이에요. 있는 152일치로만 줄을 세웠어요. 줄이 짧으면 순위가 덜 믿을 만해요. 표 맨 아래에 ⚠도 나와요.</div>
+</div>
+</div>
+<p class="fake">차트의 얇은 선들은 '상위 40 · 30 · 20 · 5 · 1%' 자리예요. 회색에서 주황, 빨강으로 갈수록 드문 거리예요.</p>
+<div class="quiz ask"><div class="q"><h3>바로 맞혀 보기: '상위 3%'와 '상위 35%' 중 어느 쪽이 더 멀리 간 거예요?</h3><div class="btns"><button data-ok>상위 3%</button><button>상위 35%</button></div><p class="say" hidden><b class="mark">답</b> 줄의 앞쪽일수록 멀리 간 거예요. 3%는 아주 드문 거리예요.</p></div></div>
+</div></section>
+<section id="steps5" class="tint"><div class="w">
+<h2>사다리 ① ~ ⑤, 대응, 끝내기</h2>
+<div class="half">
+<figure><svg id="vLad" viewBox="0 0 400 320" role="img" aria-label="가운데 선에서 멀어질수록 1번부터 5번 칸, 대응 칸, 끝내기 선이 차례로 놓인 그림"></svg></figure>
+<div class="rest">
+<div><b>① ~ ⑤ = 1개씩</b>상위 20% 자리에서 ①을 사요. 상위 5% 자리까지 똑같은 간격으로 네 칸을 더 놓아요. 닿을 때마다 1개씩 사요.</div>
+<div><b>대응 ×5 = 한 번에 5개</b>상위 1% 자리예요. 아주 드물게 멀어진 곳에서 5개를 한꺼번에 사요. 그러면 평균 가격이 확 내려와요.</div>
+<div><b>한도 10개</b>①~⑤의 5개와 대응 5개를 합친 거예요. 처음부터 10개 살 돈을 남겨 둬야 해요.</div>
+<div><b>끝내기</b>상위 1%보다 더 먼 곳이에요. 닿으면 가진 것을 전부 정리해요.</div>
+<div><b>칸은 안 움직여요</b>판이 시작될 때 가격으로 못을 박아요. 움직이는 건 노란 선(익절)뿐이에요.</div>
+</div>
+</div>
+<h3 class="sub">추세 판과 ⚠ 역추세 판</h3>
+<div class="rest" style="margin-top:4px">
+<div><b>추세 판 (진하게)</b>강세일 때 롱, 약세일 때 숏이에요. 위 사다리를 전부 써요.</div>
+<div><b>⚠ 역추세 · 전환 판 (흐리게)</b>큰 흐름과 거꾸로 가는 판이에요. <b class="in">대응을 안 써요.</b> 다섯 칸만 사고, 상위 1% 자리에 닿으면 거기서 끝내요. 세어 보니 손해였어요.</div>
+</div>
+</div></section>
+<section id="money"><div class="w">
+<h2>'빼기'와 '진짜 본절'은 뭐예요?</h2>
+<p>숫자로 따라가 볼게요. 쉽게 보려고 가격을 작게 잡은 가짜 예예요.</p>
+<div class="half">
+<figure><svg id="vTrim" viewBox="0 0 400 300" role="img" aria-label="다섯 개를 산 뒤 더 낮은 곳에서 대응 다섯 개를 사고, 새 평균 가격 조금 아래까지 올라왔을 때 다섯 개를 빼는 그림"></svg></figure>
+<div class="rest">
+<div><b>1. 다섯 칸을 샀어요</b>평균 100원에 5개를 가지고 있어요.</div>
+<div><b>2. 90원에서 대응 5개</b>이제 10개예요. <b class="in">평단</b>은 95원으로 내려왔어요.</div>
+<div><b>3. 94원에서 빼기 5개</b>가격이 새 평단 바로 앞(94원)까지 올라오면 5개만 팔아요. 짐이 10개에서 5개로 줄어요. 대신 평단보다 1원씩 싸게 팔았으니 5원을 잃어요.</div>
+<div><b>확정 손익 −5원</b>이미 팔아서 정해진 돈이에요. 남은 5개는 아직 안 정해졌어요. 앱에서는 원이 아니라 %로 나와요.</div>
+<div><b>진짜 본절 96원</b>남은 5개의 평단은 95원이에요. 그런데 이미 5원을 잃었어요. 그래서 1원씩 더 비싼 96원에 팔아야 합쳐서 딱 본전이에요.</div>
+</div>
+</div>
+<p class="fake">대응 자리에 또 닿으면 다시 5개를 사고, 또 빼요. '빼기 2번'이면 두 번 그렇게 했다는 뜻이에요. 수수료는 아직 안 넣은 숫자예요.</p>
+</div></section>
+<section id="ends" class="tint"><div class="w">
+<h2>○ ✕ ⏱ 는 판이 끝난 자리예요</h2>
+<div class="trio">
+<figure><svg id="vTp" viewBox="0 0 400 210" role="img" aria-label="노란 선에 닿아 동그라미가 찍힌 그림"></svg><figcaption><p><b>○ 익절</b> · 노란 가운데 선에 닿았어요. 고무줄이 돌아왔어요. 전부 팔아요.</p></figcaption></figure>
+<figure><svg id="vEx" viewBox="0 0 400 210" role="img" aria-label="끝내기 선에 닿아 엑스가 찍힌 그림"></svg><figcaption><p><b>✕ 끝내기</b> · 고무줄이 끊어졌어요. 끝내기 선에서 전부 정리해요. 가장 크게 잃는 경우예요.</p></figcaption></figure>
+<figure><svg id="vTm" viewBox="0 0 400 210" role="img" aria-label="30일 동안 어느 쪽에도 안 닿아 시계가 찍힌 그림"></svg><figcaption><p><b>⏱ 30일 정리</b> · 30일이 지나도 안 끝났어요. 그때 가격에 정리해요.</p></figcaption></figure>
+</div>
+<div class="board tb"><div><span>거) ▲ 롱 판</span><b>3칸 참 · ④ 대기 88.4 · 평단 91.2 · 익절 VWMA 97.0 · 끝내기 78.1 · 이격 −7.4% = 1년 중 상위 11%</b></div><div><span></span><b>지난 판 ○9 ✕2 ⏱1 · 평균 +0.31% (수수료 뺀 뒤) (표본 적음)</b></div></div>
+<div class="rest">
+<div><b>지난 판 ○9 ✕2 ⏱1</b>이 차트에서 끝난 판 12번을 센 거예요.</div>
+<div><b>평균 +0.31% (수수료 뺀 뒤)</b>10개를 다 살 돈을 100으로 놓고 센 평균이에요. 100만 원을 준비했다면 한 판에 3,100원쯤이에요.</div>
+<div><b>(표본 적음)</b>아직 20판이 안 돼요. 한 번 크게 지면 숫자가 확 바뀌어요.</div>
+</div>
+</div></section>
+<section id="board"><div class="w">
+<h2>표의 나머지 말</h2>
+<div class="board tb"><div><span>장세</span><b>강세</b></div><div><span>지금 이격</span><b>−7.4% = 1년 중 상위 11%</b></div><div><span>판</span><b>▲ 롱 · 추세 · 14봉째 (4시간)</b></div><div><span>찬 칸</span><b>①②③ / 5 (3개)</b></div><div><span>평단</span><b>91.2</b></div><div><span>확정 손익</span><b>없음</b></div><div><span>진짜 본절</span><b>91.2</b></div><div><span>끝내기까지</span><b>78.1 (−12.4%)</b></div></div>
+<div class="rest">
+<div><b>장세</b>내 종목의 일봉으로 정해요. 어제 가격과 50일선이 둘 다 200일선 위면 강세, 둘 다 아래면 약세, 섞이면 전환이에요.</div>
+<div><b>14봉째 (4시간)</b>판이 시작되고 4시간봉이 14개 지났어요. 이틀 조금 넘었어요.</div>
+<div><b>①②③ / 5 (3개)</b>다섯 칸 중 세 칸이 찼어요. '+ 대응 5'가 붙으면 대응까지 산 거예요.</div>
+<div><b>한도 대비</b>10개를 다 살 돈과 견준 %예요. 확정 손익 옆에 나와요.</div>
+<div><b>끝내기까지 (−12.4%)</b>여기서 12.4%가 더 내려가면 전부 정리한다는 뜻이에요. 이만큼 버틸 돈이 있는지 먼저 봐요.</div>
+<div><b>판 시작 자리 ±6.0% (상위 20%)</b>판이 없을 때 나와요. 노란 선에서 6% 넘게 떨어져야 판이 시작돼요.</div>
+<div><b>4시간봉이 더 필요해요</b>새로 나온 종목이라 아직 줄을 세울 수 없어요. 며칠 더 기다려야 하는지도 적혀 있어요.</div>
+</div>
+<div class="quiz ask"><div class="q"><h3>바로 맞혀 보기: 롱인데 '진짜 본절'이 평단보다 높아요. 왜 그럴까요?</h3><div class="btns"><button data-ok>빼기에서 이미 조금 잃어서</button><button>앱이 고장 나서</button></div><p class="say" hidden><b class="mark">답</b> 잃은 돈까지 메꿔야 본전이에요. 그래서 평단보다 조금 더 비싸게 팔아야 해요.</p></div></div>
 </div></section>
 <footer class="w" style="padding-block:28px 48px"><a class="home" href="index.html">☰ 목록으로</a><p><small>모의매매 연습용 설명서예요. 사라 · 팔라는 말이 아니에요.</small></p></footer>
 <script type="module">
@@ -97,6 +176,39 @@ chart("pRest", { lo: 94, hi: 124, n: 30 }).line(mid(30, 107, 110), { c: C.yel, w
   g.line(mid(30, 112, 98), { c: C.yel, w: 4 }).bars(walk([[0, 114], [6, 104], [12, 94], [16, 90], [24, 69]], 1, 5));
   for (const p of [100, 96, 92, 88]) g.level(p, { c: "#fff", from: 7, to: 22, w: 1.2 });
   g.level(70, { c: C.stop, from: 7, label: "끝내기: 전부 정리", dy: -13 }).text(29, 84, "뚝! 끊어짐", { c: C.bad, a: "end" });
+}
+</script>
+<script type="module">
+import { C, W, chart, walk, txt, plan, mark } from "./more.js";
+const RES = "#4da3ff";
+{
+  const n = 40, g = chart("vRank", { lo: 0, hi: 20, n, h: 270, y1: 226 });
+  const v = Array.from({ length: n }, (_, k) => 0.6 + 16 * Math.pow(1 - k / n, 2.6));
+  g.raw(`<rect x="${g.X(-0.5)}" y="20" width="${g.X(7.5) - g.X(-0.5)}" height="206" fill="${C.stop}" opacity=".14"/>`);
+  g.cols(v, { c: (x, k) => (k === 7 ? W : k < 8 ? C.stop : C.gray) });
+  g.point(12, 14.4, 7.6, 10.4).text(12.4, 15, "지금 = 상위 18%", { a: "start" }).raw(txt(10, 246, "멀었던 때", { a: "start", c: C.stop, size: 15 }) + txt(390, 246, "가까웠던 때", { a: "end", c: C.gray, size: 15 }));
+  g.text(0, 19.2, "앞쪽 20%", { c: C.stop, a: "start", size: 15 });
+}
+{
+  const g = chart("vLad", { lo: 60, hi: 104, n: 26, h: 320, x1: 292 });
+  const L = [[100, "가운데 = 익절", C.yel, 3.5, false], [92, "① 상위 20%", W, 2.5, false], [89, "②", W, 1.5, true], [86, "③", W, 1.5, true], [83, "④", W, 1.5, true], [80, "⑤ 상위 5%", W, 1.5, true], [71, "대응 ×5 상위 1%", RES, 2.5, true], [63, "끝내기", C.stop, 2.5, true]];
+  for (const [p, s, c, w, q] of L) { g.level(p, { c, w, dash: q, from: c === C.yel ? -0.5 : 9 }); g.raw(txt(298, g.Y(p), s, { c, a: "start", size: s.length > 9 ? 12.5 : 14 })); }
+  g.bars(walk([[0, 99], [4, 101], [9, 92], [12, 94], [16, 85.6], [18, 88], [22, 70.6], [25, 77]], 0.6, 3), { wick: 1 });
+}
+{
+  const g = chart("vTrim", { lo: 86, hi: 104.5, n: 24, h: 300, x1: 306 });
+  for (const [p, s, c, a, b, q] of [[100, "평균 100", W, 0, 11, true], [95, "평단 95", W, 11, 23.4, true], [90, "대응 90", RES, 5, 23.4, true], [94, "빼기 94", RES, 11, 23.4, true], [96, "진짜 본절 96", C.good, 18.3, 23.4, false]]) { g.level(p, { c, from: a, to: b, dash: q, w: s[0] === "진" ? 3 : 2 }); }
+  const T = (p, s, c) => g.raw(txt(311, g.Y(p), s, { c, a: "start", size: 13.5 }));
+  T(96.35, "본절 96", C.good), T(95, "평단 95", W), T(93.65, "빼기 94", RES), T(90, "대응 90", RES); g.text(11.6, 100, "평균 100 (5개)", { a: "start", size: 15 });
+  g.bars(walk([[0, 102], [3, 99], [5, 101], [8, 95], [11, 90], [13, 91.2], [16, 94], [19, 92.4], [22, 97]], 0.3, 3), { wick: 0.5 });
+  mark(g, 11, 89.4, "5개 삼", RES, false, { size: 15 }); mark(g, 16, 94.6, "5개 뺌", RES, true, { size: 15 });
+}
+{
+  const o = { at: 4, lo: -14, hi: 104, h: 210 }, S = [{ p: 58, label: "①", solid: true }, { p: 44, label: "②" }, { p: 10, c: C.stop, label: "끝내기" }];
+  const ye = (g, a, b, to) => g.line([[0, a], [to, b]], { c: C.yel, w: 3 });
+  plan("vTp", { ...o, d: walk([[0, 86], [4, 58], [6, 62], [8, 44], [11, 56], [14, 79]], 1.2, 3), end: 14, lines: [S[0], { ...S[1], solid: true }, S[2]], res: { s: "○", p: 82, c: C.good, up: true }, extra: (g) => ye(g, 88, 76, 19.4).text(19.4, 77, "노란 선", { c: C.yel, a: "end", dy: -13, size: 14 }) });
+  plan("vEx", { ...o, d: walk([[0, 86], [4, 58], [6, 62], [8, 44], [10, 48], [14, 9]], 1.2, 3), end: 14, lines: [S[0], { ...S[1], solid: true }, S[2]], res: { s: "✕", p: 7, c: C.stop, up: false }, extra: (g) => ye(g, 88, 70, 19.4) });
+  plan("vTm", { ...o, d: walk([[0, 86], [4, 58], [7, 52], [10, 62], [13, 53], [15, 60]], 1.4, 3), end: 15, lines: [S[0], S[2]], res: { s: "⏱", p: 56, c: C.gray, up: false }, extra: (g) => ye(g, 94, 88, 19.4).text(9.5, 28, "30일", { c: C.gray }) });
 }
 </script>
 </body>

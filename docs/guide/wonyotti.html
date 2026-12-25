@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <title>워뇨띠 지표 · 쉬운 설명서</title>
 <link rel="stylesheet" href="guide.css">
+<style>.jump{margin-top:30px;max-width:none;line-height:2.5}.jump b{margin-right:8px}.jump a{display:inline-block;line-height:1.5;border:2px solid var(--line);border-radius:999px;padding:4px 14px;margin-right:4px;text-decoration:none;white-space:nowrap}.jump a:hover{border-color:var(--ink)}section h3[id],section[id]{scroll-margin-top:16px}.rest b.in,.board b.in{display:inline;font-size:inherit}.ask{grid-template-columns:minmax(0,1fr);margin-top:36px}.tb{max-width:680px;margin-top:22px}.tb span{flex:none}.ok{color:var(--ok)}</style>
 </head>
 <body>
 <header>
@@ -26,6 +27,7 @@
 <li><span class="row">흰 선 ① ② ③</span><h3>세 번에 나눠 받아요</h3><p>①은 지금 1칸. ②는 ①보다 0.4% 아래에서 2칸. ③은 ①보다 0.8% 아래에서 3칸이에요.</p></li>
 <li><span class="row">익절 선 · 주황 선</span><h3>끝내는 곳을 봐요</h3><p>산 가격의 평균에서 0.3% 오르면 다 팔아요. 2시간이 지나도 안 끝나면 그냥 정리해요.</p></li>
 </ol>
+<p class="fake">화면에 나오는 말이 어려우면 <a href="#words">맨 아래 그림 설명</a>에 하나씩 풀어 뒀어요.</p>
 </div></section>
 <section id="spots" class="tint"><div class="w">
 <h2>셋이 다 맞아야 신호예요</h2>
@@ -79,6 +81,80 @@
 <h2>어디서 나온 방법이에요?</h2>
 <p>워뇨띠는 비트코인으로 유명해진 한국 사람이에요. 2018 ~ 2021년에 거래한 진짜 기록이 공개돼 있어요. 그 기록을 '아무 때나'와 견줘 봤어요. 뚜렷하게 달랐던 점만 규칙으로 옮겼어요. 그래서 이 지표는 똑같은 방법이 아니라 '우리 추정판'이에요.</p>
 <p><b>보라색 ▼ '따라 숏'은 뭐예요?</b> 조용하다가 갑자기 크게 무너질 때, 떨어지는 쪽에 올라타는 표시예요. 이것도 세어 보니 '아무 때나'와 차이가 없었어요. 설정에서 끌 수 있어요.</p>
+<p class="jump"><b>더 자세한 그림 설명:</b> <a href="#words">왼쪽 위 글자</a> <a href="#avg">평단 · 익절선</a> <a href="#ends">○ ✕ ⏱</a> <a href="#tags">추가 · 급락 · 4h</a> <a href="#follow">따라 숏</a></p>
+</div></section>
+<section id="words" class="tint"><div class="w">
+<h2>'평소의 2.4배 ✓'는 무슨 뜻이에요?</h2>
+<p>신호를 기다리는 동안 왼쪽 위에 나오는 말이에요. 세 가지를 검사해서 맞으면 ✓, 아니면 ✗를 붙여요.</p>
+<div class="board tb"><div><span>워) 쉼</span><b>기다리는 중 · ▲ 롱 조건: 1시간 −1.2%(평소 2.4배) ✓ · 1시간 바닥 ✓ · 하루 아래쪽 ✗ · 거래량 평소의 1.8배</b></div></div>
+<div class="pair">
+<figure><svg id="wNorm" viewBox="0 0 400 230" role="img" aria-label="지난 이레 동안 한 시간에 움직인 크기 막대들은 낮고, 지금 막대만 평소 선의 두 배 넘게 높은 그림"></svg><figcaption><h3>1시간 −1.2% (평소 2.4배)</h3><p>이 코인이 한 시간에 보통 얼마나 움직이는지 지난 7일을 재요. 보통 0.5%씩 움직이는데 지금 1.2%가 내렸다면 <b>평소의 2.4배</b>예요.</p><p>2배가 넘으면 ✓예요. 이렇게 급하게 쏠린 것을 <b>급변</b>이라고 불러요.</p></figcaption></figure>
+<figure><svg id="wEdge" viewBox="0 0 400 230" role="img" aria-label="하루 동안 움직인 폭을 다섯 칸으로 나누고 맨 아래 칸에서 봉이 끝난 그림"></svg><figcaption><h3>1시간 바닥 · 하루 아래쪽</h3><p><b>1시간 바닥 ✓</b>: 지금 봉이 최근 한 시간 중 가장 낮아요.</p><p><b>하루 아래쪽 ✓</b>: 하루 동안 움직인 폭을 다섯 칸으로 나눠요. 맨 아래 칸에서 봉이 끝났어요. 숏이면 '꼭대기'와 '위쪽'을 봐요.</p></figcaption></figure>
+</div>
+<div class="rest">
+<div><b>거래량 평소의 1.8배</b>한 시간 동안 사고판 양이 보통의 1.8배라는 뜻이에요. 구경하는 숫자예요. 신호를 정할 때는 안 써요.</div>
+<div><b>셋 다 ✓인데 화살표가 없어요</b>같은 쪽 화살표는 30분 안에 다시 안 나와요. 조금 전에 이미 나온 거예요.</div>
+</div>
+<div class="quiz ask"><div class="q"><h3>바로 맞혀 보기: 보통 한 시간에 0.4% 움직이는 코인이 1.0% 내렸어요. 평소의 몇 배예요?</h3><div class="btns"><button>1.4배</button><button data-ok>2.5배</button><button>4배</button></div><p class="say" hidden><b class="mark">답</b> 1.0을 0.4로 나누면 2.5예요. 2배가 넘으니 ✓예요.</p></div></div>
+</div></section>
+<section id="avg"><div class="w">
+<h2>칸을 더 사면 익절선이 왜 내려와요?</h2>
+<p><b>평단</b>은 산 가격의 평균이에요. 더 싸게 더 많이 사면 평단이 내려와요. 익절선은 늘 평단에서 0.3% 위예요. 그래서 같이 내려와요.</p>
+<div class="half">
+<figure><svg id="wAvg" viewBox="0 0 400 300" role="img" aria-label="가격이 내려가며 1칸, 2칸, 3칸을 사고, 살 때마다 익절선이 계단처럼 내려오는 그림"></svg></figure>
+<div class="rest">
+<div><b>① 100,000원에 1칸</b>평단 100,000원. 익절선 100,300원.</div>
+<div><b>② 99,600원에 2칸 더</b>평단이 약 99,733원이 돼요. 익절선은 약 100,032원으로 내려와요.</div>
+<div><b>③ 99,200원에 3칸 더</b>평단이 약 99,467원이 돼요. 익절선은 약 99,765원이에요. 처음 산 가격까지 안 올라가도 익절이에요.</div>
+<div><b>손절선은 안 움직여요</b>①에서 1.5% 아래인 98,500원 그대로예요. 6칸을 다 산 뒤 닿으면 6칸을 모두 잃고 팔아요.</div>
+</div>
+</div>
+<h3 class="sub">'손익비 0.20 (본전 승률 83%)'는 무슨 뜻이에요?</h3>
+<div class="rest">
+<div><b>손익비 0.20</b>①만 샀을 때 300원을 벌려고 1,500원을 걸어요. 300 ÷ 1,500 = 0.20이에요. 건 돈의 5분의 1만 버는 거예요.</div>
+<div><b>본전 승률 83%</b>한 번 지면 1,500원을 잃어요. 300원씩 다섯 번 이겨야 메꿔져요. 여섯 번 중 다섯 번, 그러니까 83%를 이겨야 겨우 본전이에요.</div>
+<div><b>3칸이면 0.31 (76%)</b>③까지 사면 평단이 손절선에 가까워져서 조금 나아져요. 그래도 네 번 중 세 번은 이겨야 본전이에요. 모두 수수료를 빼기 전이에요.</div>
+</div>
+<p class="fake">'손익비' 줄은 설정에서 '자세한 글자도 보기'를 켜면 나와요.</p>
+<div class="quiz ask"><div class="q"><h3>바로 맞혀 보기: 이 방법으로 10번 중 8번 이겼어요. 돈을 벌었을까요?</h3><div class="btns"><button>많이 벌었다</button><button data-ok>거의 본전이다</button></div><p class="say" hidden><b class="mark">답</b> 76 ~ 83%를 이겨야 본전이에요. 80%면 딱 본전 근처예요. 수수료까지 빼면 조금 잃어요.</p></div></div>
+</div></section>
+<section id="ends" class="tint"><div class="w">
+<h2>○ ✕ ⏱ 는 끝난 자리예요</h2>
+<p>화살표가 나온 뒤 어떻게 끝났는지 작은 점과 함께 찍어 줘요. 화살표 뒤의 작은 점 ② ③은 그 칸을 산 자리예요.</p>
+<div class="trio">
+<figure><svg id="wTp" viewBox="0 0 400 210" role="img" aria-label="사다리로 받은 뒤 익절선에 닿아 동그라미가 찍힌 그림"></svg><figcaption><p><b>○ 익절</b> · 익절선에 닿아서 전부 팔았어요.</p></figcaption></figure>
+<figure><svg id="wSl" viewBox="0 0 400 210" role="img" aria-label="세 칸을 다 받고 손절선에 닿아 엑스가 찍힌 그림"></svg><figcaption><p><b>✕ 손절</b> · 세 칸을 다 받았는데 더 떨어졌어요. 손절선에서 전부 정리했어요.</p></figcaption></figure>
+<figure><svg id="wTm" viewBox="0 0 400 210" role="img" aria-label="두 시간 동안 어느 선에도 안 닿아 시계가 찍힌 그림"></svg><figcaption><p><b>⏱ 시간 정리</b> · 2시간이 지나도 어느 선에도 안 닿았어요. 그때 가격에 그냥 정리해요. 조금 벌 수도, 조금 잃을 수도 있어요.</p></figcaption></figure>
+</div>
+<h3 class="sub">끝난 뒤 왼쪽 위에 나오는 말</h3>
+<div class="board tb"><div><span>워) ○ 익절로 끝</span><b>1칸 · 평단 대비 +0.30% · 계획 전체로는 +0.05% · 다음 쏠림 기다리기</b></div><div><span></span><b>지난 40번: 이김 32 (80%) · 짐 8 · 평균 −0.01%</b></div></div>
+<div class="rest">
+<div><b>평단 대비 +0.30%</b>산 만큼에서는 0.3%를 벌었어요.</div>
+<div><b>계획 전체로는 +0.05%</b>원래 6칸을 살 계획이었어요. 1칸만 샀으니 전체로 보면 6분의 1만 번 거예요.</div>
+<div><b>지난 40번: 이김 32 · 짐 8</b>이 차트에서 끝난 신호 40번을 센 거예요. ⏱도 벌었으면 이김, 잃었으면 짐이에요.</div>
+<div><b>평균 −0.01%</b>32번 이겨도 평균은 0 근처예요. 질 때 크게 잃어서예요. 수수료를 빼면 더 낮아져요.</div>
+</div>
+</div></section>
+<section id="tags"><div class="w">
+<h2>화살표 옆에 붙는 말</h2>
+<div class="trio">
+<figure><svg id="wAdd" viewBox="0 0 400 230" role="img" aria-label="떨어지는 도중 화살표가 나오고, 더 떨어진 곳에서 추가라고 적힌 화살표가 또 나온 그림"></svg><figcaption><p><b>롱 ① 추가</b> · 같은 급락 속에서 두 번째로 나온 자리예요. 앞 신호가 아직 안 풀렸다는 뜻이기도 해요.</p></figcaption></figure>
+<figure><svg id="wWin" viewBox="0 0 400 230" role="img" aria-label="한 시간 막대는 평소만큼, 네 시간 막대는 평소의 두 배가 넘는 그림"></svg><figcaption><p><b>롱 ① 4h</b> · 1시간이 아니라 4시간으로 쟀을 때 급했다는 뜻이에요. 설정에서 4시간 · 24시간을 켜야 나와요. '4·24h'면 둘 다예요.</p></figcaption></figure>
+<figure><svg id="wFresh" viewBox="0 0 400 230" role="img" aria-label="조용하다가 갑자기 무너진 봉에 롱 화살표와 보라색 따라 숏 화살표가 같이 뜬 그림"></svg><figcaption><p><b>롱 ① 막 터진 급락</b> · 같은 봉에 보라색 '따라 숏'도 떴어요. 이제 막 무너지기 시작한 거예요. 받을 때 더 조심해요.</p></figcaption></figure>
+</div>
+<p class="warn"><b>4시간 · 24시간을 켜도 성적은 안 좋아졌어요.</b> 세어 보니 어느 것을 켜도 수수료를 빼면 조금 잃었어요. 자리를 넓게 구경하는 데만 써요.</p>
+</div></section>
+<section id="follow" class="tint"><div class="w">
+<h2>보라색 '따라 숏'은 이렇게 읽어요</h2>
+<div class="half">
+<figure><svg id="wFol" viewBox="0 0 400 280" role="img" aria-label="조용하던 가격이 갑자기 크게 떨어진 봉에 보라색 아래 화살표가 뜨고, 손절선은 최근 한 시간 꼭대기에 있는 그림"></svg></figure>
+<div class="rest">
+<div><b>네 가지가 다 맞아야 나와요</b>한 시간에 평소의 3배 넘게 떨어짐 · 거래량이 평소의 5배 넘음 · 그 전에는 조용했음 · 지금이 한 시간 바닥.</div>
+<div><b>보라색 선 = 들어간 가격</b>딱 1칸만이에요. 사다리도 없고 익절선도 없어요.</div>
+<div><b>주황 점선 = 손절</b>최근 한 시간의 가장 높은 가격이에요. 꽤 멀어요.</div>
+<div><b>4시간이면 끝</b>손절에 안 닿으면 4시간 뒤에 정리하고 ⏱를 찍어요. 세어 보니 '아무 때나'와 차이가 없었어요.</div>
+</div>
+</div>
 </div></section>
 <footer class="w" style="padding-block:28px 48px"><a class="home" href="index.html">☰ 목록으로</a><p><small>모의매매 연습용 설명서예요. 사라 · 팔라는 말이 아니에요.</small></p></footer>
 <script type="module">
@@ -103,6 +179,66 @@ chart("pRest", { lo: 88, hi: 132, n: 30 }).bars(walk([[0, 122], [8, 118], [14, 1
   g.bars(walk([[0, 113], [6, 111], [11, 102], [15, 97], [18, 94.6], [24, 86]], 0.8, 2));
   for (const [p, s] of [[102, "①"], [98, "②"], [94, "③"]]) g.level(p, { c: "#fff", from: 11, dash: false, label: s });
   g.level(86.5, { c: C.stop, from: 11, label: "손절: 전부 정리", dy: -13 });
+}
+</script>
+<script type="module">
+import { C, W, chart, walk, txt, plan, mark } from "./more.js";
+const VIO = "#d77bff";
+{
+  const v = [0.4, 0.6, 0.3, 0.7, 0.5, 0.45, 0.6, 0.35, 0.55, 0.5, 0.65, 0.4, 0.5, 0.6, 0.45, 0.3, 0.5, 1.2];
+  const g = chart("wNorm", { lo: 0, hi: 1.55, n: 18, h: 230 });
+  g.cols(v, { c: (x) => (x > 1 ? C.stop : C.gray) }).level(0.5, { c: C.yel }).level(1, { c: W, w: 1.5 });
+  g.text(0, 0.5, "평소 0.5%", { c: C.yel, a: "start", dy: 40 }).text(0, 1, "2배 = 1.0%", { a: "start", dy: 13 }).text(16.6, 1.36, "지금 1.2%", { c: C.stop, a: "end" });
+}
+{
+  const g = chart("wEdge", { lo: -6, hi: 112, n: 24, h: 230 });
+  for (let k = 0; k < 5; k++) g.box(-0.5, 17, k * 20, k * 20 + 20, { c: k ? C.gray : C.good, o: k ? 0.05 : 0.28 });
+  g.bars(walk([[0, 60], [3, 84], [5, 98], [8, 70], [11, 76], [14, 40], [15, 34], [17, 10]], 2, 3));
+  g.ring(17, 9, 13).text(18.4, 10, "맨 아래 칸", { c: C.good, a: "start" }).text(18.4, 50, "하루 폭", { a: "start", c: C.gray }).text(18.4, 97, "하루 최고", { a: "start", c: C.gray, size: 14 });
+}
+{
+  const g = chart("wAvg", { lo: 98320, hi: 100620, n: 24, h: 300, x0: 6, x1: 300 });
+  const d = walk([[0, 100480], [4, 100000], [6, 100060], [9, 99600], [11, 99700], [14, 99200], [17, 99360], [21, 99780]], 40, 3);
+  const L = [[100000, "① 100,000", W, 4, 23.4, false], [99600, "② 99,600", W, 9, 23.4, false], [99200, "③ 99,200", W, 14, 23.4, false], [98500, "손절 98,500", C.stop, 4, 23.4, true]];
+  for (const [p, s, c, a, b, q] of L) { g.level(p, { c, from: a, to: b, dash: q }); g.raw(txt(306, g.Y(p), s, { c, a: "start", size: 14 })); }
+  g.line([[4, 100300], [9, 100300], [9, 100032], [14, 100032], [14, 99765], [23.4, 99765]], { c: C.good, w: 3, dash: "7 4" });
+  g.raw(txt(306, g.Y(99790), "익절 99,765", { c: C.good, a: "start", size: 14 }));
+  g.text(5, 100300, "익절선", { c: C.good, a: "start", dy: 13, size: 15 });
+  g.bars(d, { wick: 60 });
+  [[4, 100000], [9, 99600], [14, 99200]].forEach(([i, p], k) => mark(g, i, p - 60, "①②③"[k], C.up, false, { size: 17 }));
+  mark(g, 21, 99820, "○", C.good, true, { size: 18 });
+}
+{
+  const S = [{ p: 60, label: "①", solid: true }, { p: 46, label: "②", from: 7 }, { p: 32, label: "③" }, { p: 10, c: C.stop, label: "손절" }];
+  const o = { at: 4, sig: "롱 ①", sigAt: 57, lo: -14, hi: 100, h: 210 };
+  const tp = (g, pts) => g.line(pts, { c: C.good, w: 2.5, dash: "7 4" });
+  plan("wTp", { ...o, sigAt: 40, d: walk([[0, 92], [4, 60], [6, 64], [7, 46], [10, 50], [13, 66]], 1.2, 3), end: 13, lines: [S[0], { ...S[1], solid: true }, S[2], S[3]].map((x) => ({ ...x, from: 4 })), res: { s: "○", p: 68, c: C.good, up: true }, extra: (g) => { tp(g, [[4, 76], [7, 76], [7, 64], [13, 64]]); g.text(13.8, 72, "익절", { c: C.good, a: "start" }); mark(g, 7, 42, "②", C.up, false, { size: 15, r: 4 }); } });
+  plan("wSl", { ...o, sigAt: 10, d: walk([[0, 92], [4, 60], [6, 64], [7, 46], [9, 48], [10, 32], [12, 34], [14, 9]], 1.2, 3), end: 14, lines: S.map((x, k) => ({ ...x, from: 4, solid: k < 3 })), res: { s: "✕", p: 7, c: C.stop, up: false } });
+  plan("wTm", { ...o, sigAt: 40, d: walk([[0, 92], [4, 60], [6, 57], [9, 63], [11, 56], [14, 62], [17, 59]], 1.4, 3), end: 17, lines: [{ p: 60, solid: true, label: "①" }, { p: 80, c: C.good, label: "익절" }, { p: 10, c: C.stop, label: "손절" }], res: { s: "⏱", p: 63, c: C.gray, up: true }, extra: (g) => g.text(10.5, 28, "2시간", { c: C.gray }) });
+}
+{
+  const g = chart("wAdd", { lo: -4, hi: 104, n: 20, h: 230 });
+  g.bars(walk([[0, 90], [4, 94], [7, 62], [9, 66], [12, 34], [15, 40], [18, 37]], 1.5, 3));
+  g.arrow(7, 58, "up", { label: "롱 ①" }).arrow(12, 30, "up", { label: "롱 ① 추가" }).text(19.4, 96, "같은 급락", { a: "end", c: C.gray });
+}
+{
+  const g = chart("wWin", { lo: 0, hi: 118, n: 10, h: 230, y1: 190 });
+  g.cols([null, 26, 30], { c: (v, k) => (k === 1 ? C.gray : C.yel), wide: 0.8 }).cols([null, null, null, null, null, null, 38, 92], { c: (v, k) => (k === 6 ? C.gray : C.stop), wide: 0.8 });
+  g.raw(txt(g.X(1.5), 208, "1시간", {}) + txt(g.X(6.5), 208, "4시간", {}));
+  g.text(1.5, 48, "평소와 비슷 ✗", { size: 15 }).text(6.5, 104, "평소의 2.4배 ✓", { c: C.stop }).text(5.9, 47, "평소", { c: C.gray, size: 14 }).text(8.2, 60, "지금", { a: "start", c: C.stop, size: 15 });
+}
+{
+  const g = chart("wFresh", { lo: -10, hi: 118, n: 20, h: 230 });
+  g.bars(walk([[0, 84], [4, 88], [8, 84], [12, 87], [13, 60], [14, 32], [15, 30]], 1.2, 3));
+  g.arrow(14, 26, "up", { label: "롱 ① 막 터진 급락" }).arrow(14, 74, "dn", { c: VIO, label: "따라 숏" }).text(5.5, 66, "조용했음", { c: C.gray });
+}
+{
+  const g = chart("wFol", { lo: 0, hi: 112, n: 22, h: 280 });
+  g.level(90, { c: C.stop, from: 11, to: 18.5, label: "", dash: true }).level(46, { c: VIO, from: 11, to: 18.5, dash: false });
+  g.bars(walk([[0, 82], [4, 86], [7, 82], [9, 87], [10, 70], [11, 46], [13, 52], [15, 38], [18, 42]], 1.2, 3));
+  g.arrow(11, 73, "dn", { c: VIO }).text(12.2, 80, "따라 숏", { c: VIO, a: "start" }).text(18.8, 90, "손절", { c: C.stop, a: "start" }).text(18.8, 48, "1칸", { c: VIO, a: "start" });
+  mark(g, 18, 46, "⏱", C.gray, false, { size: 18 });
+  g.text(0, 102, "최근 1시간 꼭대기에 손절", { a: "start", c: C.stop, size: 15 }).text(4.5, 66, "조용", { c: C.gray }).text(14.8, 20, "4시간 뒤 정리", { c: C.gray, size: 15 });
 }
 </script>
 </body>

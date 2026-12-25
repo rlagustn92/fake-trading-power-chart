@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <title>코너스 신호 · 쉬운 설명서</title>
 <link rel="stylesheet" href="guide.css">
+<style>.jump{margin-top:30px;max-width:none;line-height:2.5}.jump b{margin-right:8px}.jump a{display:inline-block;line-height:1.5;border:2px solid var(--line);border-radius:999px;padding:4px 14px;margin-right:4px;text-decoration:none;white-space:nowrap}.jump a:hover{border-color:var(--ink)}section h3[id],section[id]{scroll-margin-top:16px}.rest b.in,.board b.in{display:inline;font-size:inherit}.ask{grid-template-columns:minmax(0,1fr);margin-top:36px}.tb{max-width:680px;margin-top:22px}.tb span{flex:none}.ok{color:var(--ok)}</style>
 </head>
 <body>
 <header>
@@ -26,6 +27,7 @@
 <li><span class="row">① ② ③ 선</span><h3>나눠서 들어가요</h3><p>① 다음 날 시작 가격. ② 1.5% 불리한 곳. ③ 3% 불리한 곳. 크기는 똑같아요.</p></li>
 <li><span class="row">초록 상자</span><h3>익절 구간을 봐요</h3><p>10% 벌면 절반을 팔아요. 나머지 절반은 12일째에 팔아요 (주식은 8일째).</p></li>
 </ol>
+<p class="fake">화면에 나오는 말이 어려우면 <a href="#table">맨 아래 그림 설명</a>에 하나씩 풀어 뒀어요.</p>
 </div></section>
 <section id="spots" class="tint"><div class="w">
 <h2>롱 자리와 숏 자리는 거울이에요</h2>
@@ -78,6 +80,72 @@
 <h2>누구 방법이에요?</h2>
 <p>미국의 래리 코너스(Larry Connors)가 알린 'RSI 2 눌림' 방법이 바탕이에요. 큰 추세 쪽으로만, 짧게 푹 빠진 날 사는 거예요. 여기에 손절과 익절을 붙였어요.</p>
 <p><b>RSI(2)가 뭐예요?</b> 딱 이틀만 보는 온도계예요. 이틀 세게 빠지면 0 가까이, 이틀 세게 오르면 100 가까이 가요.</p>
+<p class="jump"><b>더 자세한 그림 설명:</b> <a href="#table">표 읽기</a> <a href="#lines">① ② ③ · 손절 · 익절</a> <a href="#ends">½ ○ ✕</a> <a href="#say">딱지에 나오는 말</a></p>
+</div></section>
+<section id="table" class="tint"><div class="w">
+<h2>오른쪽 위 표를 한 줄씩 읽어요</h2>
+<div class="board tb"><div><span>추세</span><b>▲ 오름 (50일선 위 · 선도 오름)</b></div><div><span>눌림</span><b>RSI(2) 7 (롱 10 아래 · 숏 90 위)</b></div><div><span>할 일</span><b>▲ 롱 후보 · 첫날</b></div><div><span>진입</span><b>① ✓ · ② 대기 · ③ 대기</b></div><div><span>평단</span><b>100.0</b></div><div><span>손절</span><b>95.0 (−5.0%) 전부</b></div><div><span>익절</span><b>110.0 (+10.0%) 절반</b></div><div><span>남은 날</span><b>11일 (지금 1일째)</b></div><div><span>지난 신호</span><b>○6 ✕5 · 평균 +0.4% (표본 적음)</b></div></div>
+<h3 class="sub">추세는 세 가지예요</h3>
+<div class="trio">
+<figure><svg id="nUp" viewBox="0 0 400 210" role="img" aria-label="가격이 올라가는 50일선 위에 있는 그림"></svg><figcaption><p><b class="up">▲ 오름</b> · 가격이 50일선 위이고 선도 올라가요. 롱만 봐요.</p></figcaption></figure>
+<figure><svg id="nDn" viewBox="0 0 400 210" role="img" aria-label="가격이 내려가는 50일선 아래에 있는 그림"></svg><figcaption><p><b class="dn">▼ 내림</b> · 가격이 50일선 아래이고 선도 내려가요. 숏만 봐요.</p></figcaption></figure>
+<figure><svg id="nMix" viewBox="0 0 400 210" role="img" aria-label="가격은 50일선 아래로 내려왔지만 선은 아직 올라가는 그림"></svg><figcaption><p><b>애매 (50일선과 방향이 안 맞음)</b> · 가격 자리와 선 방향이 달라요. 선은 올라가는데 가격은 아래예요. 쉬어요.</p></figcaption></figure>
+</div>
+<p class="fake">선이 오르는지는 5일 전의 50일선과 견줘서 정해요.</p>
+<h3 class="sub">눌림: RSI(2)는 이틀짜리 온도계예요</h3>
+<div class="half">
+<figure><svg id="nRsi" viewBox="0 0 400 280" role="img" aria-label="이틀 세게 떨어지자 RSI 2가 10 아래로 내려가 롱 화살표가 뜬 그림"></svg></figure>
+<div class="rest">
+<div><b>RSI(2) 7</b>최근 이틀이 얼마나 셌는지를 0에서 100으로 나타내요. 7이면 이틀 동안 거의 내리기만 했다는 뜻이에요.</div>
+<div><b>롱 10 아래</b>오름 추세에서 10 아래로 내려가면 롱 신호예요.</div>
+<div><b>숏 90 위</b>내림 추세에서 90 위로 올라가면 숏 신호예요.</div>
+<div><b>지금 45라면?</b>아직 안 눌렸어요. '세게 눌리면 롱'이라고 나와요. 기다려요.</div>
+</div>
+</div>
+<div class="quiz ask"><div class="q"><h3>바로 맞혀 보기: 추세는 '▼ 내림'이고 RSI(2)는 6이에요. 롱 신호가 나올까요?</h3><div class="btns"><button>나온다</button><button data-ok>안 나온다</button></div><p class="say" hidden><b class="mark">답</b> 롱은 '▲ 오름'일 때만 나와요. 내림에서는 90 위로 튀어야 숏 신호예요.</p></div></div>
+</div></section>
+<section id="lines"><div class="w">
+<h2>선과 상자를 숫자로 따라가요</h2>
+<p>다음 날 100원에 시작했다고 해 볼게요.</p>
+<div class="half">
+<figure><svg id="nPlan" viewBox="0 0 400 320" role="img" aria-label="100원, 98.5원, 97원에 세 번 나눠 사고 손절은 95원, 익절은 110원인 그림"></svg></figure>
+<div class="rest">
+<div><b>① 100원</b>신호가 나온 다음 날의 시작 가격이에요. 여기서 3분의 1을 사요.</div>
+<div><b>② 98.5원 · ③ 97원</b>①보다 1.5%, 3% 싼 곳이에요. 안 닿으면 안 사요. 실선은 산 칸, 점선은 기다리는 칸이에요.</div>
+<div><b>손절 95원</b>①에서 5% 아래예요. 닿으면 산 것을 전부 팔아요.</div>
+<div><b>익절 110원</b>①에서 10% 위예요. 닿으면 절반만 팔아요. 아직 안 산 칸은 '취소'가 돼요.</div>
+<div><b>평단</b>산 가격의 평균이에요. 세 칸을 다 샀으면 (100 + 98.5 + 97) ÷ 3 = 98.5원이에요.</div>
+<div><b>(다음 일봉 시가)</b>아직 다음 날이 안 됐어요. 오늘 끝난 가격으로 짐작해서 그린 선이에요. 날이 바뀌면 진짜 가격으로 옮겨 가요.</div>
+</div>
+</div>
+</div></section>
+<section id="ends" class="tint"><div class="w">
+<h2>차트에 찍히는 ½ · ○ · ✕</h2>
+<div class="trio">
+<figure><svg id="nHalf" viewBox="0 0 400 230" role="img" aria-label="익절선에 닿아 절반을 팔고, 12일째에 나머지를 팔아 동그라미가 찍힌 그림"></svg><figcaption><p><b>½ 다음에 ○</b> · 10%에 닿아서 절반을 팔았어요(½). 나머지는 12일째에 팔았어요. 합쳐서 벌었으니 ○예요.</p></figcaption></figure>
+<figure><svg id="nLose" viewBox="0 0 400 230" role="img" aria-label="손절선에 닿아 엑스가 찍힌 그림"></svg><figcaption><p><b>✕</b> · 손절선에 닿아 전부 팔았어요. 12일째에 팔았는데 손해여도 ✕예요.</p></figcaption></figure>
+<figure><svg id="nTime" viewBox="0 0 400 230" role="img" aria-label="익절도 손절도 안 닿고 12일째에 팔아 조금 벌어 동그라미가 찍힌 그림"></svg><figcaption><p><b>날짜 정리 ○</b> · 10%에도 손절에도 안 닿았어요. 12일째에 그냥 팔아요. 수수료 0.1%를 빼고 남았으면 ○예요.</p></figcaption></figure>
+</div>
+<div class="rest">
+<div><b>남은 날 11일 (지금 1일째)</b>코인은 12일, 주식은 장이 열리는 날로 8일이에요. 다 지나면 그날 끝 가격에 팔아요.</div>
+<div><b>지난 신호 ○6 ✕5 · 평균 +0.4%</b>이 차트에서 끝난 신호 11번이에요. 이건 수수료 0.1%를 뺀 뒤의 숫자예요.</div>
+<div><b>(표본 적음)</b>아직 20번이 안 돼요. 우연일 수 있어요.</div>
+<div><b>코 롱 · 코 숏</b>화살표에 붙는 이름이에요. '코'는 코너스를 줄인 말이에요.</div>
+</div>
+</div></section>
+<section id="say"><div class="w">
+<h2>왼쪽 위 딱지에 나오는 말</h2>
+<div class="rest">
+<div><b>▲ 롱 후보 · 방금 일봉에서 신호</b>오늘 봉이 끝나면서 막 나왔어요. 들어가는 건 다음 날 시작 가격이에요.</div>
+<div><b>▲ 롱 후보 · 첫날</b>①을 산 첫날이에요. 아직 늦지 않았어요.</div>
+<div><b>▲ 롱 들고 있는 중 5/12일</b>산 지 5일째예요. 새로 들어가긴 늦었어요.</div>
+<div><b>①② 참</b>첫 번째와 두 번째 칸을 샀어요.</div>
+<div><b>절반 익절함</b>10%에 닿아서 절반을 이미 팔았어요.</div>
+<div><b>쉼 · 오름 추세 · 세게 눌리면 롱</b>큰 길은 오르막이에요. 이틀쯤 푹 빠지기를 기다려요.</div>
+<div><b>쉼 · 추세가 애매해서 쉬어요</b>50일선과 가격이 다른 말을 해요.</div>
+<div><b>방금 롱 판은 손절로 끝 (−4.6%)</b>조금 전 신호가 끝난 결과예요.</div>
+<div><b>일봉이 55개는 있어야 해요</b>새로 나온 종목이라 50일선을 아직 못 그려요.</div>
+</div>
 </div></section>
 <footer class="w" style="padding-block:28px 48px"><a class="home" href="index.html">☰ 목록으로</a><p><small>모의매매 연습용 설명서예요. 사라 · 팔라는 말이 아니에요.</small></p></footer>
 <script type="module">
@@ -97,6 +165,34 @@ chop("pRest", { ma: (d) => sma(d, 20), name: "50일선이 평평", say: "평평�
 {
   const g = chart("pStop", { lo: 82, hi: 126, n: 30 });
   g.bars(walk([[0, 104], [8, 116], [12, 121], [14, 111], [16, 110], [18, 112], [24, 94]], 0.8, 6)).level(110, { c: "#fff", from: 15, dash: false, label: "① 산 곳" }).level(94, { c: C.stop, from: 15, label: "5% 아래 = 손절", dy: -13 });
+}
+</script>
+<script type="module">
+import { C, W, chart, walk, txt, plan, mark, sma } from "./more.js";
+{
+  const f = (id, d, m, s) => chart(id, { lo: 0, hi: 100, n: 22, h: 210 }).line(m, { c: C.yel, w: 3 }).bars(d).text(...s);
+  f("nUp", walk([[0, 40], [6, 62], [9, 54], [15, 80], [18, 70], [21, 88]], 1.5, 3), [[0, 24], [21, 58]], [14, 34, "50일선", { c: C.yel, a: "start" }]);
+  f("nDn", walk([[0, 60], [6, 38], [9, 46], [15, 20], [18, 30], [21, 12]], 1.5, 3), [[0, 76], [21, 42]], [14, 68, "50일선", { c: C.yel, a: "start" }]);
+  f("nMix", walk([[0, 52], [5, 82], [9, 74], [14, 44], [17, 50], [21, 32]], 1.5, 3), [[0, 30], [12, 52], [21, 62]], [14, 74, "50일선", { c: C.yel, a: "start" }]);
+}
+{
+  const g = chart("nRsi", { lo: 0, hi: 100, n: 20, h: 280, y1: 162 }), b = g.pane(188, 268, 0, 100);
+  g.line([[0, 26], [19, 50]], { c: C.yel, w: 3 }).bars(walk([[0, 40], [4, 58], [6, 54], [11, 82], [12, 72], [13, 60], [15, 72], [19, 88]], 1, 3)).arrow(13, 57, "up", { label: "코 롱" }).text(0, 14, "50일선 위", { a: "start", c: C.yel });
+  b.level(10, { c: C.up, w: 1.5 }).level(90, { c: C.dn, w: 1.5 }).line([[0, 62], [2, 84], [4, 90], [6, 34], [8, 78], [11, 95], [12, 30], [13, 7], [14, 40], [15, 76], [17, 88], [19, 93]], { c: C.vio, w: 3 }).ring(13, 7, 9);
+  b.text(0, 10, "10", { a: "start", c: C.up, dy: 11, size: 14 }).text(14.2, 14, "7", { a: "start" }).text(2.5, 50, "RSI(2)", { c: C.vio, a: "start", size: 15 });
+}
+{
+  const g = chart("nPlan", { lo: 93.6, hi: 112, n: 24, h: 320, x1: 300 });
+  g.box(7, 23, 100, 110, { c: C.good, o: 0.14 }).box(7, 23, 97, 100, { c: "#ffffff", o: 0.1, line: false });
+  for (const [p, s, c, q] of [[110, "익절 110", C.good, true], [100, "① 100", W, false], [98.5, "② 98.5", W, false], [97, "③ 97", W, true], [95, "손절 95", C.stop, true]]) g.level(p, { c, dash: q, from: 6.6 }).raw(txt(306, g.Y(p), s, { c, a: "start", size: 15 }));
+  g.bars(walk([[0, 106], [2, 108], [4, 103], [5, 100.4], [6, 100], [8, 98.4], [11, 102], [14, 100.6], [19, 107]], 0.4, 3), { wick: 0.5 }).arrow(5, 99.6, "up", { label: "코 롱" });
+  mark(g, 8, 98, "②", W, false, { size: 16, r: 4 });
+}
+{
+  const o = { at: 3, lo: -4, hi: 106, h: 230, sig: "코 롱", sigAt: 26 }, L = [{ p: 46, label: "①", solid: true }, { p: 26, c: C.stop, label: "손절" }, { p: 80, c: C.good, label: "익절" }];
+  plan("nHalf", { ...o, d: walk([[0, 70], [3, 44], [5, 50], [7, 44], [10, 81], [13, 72], [16, 84]], 1.2, 3), end: 16, lines: L, res: { s: "○", p: 87, c: C.good, up: true }, extra: (g) => mark(g, 10, 84, "½", C.good, true, { size: 17, r: 4 }) });
+  plan("nLose", { ...o, d: walk([[0, 70], [3, 44], [5, 54], [8, 40], [10, 46], [13, 25]], 1.2, 3), end: 13, lines: L, res: { s: "✕", p: 22, c: C.stop, up: false } });
+  plan("nTime", { ...o, d: walk([[0, 70], [3, 44], [5, 52], [8, 46], [11, 58], [13, 52], [16, 56]], 1.2, 3), end: 16, lines: L, res: { s: "○", p: 59, c: C.good, up: true }, extra: (g) => g.text(10, 8, "12일째", { c: C.gray }) });
 }
 </script>
 </body>

@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <title>자동 삼각수렴 · 쉬운 설명서</title>
 <link rel="stylesheet" href="guide.css">
+<style>.jump{margin-top:30px;max-width:none;line-height:2.5}.jump b{margin-right:8px}.jump a{display:inline-block;line-height:1.5;border:2px solid var(--line);border-radius:999px;padding:4px 14px;margin-right:4px;text-decoration:none;white-space:nowrap}.jump a:hover{border-color:var(--ink)}section h3[id],section[id]{scroll-margin-top:16px}.rest b.in,.board b.in{display:inline;font-size:inherit}.ask{grid-template-columns:minmax(0,1fr);margin-top:36px}.tb{max-width:680px;margin-top:22px}.tb span{flex:none}.ok{color:var(--ok)}</style>
 </head>
 <body>
 <header>
@@ -26,6 +27,7 @@
 <li><span class="row">화살표</span><h3>어느 쪽으로 나갔나</h3><p>▲ 면 위로, ▼ 면 아래로 나간 거예요.</p></li>
 <li><span class="row">흐린 점선</span><h3>옛날 것을 봐요</h3><p>예전 삼각형들이에요. 작은 화살표로 어느 쪽으로 나갔는지 보여 줘요.</p></li>
 </ol>
+<p class="fake">화면에 나오는 말이 어려우면 <a href="#kinds">맨 아래 그림 설명</a>에 하나씩 풀어 뒀어요.</p>
 </div></section>
 <section id="spots" class="tint"><div class="w">
 <h2>나간 쪽으로만 생각해요</h2>
@@ -69,6 +71,37 @@
 <h2>아직 안 세어 봤어요</h2>
 <p>이 삼각형대로 하면 100만 원에 몇 원을 버는지, 아직 안 세어 봤어요. 그러니 잘 맞는다고도, 안 맞는다고도 말할 수 없어요.</p>
 <p>대신 앱의 글자 줄에 지난 삼각형이 위로 몇 번, 아래로 몇 번 나갔는지 나와요. 리플레이로 직접 세어 보세요.</p>
+<p class="jump"><b>더 자세한 그림 설명:</b> <a href="#kinds">대칭 · 상승 · 하락</a> <a href="#none">지금은 없음 · 지난 14개</a> <a href="#pin">📌 고정</a></p>
+</div></section>
+<section id="kinds"><div class="w">
+<h2>대칭 · 상승 · 하락 삼각형</h2>
+<p>글자 줄에 나오는 이름이에요. 두 선이 어떻게 기울었는지만 보고 붙여요.</p>
+<div class="trio">
+<figure><svg id="tSym" viewBox="0 0 400 230" role="img" aria-label="위 선은 내려오고 아래 선은 올라가는 삼각형"></svg><figcaption><p><b>대칭 삼각형</b> · 위 선은 내려오고 아래 선은 올라가요. 양쪽에서 똑같이 밀어요.</p></figcaption></figure>
+<figure><svg id="tAsc" viewBox="0 0 400 230" role="img" aria-label="위 선은 평평하고 아래 선만 올라가는 삼각형"></svg><figcaption><p><b>상승 삼각형 (위가 평평)</b> · 천장은 그대로인데 바닥이 자꾸 올라와요. 사려는 사람이 점점 비싸게 사요.</p></figcaption></figure>
+<figure><svg id="tDes" viewBox="0 0 400 230" role="img" aria-label="아래 선은 평평하고 위 선만 내려오는 삼각형"></svg><figcaption><p><b>하락 삼각형 (아래가 평평)</b> · 바닥은 그대로인데 꼭대기가 자꾸 낮아져요. 팔려는 사람이 점점 싸게 팔아요.</p></figcaption></figure>
+</div>
+<p class="warn"><b>이름은 모양 이름일 뿐이에요.</b> 상승 삼각형도 아래로 나갈 때가 있어요. 나간 쪽을 봐요.</p>
+<div class="quiz ask"><div class="q"><h3>바로 맞혀 보기: '상승 삼각형'이라고 나왔어요. 아직 안 나갔어요. 롱을 살까요?</h3><div class="btns"><button>산다</button><button data-ok>나갈 때까지 기다린다</button></div><p class="say" hidden><b class="mark">답</b> 이름이 상승이어도 어디로 나갈지는 몰라요.</p></div></div>
+</div></section>
+<section id="none" class="tint"><div class="w">
+<h2>'지금은 없음 · 마지막: 대칭 삼각형 ▼ 아래 이탈 (30봉 전)'</h2>
+<div class="pair">
+<figure><svg id="tOut" viewBox="0 0 400 230" role="img" aria-label="삼각형이 끝나고 아래로 나간 뒤 서른 봉이 지난 그림"></svg><figcaption><p><b>▼ 아래 이탈 (30봉 전)</b> · 마지막 깔때기는 30봉 전에 아래로 나가면서 끝났어요. '이탈'은 벗어났다는 말이에요. 이미 지나간 일이에요.</p></figcaption></figure>
+<figure><svg id="tEnd" viewBox="0 0 400 230" role="img" aria-label="가격이 어느 쪽으로도 나가지 않고 뾰족한 끝을 지나 옆으로 흘러간 그림"></svg><figcaption><p><b>이탈 없이 끝</b> · 뾰족한 끝까지 갔는데 어느 쪽으로도 세게 안 나갔어요. 김이 빠진 거예요.</p></figcaption></figure>
+</div>
+<div class="rest">
+<div><b>지난 14개 (▲ 5 · ▼ 9)</b>이 차트에서 찾은 옛날 깔때기가 14개예요. 5번은 위로, 9번은 아래로 나갔어요. 얼마나 멀리 갔는지는 안 센 숫자예요.</div>
+<div><b>· 이탈 없음 2</b>어느 쪽으로도 안 나가고 끝난 것이 2개라는 뜻이에요.</div>
+<div><b>아래로 9번이면 다음도 아래?</b>아니에요. 그동안 내리는 장이었을 뿐일 수 있어요.</div>
+</div>
+</div></section>
+<section id="pin"><div class="w">
+<h2>'📌 그림으로 고정'은 언제 눌러요?</h2>
+<div class="rest" style="margin-top:4px">
+<div><b>그냥 두면</b>새 봉이 생길 때마다 앱이 다시 찾아요. 선이 조금 바뀌거나 사라질 수 있어요.</div>
+<div><b>📌를 누르면</b>지금 두 선을 <b class="in">내가 그린 삼각형</b>으로 바꿔 줘요. 앱이 못 바꿔요. 점을 잡아서 고칠 수도 있고, 밖으로 나가면 알려 달라고 알림도 걸 수 있어요.</div>
+</div>
 </div></section>
 <footer class="w" style="padding-block:28px 48px"><a class="home" href="index.html">☰ 목록으로</a><p><small>모의매매 연습용 설명서예요. 사라 · 팔라는 말이 아니에요.</small></p></footer>
 <script type="module">
@@ -87,6 +120,20 @@ lines(chart("pRest", { lo: 84, hi: 142, n: 34 }), 32).bars(walk([...tri, [26, 11
 {
   const g = chart("pStop", { lo: 84, hi: 142, n: 34 });
   lines(g, 30).bars(walk([...tri, [26, 118], [27, 120], [32, 103]], 0.6, 3)).level(105, { c: C.stop, from: 21, label: "손절", dy: -13 }).text(28, 130, "가짜로 나갔다 옴");
+}
+</script>
+<script type="module">
+import { C, W, chart, walk } from "./more.js";
+const T = { c: C.yel, w: 3, dash: "7 4" };
+{
+  const f = (id, u, l) => { const g = chart(id, { lo: 0, hi: 104, n: 24, h: 230 }), at = (L, i) => L[0] + ((L[1] - L[0]) * i) / 23, P = [0, 4, 8, 12, 15, 18, 20]; g.bars(walk([...P.map((i, k) => [i, k % 2 ? at(u, i) - 4 : at(l, i) + 4]), [22, (at(u, 22) + at(l, 22)) / 2]], 0.8, 3)).line([[0, u[0]], [23, u[1]]], T).line([[0, l[0]], [23, l[1]]], T); return g; };
+  f("tSym", [94, 58], [12, 46]); f("tAsc", [82, 82], [12, 70]).text(12, 95, "평평"); f("tDes", [92, 32], [20, 20]).text(12, 8, "평평");
+}
+{
+  const g = chart("tOut", { lo: 0, hi: 104, n: 34, h: 230 });
+  g.line([[0, 92], [15, 66]], { ...T, w: 2 }).line([[0, 40], [15, 58]], { ...T, w: 2 }).bars(walk([[0, 46], [4, 82], [7, 52], [10, 72], [12, 56], [14, 62], [16, 46], [19, 30], [23, 38], [28, 18], [33, 30]], 1, 3)).arrow(16, 66, "dn", { label: "" }).raw(`<path d="M${g.X(16)} ${g.Y(88)}H${g.X(33)}M${g.X(16)} ${g.Y(88) - 6}v12M${g.X(33)} ${g.Y(88) - 6}v12" stroke="#8b94a3" stroke-width="2.5"/>`).text(24.5, 88, "30봉 전", { c: C.gray, dy: -14 });
+  const h = chart("tEnd", { lo: 0, hi: 104, n: 34, h: 230 });
+  h.line([[0, 92], [18, 58]], { ...T, w: 2 }).line([[0, 20], [18, 54]], { ...T, w: 2 }).bars(walk([[0, 26], [4, 80], [8, 40], [11, 66], [14, 50], [16, 58], [20, 54], [25, 58], [29, 53], [33, 57]], 0.9, 3)).text(26, 76, "흐지부지", { c: C.gray });
 }
 </script>
 </body>

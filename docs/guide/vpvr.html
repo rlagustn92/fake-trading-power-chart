@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <title>매물대 (VPVR) · 쉬운 설명서</title>
 <link rel="stylesheet" href="guide.css">
+<style>.jump{margin-top:30px;max-width:none;line-height:2.5}.jump b{margin-right:8px}.jump a{display:inline-block;line-height:1.5;border:2px solid var(--line);border-radius:999px;padding:4px 14px;margin-right:4px;text-decoration:none;white-space:nowrap}.jump a:hover{border-color:var(--ink)}section h3[id],section[id]{scroll-margin-top:16px}.rest b.in,.board b.in{display:inline;font-size:inherit}.ask{grid-template-columns:minmax(0,1fr);margin-top:36px}.tb{max-width:680px;margin-top:22px}.tb span{flex:none}.ok{color:var(--ok)}</style>
 </head>
 <body>
 <header>
@@ -27,6 +28,7 @@
 <li><span class="row">글자 첫 줄</span><h3>믿을 만한가</h3><p>'적음'이면 봉이 모자라요. ①과 ②가 '비슷'이면 순위는 무시해요.</p></li>
 </ol>
 <p style="margin-top:22px">막대 오른쪽 숫자는 그 층에서 <b>산 양 / 판 양 · 둘의 차이</b>예요. 진하게 칠한 막대들은 전체 거래의 70%가 모인 구간이에요.</p>
+<p class="fake">화면에 나오는 말이 어려우면 <a href="#range">맨 아래 그림 설명</a>에 하나씩 풀어 뒀어요.</p>
 </div></section>
 <section id="spots" class="tint"><div class="w">
 <h2>받칠 자리와 막힐 자리</h2>
@@ -77,6 +79,71 @@
 <section id="more"><div class="w">
 <h2>막대 색은 뭐예요?</h2>
 <p>빨간 부분은 <b>급하게 산 양</b>, 파란 부분은 <b>급하게 판 양</b>이에요. 코인은 진짜 거래 기록으로 나눠요. 주식은 봉 색을 보고 짐작한 거예요. 글자 줄에 '봉 색 짐작'이라고 나와요.</p>
+<p class="jump"><b>더 자세한 그림 설명:</b> <a href="#range">기간 · 📍 시작봉</a> <a href="#trust">240봉 · ①이 ②의 1.6배</a> <a href="#nums">막대 숫자</a> <a href="#gap">빈 구간</a> <a href="#path">위 막힘 · 아래 빈 길</a></p>
+</div></section>
+<section id="range" class="tint"><div class="w">
+<h2>어디부터 어디까지 센 거예요?</h2>
+<div class="trio">
+<figure><svg id="mVis" viewBox="0 0 400 210" role="img" aria-label="화면에 보이는 봉 전체를 세는 그림"></svg><figcaption><p><b>보이는 범위</b> · 지금 화면에 보이는 봉만 세요. 차트를 움직이면 막대도 바뀌어요.</p></figcaption></figure>
+<figure><svg id="mDay" viewBox="0 0 400 210" role="img" aria-label="오른쪽 최근 며칠만 세는 그림"></svg><figcaption><p><b>최근 N일</b> · 지금부터 며칠 전까지만 세요. 차트를 움직여도 그대로예요.</p></figcaption></figure>
+<figure><svg id="mAnc" viewBox="0 0 400 210" role="img" aria-label="고른 봉 하나부터 지금까지 세는 그림"></svg><figcaption><p><b>📍 앵커</b> · 내가 고른 봉부터 지금까지 세요. 앵커는 배를 묶는 닻이에요.</p></figcaption></figure>
+</div>
+<div class="rest">
+<div><b>📍 시작봉 찍기</b>앵커를 고르면 왼쪽 위에 나와요. 누르고 차트의 봉 하나를 누르면 거기부터 세요. 큰 꼭대기나 큰 바닥을 찍으면 좋아요.</div>
+<div><b>다시 찍기</b>다른 봉으로 바꿀 때 눌러요.</div>
+</div>
+</div></section>
+<section id="trust"><div class="w">
+<h2>'240봉 · ①이 ②의 1.62배 (뚜렷)'</h2>
+<div class="pair">
+<figure><svg id="mClear" viewBox="0 0 400 230" role="img" aria-label="가장 긴 막대가 두 번째보다 훨씬 긴 그림"></svg><figcaption><p><b>1.62배 (뚜렷)</b> · ①이 ②보다 훨씬 길어요. 1.5배부터 '뚜렷'이라고 해요. 가장 붐빈 층이 어디인지 확실해요.</p></figcaption></figure>
+<figure><svg id="mSame" viewBox="0 0 400 230" role="img" aria-label="가장 긴 막대와 두 번째 막대가 거의 같은 그림"></svg><figcaption><p><b>1.08배 (비슷)</b> · ①과 ②가 거의 같아요. 1.2배가 안 되면 '비슷'이에요. 누가 1등인지 따지지 마세요.</p></figcaption></figure>
+</div>
+<div class="rest">
+<div><b>240봉</b>봉 240개로 셌다는 뜻이에요. 많을수록 믿을 만해요.</div>
+<div><b>60봉 (적음)</b>봉이 100개가 안 돼요. 몇 명한테만 물어본 것과 같아요.</div>
+<div><b>① 하나뿐</b>붐빈 층이 하나밖에 없어요. 견줄 ②가 없어요.</div>
+<div><b>아래 지지 · 위 저항 · 지금 ① 자리</b>①이 내 가격보다 아래면 지지, 위면 저항이에요. '지금 ① 자리'는 그 층 안에 서 있다는 뜻이에요.</div>
+</div>
+</div></section>
+<section id="nums" class="tint"><div class="w">
+<h2>막대에 적힌 '1.2천 / 980 · +220'</h2>
+<div class="half">
+<figure><svg id="mNum" viewBox="0 0 400 220" role="img" aria-label="막대 하나에 산 양과 판 양, 그리고 둘의 차이가 적힌 그림"></svg></figure>
+<div class="rest">
+<div><b>앞 숫자 = 산 양</b>그 가격에서 급하게 산 양이에요.</div>
+<div><b>뒤 숫자 = 판 양</b>급하게 판 양이에요.</div>
+<div><b>+220 = 차이 (델타)</b>산 양에서 판 양을 뺀 거예요. +면 산 쪽이, −면 판 쪽이 더 많았어요.</div>
+<div><b>숫자가 안 보여요</b>막대가 너무 얇으면 숫자를 안 적어요. 차트를 세로로 늘리거나 막대 수를 줄이면 나와요.</div>
+</div>
+</div>
+<div class="quiz ask"><div class="q"><h3>바로 맞혀 보기: 어떤 층에 '500 / 800 · −300'이라고 적혀 있어요. 무슨 뜻이에요?</h3><div class="btns"><button>급하게 산 양이 더 많다</button><button data-ok>급하게 판 양이 더 많다</button></div><p class="say" hidden><b class="mark">답</b> 500을 사고 800을 팔았어요. 판 쪽이 300 더 많아요.</p></div></div>
+</div></section>
+<section id="gap"><div class="w">
+<h2>'빈 구간'은 뭐예요? (설정에서 켜기)</h2>
+<div class="half">
+<figure><svg id="mGap" viewBox="0 0 400 260" role="img" aria-label="긴 막대 두 층 사이에 막대가 거의 없는 층이 있고 가격이 그곳을 빠르게 지나가는 그림"></svg></figure>
+<div class="rest">
+<div><b>붐빈 층 사이의 빈 복도</b>양쪽에는 긴 막대가 있는데 그 사이만 텅 빈 곳이에요. 보통 막대의 30%도 안 돼요.</div>
+<div><b>왜 봐요?</b>붙잡는 사람이 적어서 가격이 빨리 지나가기 쉽다고 봐요.</div>
+<div><b>연하게 · 빗금</b>빈 구간을 어떻게 칠할지 고르는 설정이에요. 처음에는 꺼져 있어요.</div>
+</div>
+</div>
+</div></section>
+<section id="path" class="tint"><div class="w">
+<h2>'위 막힘 · 아래 빈 길 (숏 쪽)' (설정에서 켜기)</h2>
+<p>지금 가격에서 <b>위로 두 걸음, 아래로 두 걸음</b> 안에 사람이 얼마나 모여 있었는지 견줘요. 한 걸음은 봉 하나가 보통 움직이는 크기(ATR)예요.</p>
+<div class="trio">
+<figure><svg id="mShort" viewBox="0 0 400 230" role="img" aria-label="가격 위에는 긴 막대, 아래에는 짧은 막대만 있는 그림"></svg><figcaption><p><b class="dn">위 막힘 · 아래 빈 길 (숏 쪽)</b> · 위쪽이 아래쪽보다 2배 넘게 붐벼요. 올라가기는 어렵고 내려가기는 쉽다고 봐요.</p></figcaption></figure>
+<figure><svg id="mLong" viewBox="0 0 400 230" role="img" aria-label="가격 아래에는 긴 막대, 위에는 짧은 막대만 있는 그림"></svg><figcaption><p><b class="up">아래 받침 · 위 빈 길 (롱 쪽)</b> · 아래쪽이 2배 넘게 붐벼요. 받쳐 주는 사람이 많다고 봐요.</p></figcaption></figure>
+<figure><svg id="mEven" viewBox="0 0 400 230" role="img" aria-label="가격 위아래 막대 길이가 비슷한 그림"></svg><figcaption><p><b>비슷 (쉼)</b> · 어느 쪽도 2배가 안 돼요. 쉬어요.</p></figcaption></figure>
+</div>
+<div class="rest">
+<div><b>위 벽 +1.2% · 아래 벽 −3.4%</b>벽은 가장 가까운 붐빈 층이에요. 위로 1.2%만 가면 벽인데, 아래로는 3.4%를 가야 벽이에요.</div>
+<div><b>지난 기록 숏 쪽 20번 중 11번 맞음 (55%)</b>옛날에 이런 말이 나왔을 때 정말 그쪽으로 먼저 갔는지 센 거예요. <b class="in">50%면 동전 던지기</b>예요. 55%도 거의 동전이에요.</div>
+<div><b>아직 적음</b>10번도 안 돼서 셀 수가 없다는 뜻이에요.</div>
+</div>
+<p class="warn"><b>신호가 아니라 귀띔이에요.</b> 세어 보니 동전 던지기에 가까웠어요. 그래서 처음에는 꺼 뒀어요.</p>
 </div></section>
 <footer class="w" style="padding-block:28px 48px"><a class="home" href="index.html">☰ 목록으로</a><p><small>모의매매 연습용 설명서예요. 사라 · 팔라는 말이 아니에요.</small></p></footer>
 <script type="module">
@@ -101,6 +168,33 @@ both({ lo: 80, hi: 128, n: 36 }, (g, t) => {
   const g = chart("pStop", { lo: 76, hi: 120, n: 36 });
   bars(g, 80, 2.2);
   g.level(92.1, { c: C.stop, w: 3, dash: false }).bars(walk([[0, 110], [5, 113], [12, 95], [15, 97], [18, 92], [24, 80]], 0.8, 3)).level(87, { c: C.yel, from: 3, to: 26, label: "손절", on: "start", dy: -12 }).text(26, 104, "층이 뚫림", { a: "end" });
+}
+</script>
+<script type="module">
+import { C, W, chart, walk, txt } from "./more.js";
+const O = C.stop;
+{
+  const d = walk([[0, 30], [5, 62], [9, 44], [14, 84], [18, 60], [23, 74]], 1.4, 3);
+  const f = (id, a, L, s, pin) => { const g = chart(id, { lo: 0, hi: 104, n: 32, h: 210 }); g.box(a, 23.4, 12, 96, { c: C.yel, o: 0.12 }).bars(d); L.forEach((w, k) => g.hbar(20 + k * 13 + 1, 32 + k * 13, w * 2.4, { c: k === 3 ? O : C.gray, o: 0.8 })); if (pin) g.level(50, { c: C.yel, from: a, to: a }).raw(`<path d="M${g.X(a)} ${g.Y(98)}V${g.Y(12)}" stroke="${C.yel}" stroke-width="3"/>`).text(a, 5, "시작봉", { c: C.yel, size: 15 }); g.text(a, 104, s, { c: C.yel, a: "start", dy: 3, size: 14 }); };
+  f("mVis", -0.4, [10, 20, 26, 34, 24, 14], "화면 전체"); f("mDay", 14, [2, 4, 14, 32, 26, 18], "최근 며칠"); f("mAnc", 9, [3, 12, 20, 34, 26, 16], "여기부터 지금까지", true);
+}
+{
+  const f = (id, L, a, b, s) => { const g = chart(id, { lo: 0, hi: 100, n: 20, h: 230 }); L.forEach((w, k) => g.hbar(8 + k * 12 + 1, 19 + k * 12, w * 3, { c: k === a ? O : k === b ? C.yel : C.gray, o: 0.85 })); g.text(0, 14 + a * 12, "①", { a: "start", c: O }).text(0, 14 + b * 12, "②", { a: "start", c: C.yel }).text(1.6, 14 + a * 12, s, { a: "start" }); };
+  f("mClear", [18, 40, 62, 38, 30, 90, 26], 5, 2, "훨씬 길다"); f("mSame", [22, 80, 40, 34, 30, 86, 24], 5, 1, "거의 같다");
+}
+{
+  const g = chart("mNum", { lo: 0, hi: 100, n: 10, h: 220 });
+  [[72, 60, 26], [42, 130, 106], [12, 44, 60]].forEach(([p, a, b], k) => { const o = k === 1 ? 1 : 0.35, x = 30, y = g.Y(p + 20), h = g.Y(p) - y; g.raw(`<g opacity="${o}"><rect x="${x}" y="${y}" width="${a}" height="${h}" fill="${C.up}"/><rect x="${x + a}" y="${y}" width="${b}" height="${h}" fill="${C.dn}"/></g>`); });
+  const y = g.Y(52); g.raw(txt(276, y, "1.2천 / 980", { a: "start", size: 17 }) + txt(276, y + 24, "+220", { a: "start", c: C.up, size: 17 }) + txt(95, y, "산 양", { size: 15 }) + txt(213, y, "판 양", { size: 15 }));
+}
+{
+  const g = chart("mGap", { lo: 0, hi: 104, n: 32, h: 260 });
+  g.box(-0.4, 31.4, 42, 62, { c: C.yel, o: 0.12 }).bars(walk([[0, 80], [4, 72], [8, 82], [12, 70], [14, 52], [15, 34], [18, 24], [21, 34], [24, 22]], 1.2, 3));
+  [[12, 40], [22, 78], [32, 60], [42, 9], [52, 7], [62, 52], [72, 84], [82, 46]].forEach(([p, w]) => g.hbar(p + 1, p + 9, w, { c: w > 70 ? O : C.gray, o: 0.85 })); g.text(0, 52, "빈 구간", { c: C.yel, a: "start" }).text(17, 52, "휙", { a: "start" });
+}
+{
+  const f = (id, L, c) => { const g = chart(id, { lo: 0, hi: 104, n: 22, h: 230 }); L.forEach((w, k) => g.hbar(4 + k * 12 + 1, 15 + k * 12, w, { c: k === 4 ? W : k > 4 ? (c[0] ?? C.gray) : (c[1] ?? C.gray), o: 0.8 })); g.level(58, { c: W, w: 2 }).text(0, 58, "지금 가격", { a: "start", dy: -13 }).text(0, 90, "위", { a: "start", c: C.gray }).text(0, 16, "아래", { a: "start", c: C.gray }).raw(`<path d="M110 ${g.Y(64)}V${g.Y(94)}M104 ${g.Y(88)}L110 ${g.Y(95)}L116 ${g.Y(88)}M110 ${g.Y(52)}V${g.Y(14)}M104 ${g.Y(20)}L110 ${g.Y(13)}L116 ${g.Y(20)}" stroke="${C.gray}" stroke-width="2.5" fill="none"/>`); return g; };
+  f("mShort", [18, 14, 22, 26, 30, 120, 140, 96], [O, null]); f("mLong", [96, 130, 146, 118, 34, 26, 18, 14], [null, O]); f("mEven", [60, 84, 92, 70, 60, 78, 88, 64], []);
 }
 </script>
 </body>

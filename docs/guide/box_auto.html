@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <title>자동 박스 · 쉬운 설명서</title>
 <link rel="stylesheet" href="guide.css">
+<style>.jump{margin-top:30px;max-width:none;line-height:2.5}.jump b{margin-right:8px}.jump a{display:inline-block;line-height:1.5;border:2px solid var(--line);border-radius:999px;padding:4px 14px;margin-right:4px;text-decoration:none;white-space:nowrap}.jump a:hover{border-color:var(--ink)}section h3[id],section[id]{scroll-margin-top:16px}.rest b.in,.board b.in{display:inline;font-size:inherit}.ask{grid-template-columns:minmax(0,1fr);margin-top:36px}.tb{max-width:680px;margin-top:22px}.tb span{flex:none}.ok{color:var(--ok)}</style>
 </head>
 <body>
 <header>
@@ -27,6 +28,7 @@
 <li><span class="row">글자 줄의 '지난'</span><h3>지난 방들의 성적을 봐요</h3><p>진짜로 나간 뒤 목표까지 갔는지, 앱이 세어서 보여 줘요.</p></li>
 </ol>
 <p style="margin-top:22px">네모 왼쪽의 가로 막대는 방 안에서 많이 사고판 가격이에요. 노란 점선은 그중 가장 붐빈 가격이고요. 글자 줄의 '손익비'는 얻을 돈이 잃을 돈의 몇 배인지예요.</p>
+<p class="fake">화면에 나오는 말이 어려우면 <a href="#line">맨 아래 그림 설명</a>에 하나씩 풀어 뒀어요.</p>
 </div></section>
 <section id="spots" class="tint"><div class="w">
 <h2>바닥에서 롱, 천장에서 숏</h2>
@@ -75,6 +77,68 @@
 <p>위에서 배운 <b>'바닥 롱 · 천장 숏'</b>은 아직 안 세어 봤어요.</p>
 <p>그럼 왜 볼까요? 가운데서 쉬게 해 줘요. 손절 자리도 분명해져요.</p>
 <p><small>바이낸스 무기한선물 코인 10개, 15분봉 2년 · 1시간봉 4년.</small></p>
+<p class="jump"><b>더 자세한 그림 설명:</b> <a href="#line">첫 줄 읽기</a> <a href="#out">나감? · 가짜 · 이탈</a> <a href="#rr">손익비 줄</a> <a href="#past">지난 14개</a> <a href="#pin">📌 고정</a></p>
+</div></section>
+<section id="line"><div class="w">
+<h2>'오른 뒤 박스 · 터치 위 2 · 아래 2 · 높이 2.4%'</h2>
+<div class="half">
+<figure><svg id="aLine" viewBox="0 0 400 270" role="img" aria-label="올라온 뒤 생긴 박스에서 천장에 두 번, 바닥에 두 번 닿은 그림"></svg></figure>
+<div class="rest">
+<div><b>오른 뒤 박스</b>올라오다가 쉬는 방이에요. '내린 뒤 박스'는 내려오다가 쉬는 방이에요. 어느 쪽으로 나갈지는 알려 주지 않아요.</div>
+<div><b>터치 위 2 · 아래 2</b>천장에 두 번, 바닥에 두 번 부딪혔어요. 그림의 점이 그 자리예요.</div>
+<div><b>높이 2.4%</b>바닥에서 천장까지의 거리예요. 바닥이 100원이면 천장은 102.4원이에요. 1%가 안 되면 너무 납작해요.</div>
+<div><b>46봉</b>이 방이 생기고 봉이 46개 지났어요.</div>
+<div><b>(자동·참고용)</b>앱이 자로 재서 그린 거예요. 사라는 말이 아니에요.</div>
+</div>
+</div>
+<div class="rest">
+<div><b>박스 안 매수 1,240 · 매도 1,180 · Δ +60</b>이 방 안에서 급하게 산 양과 급하게 판 양이에요. Δ(델타)는 둘의 차이예요. +60이면 산 쪽이 60 더 많았어요. 어느 쪽으로 나갈지 맞혀 주지는 않아요.</div>
+</div>
+</div></section>
+<section id="out" class="tint"><div class="w">
+<h2>'나감?' 다음에는 둘 중 하나예요</h2>
+<div class="trio">
+<figure><svg id="aOut" viewBox="0 0 400 230" role="img" aria-label="봉 하나가 박스 위에서 끝나 나감 물음표가 뜬 그림"></svg><figcaption><p><b>나감?</b> · 봉이 처음으로 방 밖에서 끝났어요. 왼쪽 위에는 '2봉 더 밖에서 끝나면 이탈, 그 전에 들어오면 가짜'라고 나와요. 아직 몰라요.</p></figcaption></figure>
+<figure><svg id="aFake" viewBox="0 0 400 230" role="img" aria-label="박스 위로 나갔다가 두 봉 만에 다시 들어와 회색 점이 찍힌 그림"></svg><figcaption><p><b>가짜 ▲</b> · 3봉 안에 다시 들어왔어요. 회색 점으로 바뀌어요. 방은 그대로 이어져요.</p></figcaption></figure>
+<figure><svg id="aReal" viewBox="0 0 400 230" role="img" aria-label="박스 위로 나간 뒤 계속 밖에서 끝나 위 이탈 화살표가 뜬 그림"></svg><figcaption><p><b>박스 ▲ 위 이탈</b> · 3봉 내내 밖에서 끝났어요. 방이 끝났어요. '이탈'은 벗어났다는 말이에요.</p></figcaption></figure>
+</div>
+<div class="quiz ask"><div class="q"><h3>바로 맞혀 보기: 봉이 천장 밖에서 끝나고, 2봉 뒤에 다시 방 안에서 끝났어요. 뭐가 찍힐까요?</h3><div class="btns"><button>▲ 위 이탈</button><button data-ok>가짜 ▲</button></div><p class="say" hidden><b class="mark">답</b> 3봉 안에 돌아오면 가짜예요. 방은 아직 살아 있어요.</p></div></div>
+</div></section>
+<section id="rr"><div class="w">
+<h2>'손익비' 줄 읽기</h2>
+<div class="board tb"><div><span>손익비 ▲ 롱</span><b>아래 띠 100.5에서 · 손절 99.6 (0.9%) · 가운데 101.6 → 1.0 (본전 50%) · 반대 띠 102.7 → 2.1 (본전 32%)</b></div></div>
+<div class="half">
+<figure><svg id="aRR" viewBox="0 0 400 290" role="img" aria-label="박스 아래 띠에서 사고 바닥 조금 아래가 손절, 가운데와 반대쪽 띠가 목표인 그림"></svg></figure>
+<div class="rest">
+<div><b>▲ 롱 아래 띠에서</b>지금 가격이 방의 아래쪽 절반에 있어서 롱으로 계산했어요. 위쪽 절반이면 '▼ 숏 위 띠에서'로 바뀌어요.</div>
+<div><b>손절 99.6 (0.9%)</b>바닥에서 조금 띄운 자리예요. 여기까지 가면 0.9%를 잃어요.</div>
+<div><b>가운데 → 1.0</b>방 가운데까지만 노리면 잃을 돈만큼만 벌어요. 수수료까지 넣은 숫자예요.</div>
+<div><b>반대 띠 → 2.1</b>맞은편 벽까지 노리면 잃을 돈의 2.1배예요. 멀어서 닿는 일은 더 적어요.</div>
+<div><b>(본전 50%)</b>100번 중 50번은 이겨야 본전이라는 뜻이에요. 그보다 적게 이기면 잃어요. 반대 띠까지 가면 32번만 이겨도 본전이에요.</div>
+<div><b>지금 100.9에서 롱이면</b>띠까지 안 기다리고 지금 사면 어떤지예요. 보통 더 나빠져요.</div>
+</div>
+</div>
+<p class="warn"><b>⚠ 손절폭이 좁아 손절 때 잃는 돈의 40%가 수수료·미끄러짐이에요.</b> 방이 너무 납작하다는 경고예요. 손절 한 번에 100원을 잃는다면 40원이 수수료 같은 비용이에요. 미끄러짐은 누른 가격보다 조금 나쁘게 사고팔리는 거예요.</p>
+</div></section>
+<section id="past" class="tint"><div class="w">
+<h2>'지난 14개 · ▲ 이탈 8 (목표 5) · 가짜 이탈 9번 (반대 끝까지 4)'</h2>
+<div class="pair">
+<figure><svg id="aTgt" viewBox="0 0 400 250" role="img" aria-label="박스 위로 나간 뒤 박스 높이만큼 더 올라 목표에 닿은 그림"></svg><figcaption><p><b>▲ 이탈 8 (목표 5)</b> · 위로 나간 게 8번이에요. 그중 5번은 <b>방의 높이만큼</b> 더 갔어요. 높이가 2원이면 천장에서 2원 더 오른 거예요.</p></figcaption></figure>
+<figure><svg id="aOpp" viewBox="0 0 400 250" role="img" aria-label="위로 가짜로 나갔다가 들어와 반대쪽 바닥까지 내려간 그림"></svg><figcaption><p><b>가짜 이탈 9번 (반대 끝까지 4)</b> · 가짜로 나갔다 들어온 게 9번이에요. 그중 4번은 맞은편 벽까지 갔어요.</p></figcaption></figure>
+</div>
+<div class="rest">
+<div><b>아직 보는 중 1</b>끝난 지 얼마 안 돼서 목표까지 갈지 아직 모르는 방이에요.</div>
+<div><b>지금은 없음 · 마지막: …</b>지금은 방이 없어요. 가장 최근에 끝난 방이 어느 쪽으로 나갔는지만 알려 줘요.</div>
+</div>
+<p class="fake">지나고 나서 센 숫자예요. 수수료도 안 뺐어요. 반이 넘었다고 돈을 번다는 뜻은 아니에요.</p>
+</div></section>
+<section id="pin"><div class="w">
+<h2>'📌 그림으로 고정'은 언제 눌러요?</h2>
+<div class="rest" style="margin-top:4px">
+<div><b>그냥 두면</b>앱이 방을 새로 찾을 때마다 네모가 바뀌거나 사라져요.</div>
+<div><b>📌를 누르면</b>지금 네모를 <b class="in">내가 그린 네모</b>로 바꿔 줘요. 앱이 못 바꿔요. 모서리를 잡아 크기를 고칠 수도 있고, 밖으로 나가면 알려 달라고 알림도 걸 수 있어요.</div>
+<div><b>📌 마지막 박스 고정</b>지금 방이 없을 때 나와요. 마지막에 끝난 방을 네모로 남겨요.</div>
+</div>
 </div></section>
 <footer class="w" style="padding-block:28px 48px"><a class="home" href="index.html">☰ 목록으로</a><p><small>모의매매 연습용 설명서예요. 사라 · 팔라는 말이 아니에요.</small></p></footer>
 <script type="module">
@@ -95,6 +159,38 @@ chart("pRest", { lo: 90, hi: 130, n: 30 }).box(0, 29, 100, 120, { c: C.yel, o: 0
 {
   const g = chart("pStop", { lo: 84, hi: 126, n: 30 });
   g.box(0, 22, 100, 120, { c: C.yel, o: 0.08 }).bars(walk([[0, 116], [6, 102], [12, 118], [18, 102], [20, 103], [26, 90]], 0.8, 3)).level(95, { c: C.stop, from: 15, label: "" }).text(14, 95, "여기서 끝내기", { a: "end", c: C.stop }).text(22, 88, "바닥이 뚫림", { a: "end" });
+}
+</script>
+<script type="module">
+import { C, W, chart, walk, txt, mark, ruler } from "./more.js";
+const V = "#8fb4ff";
+const room = (g, a, b, lo, hi) => { const w = (hi - lo) * 0.2; return g.box(a, b, lo, hi, { c: V, o: 0.1 }).box(a, b, hi - w, hi, { c: V, o: 0.22, line: false }).box(a, b, lo, lo + w, { c: V, o: 0.22, line: false }); };
+{
+  const g = chart("aLine", { lo: -4, hi: 112, n: 28, h: 270 });
+  room(g, 6, 27, 42, 84).bars(walk([[0, 6], [3, 30], [6, 78], [8, 81], [12, 47], [17, 80], [22, 46], [25, 64]], 1.2, 3));
+  g.dot(8, 85, { c: C.yel, r: 5 }).dot(17, 84, { c: C.yel, r: 5 }).dot(12, 42, { c: C.yel, r: 5 }).dot(22, 41, { c: C.yel, r: 5 });
+  g.text(12.5, 97, "터치 위 2", { c: C.yel }).text(17, 30, "터치 아래 2", { c: C.yel }).text(4.6, 12, "올라온 길", { a: "start", c: C.gray }).raw(`<path d="M${g.X(26)} ${g.Y(83)}V${g.Y(43)}M${g.X(26) - 6} ${g.Y(83)}h12M${g.X(26) - 6} ${g.Y(43)}h12" stroke="#fff" stroke-width="3" fill="none"/>`).text(25.4, 74, "2.4%", { a: "end" });
+}
+{
+  const base = [[0, 40], [2, 62], [5, 30], [8, 64], [11, 32], [13, 60]];
+  const f = (id, more, extra) => { const g = chart(id, { lo: -4, hi: 112, n: 20, h: 230 }); room(g, 0, 19, 26, 68).bars(walk([...base, ...more], 1.2, 3)); extra(g); };
+  f("aOut", [[14, 78]], (g) => g.arrow(14, 95, "up", { label: "" }).text(14, 105, "나감?", { c: C.up }));
+  f("aFake", [[14, 78], [15, 74], [16, 58], [19, 40]], (g) => mark(g, 14, 80, "가짜 ▲", C.gray, true, { size: 16 }));
+  f("aReal", [[14, 78], [15, 76], [16, 84], [17, 82], [19, 98]], (g) => g.arrow(14, 22, "up", { label: "위 이탈" }));
+}
+{
+  const g = chart("aRR", { lo: 98.9, hi: 103.8, n: 24, h: 290, x1: 296 });
+  room(g, 0, 23.4, 99.8, 103.4);
+  for (const [p, s, c, q] of [[102.7, "반대 띠", C.good, true], [101.6, "가운데", C.good, true], [100.5, "아래 띠", W, false], [99.6, "손절", C.stop, true]]) { g.level(p, { c, dash: q, from: 11 }); g.raw(txt(308, g.Y(p) - 8, s, { c, a: "start", size: 15 }) + txt(308, g.Y(p) + 9, p.toFixed(1), { c, a: "start", size: 14 })); }
+  g.bars(walk([[0, 100.6], [3, 103], [7, 100.3], [10, 102.9], [15, 100.4], [18, 100.9]], 0.05, 3), { wick: 0.08 });
+  ruler(g, 21, 100.5, 99.6, 0.9, { num: false, c: C.stop }); ruler(g, 21, 100.5, 102.7, 0.9, { num: false, c: C.good });
+}
+{
+  const g = chart("aTgt", { lo: 0, hi: 112, n: 22, h: 250 });
+  room(g, 0, 12, 20, 54).level(88, { c: C.good, from: 12 }).bars(walk([[0, 34], [2, 50], [5, 24], [8, 50], [11, 46], [13, 66], [15, 62], [19, 90]], 1.2, 3)).text(12, 97, "목표", { c: C.good, a: "start" });
+  ruler(g, 21, 54, 88, 34, { num: false, c: C.good }); ruler(g, 13.6, 20, 54, 34, { num: false, c: V }); g.text(14.4, 34, "방 높이", { c: V, a: "start" }).text(20.4, 66, "같은 높이", { c: C.good, a: "end", size: 15 });
+  const h = chart("aOpp", { lo: 0, hi: 112, n: 22, h: 250 });
+  room(h, 0, 21, 26, 74).bars(walk([[0, 42], [2, 68], [5, 32], [9, 70], [10, 84], [11, 80], [12, 64], [15, 46], [18, 29], [21, 40]], 1.2, 3)); mark(h, 10, 86, "가짜 ▲", C.gray, true, { size: 16 }); h.ring(18, 30, 14, { c: C.yel }).text(18, 12, "반대 끝", { c: C.yel });
 }
 </script>
 </body>

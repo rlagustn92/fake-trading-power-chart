@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <title>20 · 200 눌림 · 쉬운 설명서</title>
 <link rel="stylesheet" href="guide.css">
+<style>.jump{margin-top:30px;max-width:none;line-height:2.5}.jump b{margin-right:8px}.jump a{display:inline-block;line-height:1.5;border:2px solid var(--line);border-radius:999px;padding:4px 14px;margin-right:4px;text-decoration:none;white-space:nowrap}.jump a:hover{border-color:var(--ink)}section h3[id],section[id]{scroll-margin-top:16px}.rest b.in,.board b.in{display:inline;font-size:inherit}.ask{grid-template-columns:minmax(0,1fr);margin-top:36px}.tb{max-width:680px;margin-top:22px}.tb span{flex:none}.ok{color:var(--ok)}</style>
 </head>
 <body>
 <header>
@@ -26,6 +27,7 @@
 <li><span class="row">화살표</span><h3>다 맞았나</h3><p>여러 조건을 앱이 대신 검사해요. 다 맞으면 작은 봉에 화살표와 '▲ 롱 후보' 딱지가 붙어요. 들어가는 건 다음 봉이 그 봉의 맨 위를 넘을 때예요.</p></li>
 <li><span class="row">회색 동그라미</span><h3>아깝게 떨어진 자리</h3><p>다른 건 맞는데 얻을 돈이 잃을 돈의 2배가 안 되는 자리예요. 넘어가요.</p></li>
 </ol>
+<p class="fake">화면에 나오는 말이 어려우면 <a href="#words">맨 아래 그림 설명</a>에 하나씩 풀어 뒀어요.</p>
 </div></section>
 <section id="spots" class="tint"><div class="w">
 <h2>쉬었다가 다시 갈 때</h2>
@@ -70,6 +72,68 @@
 <p>이 화살표대로 하면 100만 원에 몇 원을 버는지, 아직 안 세어 봤어요.</p>
 <p>비슷한 방법을 세어 본 적은 있어요. 5분봉에서 <b>9봉 평균선</b>까지 내려온 자리를 사는 방법이었어요. 아무 때나 산 것과 똑같았고, 비트코인은 수수료 때문에 한 번에 100만 원당 약 1,000원씩 잃었어요. 그러니 눌림이라고 다 좋은 건 아니에요.</p>
 <p><small>Emmanuel Malyarovich 님의 공개 강의에서 배운 방식이에요. 비슷한 방법: 비트코인 5분봉 2.3년.</small></p>
+<p class="jump"><b>더 자세한 그림 설명:</b> <a href="#words">평평 · 애매 · 이격 큼 · 스퀴즈</a> <a href="#arrow">눌림 2.4R · 되돌림</a> <a href="#gap">오늘 갭</a> <a href="#ox">○ 와 ✕</a></p>
+</div></section>
+<section id="words"><div class="w">
+<h2>20선 옆에 나오는 말 네 가지</h2>
+<div class="pair">
+<figure><svg id="pFlat" viewBox="0 0 400 230" role="img" aria-label="20선이 옆으로 평평하고 배경이 회색인 그림"></svg><figcaption><p><b>평평 → 매매 금지</b> · 20선이 안 기울었어요. 오르막도 내리막도 아니라 배경이 회색이 돼요.</p></figcaption></figure>
+<figure><svg id="pMaybe" viewBox="0 0 400 230" role="img" aria-label="20선은 올라가는데 가격은 선 아래로 내려온 그림"></svg><figcaption><p><b>애매 → 기다림</b> · 선은 위로 가는데 가격은 선 아래에 있어요. 둘이 다른 말을 하고 있어요.</p></figcaption></figure>
+<figure><svg id="pFar" viewBox="0 0 400 230" role="img" aria-label="가격이 20선에서 세 걸음 넘게 위로 떨어져 있는 그림"></svg><figcaption><p><b>이격 큼 (3.4 ATR) → 지금은 진입 금지</b> · ATR은 봉 하나가 보통 움직이는 크기예요. 보통 걸음이에요. 20선에서 <b>세 걸음 넘게</b> 떨어졌어요. 다시 가까이 올 때까지 기다려요.</p></figcaption></figure>
+<figure><svg id="pSq" viewBox="0 0 400 230" role="img" aria-label="위에 평평한 200선, 아래에 올라오는 20선이 있고 가격이 그 사이에 낀 그림"></svg><figcaption><p><b>스퀴즈 후보</b> · 위에는 200선, 아래에는 올라오는 20선이 있어요. 사이가 점점 좁아져요. 곧 어느 쪽으로든 터질 수 있다는 귀띔이에요.</p></figcaption></figure>
+</div>
+<div class="quiz ask"><div class="q"><h3>바로 맞혀 보기: '이격 큼 (4.1 ATR)'이라고 나왔어요. 무슨 뜻이에요?</h3><div class="btns"><button>4.1% 올랐다</button><button data-ok>20선에서 네 걸음 넘게 떨어졌다</button></div><p class="say" hidden><b class="mark">답</b> ATR은 %가 아니라 걸음 수예요. 세 걸음을 넘으면 쫓아가지 않아요.</p></div></div>
+</div></section>
+<section id="arrow" class="tint"><div class="w">
+<h2>화살표 '눌림 2.4R'과 회색 '손익비 1.3'</h2>
+<div class="half">
+<figure><svg id="pRR" viewBox="0 0 400 290" role="img" aria-label="손절까지 한 칸, 직전 고점까지 두 칸 반인 자리에 눌림 화살표가 뜬 그림"></svg></figure>
+<div class="rest">
+<div><b>눌림 2.4R</b>얻을 거리가 잃을 거리의 2.4배예요. 손절까지 100원이면 목표까지 240원이에요. R은 '건 돈'이에요.</div>
+<div><b>목표 직전 고점</b>쉬기 전에 찍은 꼭대기예요. 숏이면 '직전 저점'이에요.</div>
+<div><b>회색 점 손익비 1.3</b>2배가 안 되는 자리예요. 화살표 대신 회색 점이 나와요. 선도 안 그려요.</div>
+<div><b>되돌림 52%</b>오른 만큼의 52%를 내려왔어요. 100원 올랐다가 52원 내려온 거예요.</div>
+<div><b>최근: 눌림 롱 · 4봉 전</b>마지막 신호가 4봉 전에 나왔어요.</div>
+</div>
+</div>
+</div></section>
+<section id="gap"><div class="w">
+<h2>'오늘 갭 +1.4%'는 뭐예요? (주식만)</h2>
+<div class="half">
+<figure><svg id="pGap" viewBox="0 0 400 240" role="img" aria-label="어제 끝난 가격보다 오늘 시작 가격이 위로 뛰어 빈 곳이 생긴 그림"></svg></figure>
+<div class="rest">
+<div><b>갭 = 빈 곳</b>주식은 밤에 쉬어요. 어제 100원에 끝났는데 오늘 101.4원에 시작하면 그 사이가 비어요. 이게 갭 +1.4%예요.</div>
+<div><b>+1.4%면 롱만 봐요</b>1% 넘게 올라서 시작한 날은 사려는 사람이 많다고 봐요. −1%보다 더 내려서 시작하면 숏만 봐요.</div>
+<div><b>(작음 → 신호 없음)</b>갭이 1%가 안 되면 그날은 화살표를 안 내요. 코인은 쉬는 시간이 없어서 갭을 안 봐요.</div>
+</div>
+</div>
+</div></section>
+<section id="ox" class="tint"><div class="w">
+<h2>○ 와 ✕ 는 무슨 뜻이에요?</h2>
+<p>화살표가 나오면 앱이 선을 그어요. <b>흰 선은 들어간 가격</b>, <b>주황 점선은 손절</b>, <b>나머지 점선은 목표</b>예요. 그 뒤에 어느 선에 먼저 닿았는지 보고, 끝난 자리에 ○ 나 ✕ 를 찍어요.</p>
+<div class="trio">
+<figure><svg id="oxW" viewBox="0 0 400 230" role="img" aria-label="신호 뒤 가격이 목표 선에 먼저 닿아 동그라미가 찍힌 그림"></svg><figcaption><p><b>○ = 목표에 먼저 닿음</b> · 가격이 쉬기 전 꼭대기(직전 고점)에 먼저 닿았어요.</p></figcaption></figure>
+<figure><svg id="oxL" viewBox="0 0 400 230" role="img" aria-label="신호 뒤 가격이 손절 선에 먼저 닿아 엑스가 찍힌 그림"></svg><figcaption><p><b>✕ = 손절에 먼저 닿음</b> · 주황 점선에 먼저 닿았어요. 봉 하나가 두 선에 다 닿으면 ✕로 쳐요. 어느 쪽이 먼저였는지 알 수 없어서예요.</p></figcaption></figure>
+<figure><svg id="oxN" viewBox="0 0 400 230" role="img" aria-label="신호 뒤 가격이 아직 어느 선에도 안 닿아 선이 오른쪽 끝까지 이어진 그림"></svg><figcaption><p><b>표시 없음 = 아직 안 끝남</b> · 어느 선에도 안 닿았어요. 선이 오른쪽 끝까지 계속 이어져요.</p></figcaption></figure>
+</div>
+<p style="margin-top:22px">숏은 거울처럼 거꾸로예요. 가격이 <b>아래로</b> 내려가서 목표에 먼저 닿으면 ○, 위로 올라가서 손절에 먼저 닿으면 ✕예요.</p>
+
+<h3 class="sub">왼쪽 위 글자 읽기</h3>
+<div class="board tb"><div><span>이) ▲ 롱 후보</span><b>방금 조건이 맞았어요 · 지난 신호 ○9 ✕6 (표본 적음)</b></div></div>
+<div class="rest">
+<div><b>롱 후보 · 숏 후보</b>화살표가 나온 봉과 그 뒤 3봉 동안만 떠요. 그 뒤에는 '쉼'으로 바뀌어요. 늦게 따라가지 말라는 뜻이에요.</div>
+<div><b>지난 신호 ○9 ✕6</b>이 차트에서 이미 끝난 신호가 15번이에요. 9번은 목표에, 6번은 손절에 먼저 닿았어요. 옛날 봉에 마우스를 올리면 그때까지 센 숫자가 나와요.</div>
+<div><b>(표본 적음)</b>아직 20번이 안 됐다는 뜻이에요. 동전도 10번 던지면 앞면이 7번 나올 때가 있어요. 적게 세면 우연인지 알 수 없어요.</div>
+</div>
+<p class="warn"><b>○ 가 많아도 돈을 번 건 아니에요.</b> 이 숫자에는 수수료가 안 들어 있어요. 한 번에 100원씩 벌고 잃는다면 ○9 ✕6은 300원을 번 거예요. 그런데 수수료가 한 번에 20원이면 15번에 300원이 나가요. 남는 게 없어요.</p>
+<h3 class="sub">'쉼' 옆에는 이런 말이 나와요</h3>
+<div class="rest" style="margin-top:4px">
+<div><b>마지막 신호가 12봉 전이라 늦었어요</b>신호는 있었지만 지나갔어요. 다음 것을 기다려요.</div>
+<div><b>방금 신호는 손절선에 닿았어요</b>나온 지 얼마 안 된 신호가 벌써 틀렸어요. 후보에서 빠져요.</div>
+<div><b>조심: 같은 자리에서 방금 실패했어요</b>최근 60봉 안에 비슷한 가격에서 같은 쪽 신호가 ✕로 끝났어요. 막지는 않고 귀띔만 해요.</div>
+<div><b>조건이 맞는 자리가 없어요</b>화살표가 나올 모양이 아직 없어요. 쉬어요.</div>
+</div>
+<div class="quiz ask"><div class="q"><h3>바로 맞혀 보기: ○12 ✕3 이에요. 이 지표는 잘 맞는 걸까요?</h3><div class="btns"><button>잘 맞는다</button><button data-ok>아직 모른다</button></div><p class="say" hidden><b class="mark">답</b> 15번밖에 안 돼요. '표본 적음'이에요. 수수료도 아직 안 뺐어요.</p></div></div>
 </div></section>
 <footer class="w" style="padding-block:28px 48px"><a class="home" href="index.html">☰ 목록으로</a><p><small>모의매매 연습용 설명서예요. 사라 · 팔라는 말이 아니에요.</small></p></footer>
 <script type="module">
@@ -91,6 +155,30 @@ both({ lo: 78, hi: 142, n: 32 }, (g, t) => {
 {
   const d = walk([[-20, 78], [0, 88], [4, 92], [12, 124], [18, 107], [20, 110], [26, 92]], 0.7, 5), g = chart("pStop", { lo: 78, hi: 134, n: 32 });
   g.line(m20(d), { c: "#3d8bff", w: 4 }).bars(d).level(101, { c: C.stop, from: 14, label: "손절", dy: -13 }).text(24, 120, "쉬는 게 아니었음");
+}
+</script>
+<script type="module">
+import { C, W, chart, walk, txt, mark, ox, ruler } from "./more.js";
+ox({ tp: "목표", sig: "눌림" });
+{
+  const o = { lo: 0, hi: 104, n: 22, h: 230 }, Y = { c: C.yel, w: 3.5 };
+  const a = chart("pFlat", o); a.raw(`<rect x="0" y="0" width="400" height="230" fill="${C.gray}" opacity=".18"/>`).line([[0, 51], [10, 50], [21, 51]], Y).bars(walk([[0, 60], [4, 72], [8, 36], [13, 70], [17, 34], [21, 58]], 1.4, 3)).text(0, 92, "배경 회색", { a: "start", c: C.gray }).text(0, 14, "20선이 평평", { c: C.yel, a: "start" });
+  const b = chart("pMaybe", o); b.line([[0, 26], [12, 54], [21, 64]], Y).bars(walk([[0, 38], [5, 62], [8, 58], [12, 78], [15, 50], [18, 42], [21, 46]], 1.2, 3)).ring(20, 45, 18).text(0, 14, "20선은 위로", { c: C.yel, a: "start" }).text(19, 22, "가격은 아래");
+  const c = chart("pFar", o); c.line([[0, 16], [12, 26], [21, 40]], Y).bars(walk([[0, 24], [7, 38], [10, 34], [15, 72], [18, 92]], 1.2, 3)).text(0, 6, "20선", { c: C.yel, a: "start", dy: -2 }); ruler(c, 19.4, 37, 92, 16.2, { far: 3, name: "" }); c.text(17.4, 28, "3.4걸음", { c: C.stop });
+  const d = chart("pSq", o); d.line([[0, 82], [21, 80]], { c: W, w: 3.5 }).line([[0, 14], [10, 40], [21, 64]], Y).bars(walk([[0, 40], [4, 66], [8, 50], [12, 74], [15, 60], [18, 76], [21, 70]], 1.2, 3)).text(0, 82, "200선 (평평)", { a: "start", dy: -13 }).text(8, 22, "20선이 올라옴", { c: C.yel, a: "start" });
+}
+{
+  const g = chart("pRR", { lo: 0, hi: 112, n: 24, h: 290, x1: 300 });
+  g.line([[0, 14], [12, 46], [23, 58]], { c: C.yel, w: 3 }).bars(walk([[0, 24], [5, 48], [7, 44], [11, 98], [13, 84], [16, 55], [17, 56], [18, 63]], 1.1, 3));
+  g.level(62, { c: W, from: 17, dash: false }).level(47, { c: C.stop, from: 15 }).level(98, { c: C.good, from: 11 }).arrow(17, 45, "up", { label: "눌림 2.4R" });
+  for (const [p, s, c] of [[98, "목표 직전", C.good], [62, "진입", W], [47, "손절", C.stop]]) g.raw(txt(306, g.Y(p), s, { c, a: "start", size: 15 }));
+  g.raw(txt(306, g.Y(98) + 18, "고점", { c: C.good, a: "start", size: 15 }));
+  ruler(g, 20.5, 62, 98, 15, { num: false, c: C.good }); ruler(g, 20.5, 62, 47, 15, { num: false, c: C.stop }); g.text(21.4, 82, "2.4", { a: "start", c: C.good }).text(21.4, 54, "1", { a: "start", c: C.stop });
+}
+{
+  const g = chart("pGap", { lo: 0, hi: 104, n: 22, h: 240 });
+  g.box(-0.5, 21.5, 36, 60, { c: C.yel, o: 0.16 }).bars(walk([[0, 20], [5, 34], [9, 36]], 1.2, 3)).bars(walk([[11, 62], [14, 78], [17, 66], [21, 88]], 1.2, 5));
+  g.raw(`<path d="M${g.X(10)} 10V230" stroke="#2b3342" stroke-width="2"/>`).text(4.5, 92, "어제", { c: C.gray }).text(16, 12, "오늘", { c: C.gray }).text(4.5, 48, "빈 곳 = 갭 +1.4%", { c: C.yel, size: 15 });
 }
 </script>
 </body>

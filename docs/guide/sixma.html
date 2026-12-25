@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <title>6선 자리 · 쉬운 설명서</title>
 <link rel="stylesheet" href="guide.css">
+<style>.jump{margin-top:30px;max-width:none;line-height:2.5}.jump b{margin-right:8px}.jump a{display:inline-block;line-height:1.5;border:2px solid var(--line);border-radius:999px;padding:4px 14px;margin-right:4px;text-decoration:none;white-space:nowrap}.jump a:hover{border-color:var(--ink)}section h3[id],section[id]{scroll-margin-top:16px}.rest b.in,.board b.in{display:inline;font-size:inherit}.ask{grid-template-columns:minmax(0,1fr);margin-top:36px}.tb{max-width:680px;margin-top:22px}.tb span{flex:none}.ok{color:var(--ok)}</style>
 </head>
 <body>
 <header>
@@ -26,6 +27,7 @@
 <li><span class="row">'첫 닿음'</span><h3>오랜만에 왔나</h3><p>20봉 넘게 안 닿던 선에 처음 닿은 봉이에요. 처음이 가장 세다고 봐요.</p></li>
 <li><span class="row">5분봉의 화살표 A · B</span><h3>그때 타요</h3><p>가격이 정류장에 왔을 때만 나와요. '▲ 롱 후보' 딱지도 같이 떠요.</p></li>
 </ol>
+<p class="fake">화면에 나오는 말이 어려우면 <a href="#words">맨 아래 그림 설명</a>에 하나씩 풀어 뒀어요.</p>
 </div></section>
 <section id="spots" class="tint"><div class="w">
 <h2>정류장에서 튕길 때 (A 신호)</h2>
@@ -75,6 +77,83 @@
 <h2>B 신호는 뭐예요?</h2>
 <p>A는 <b>빨리 타는</b> 신호, B는 <b>확인하고 타는</b> 신호예요.</p>
 <p>B는 정류장에서 바닥을 <b>두 번</b> 찍은 뒤, 봉이 5분봉 21선 위에서 끝날 때 나와요. 손절은 두 바닥 아래, 익절은 두 바닥 사이의 꼭대기예요.</p>
+<p class="jump"><b>더 자세한 그림 설명:</b> <a href="#words">정배열 · 박스 · 전환</a> <a href="#lines">지지 · 저항 · 폐기선</a> <a href="#touch">첫 닿음 · 매물대</a> <a href="#ab">A · B 신호</a> <a href="#ox">○ 와 ✕</a></p>
+</div></section>
+<section id="words" class="tint"><div class="w">
+<h2>정배열 · 역배열 · 박스 · 전환 중</h2>
+<p>세 줄만 보면 돼요. 7봉 · 21봉 · 60봉의 평균선이에요. 이 셋이 어떻게 섰는지에 이름을 붙인 거예요.</p>
+<div class="pair">
+<figure><svg id="sUp" viewBox="0 0 400 210" role="img" aria-label="7선, 21선, 60선이 위에서부터 차례로 서서 올라가는 그림"></svg><figcaption><p><b class="up">정배열 ▲ 롱만</b> · 7선이 맨 위, 60선이 맨 아래예요. 오르막이에요.</p></figcaption></figure>
+<figure><svg id="sDn" viewBox="0 0 400 210" role="img" aria-label="60선이 맨 위, 7선이 맨 아래에 서서 내려가는 그림"></svg><figcaption><p><b class="dn">역배열 ▼ 올라올 때 숏</b> · 순서가 거꾸로예요. 내리막이에요. 튀어 오를 때를 기다려요.</p></figcaption></figure>
+<figure><svg id="sBox" viewBox="0 0 400 210" role="img" aria-label="세 선이 한데 뭉쳐 옆으로 가는 그림"></svg><figcaption><p><b>박스 · 위아래 끝에서만 단타</b> · 세 선이 한 덩어리로 뭉쳤어요. 단타는 짧게 하고 나오는 거예요. 가운데서는 쉬어요.</p></figcaption></figure>
+<figure><svg id="sTurn" viewBox="0 0 400 210" role="img" aria-label="7선이 21선 아래로 막 내려왔지만 60선은 아직 아래에 있는 그림"></svg><figcaption><p><b>전환 중 · 확인하고</b> · 순서가 바뀌는 도중이에요. 어느 쪽이 될지 아직 몰라요. 줄이 다시 설 때까지 기다려요.</p></figcaption></figure>
+</div>
+</div></section>
+<section id="lines"><div class="w">
+<h2>'지지 ① 매수 자리 −1.2%'는 이렇게 읽어요</h2>
+<p>지지는 <b>아래에서 받쳐 주는 선</b>, 저항은 <b>위에서 막는 선</b>이에요. ①은 가장 가까운 선, ②는 그다음 선이에요.</p>
+<div class="half">
+<figure><svg id="sLev" viewBox="0 0 400 300" role="img" aria-label="지금 가격 위에 저항 1, 아래에 지지 1과 지지 2 폐기선이 놓인 그림"></svg></figure>
+<div class="rest">
+<div><b>지지 ① 매수 자리 −1.2%</b>지금보다 1.2% 아래에 있어요. 여기까지 내려오면 살 자리를 찾아요.</div>
+<div><b>지지 ② 폐기선 (종가 이탈 시)</b>봉이 이 선 아래에서 <b class="in">끝나면</b> 계획을 버려요. 종가는 봉이 끝난 가격이에요. 꼬리만 나간 건 괜찮아요.</div>
+<div><b>저항 ① 익절 후보</b>위에서 막을 만한 첫 선이에요. 이익을 챙길 만한 곳이에요.</div>
+<div><b>역배열이면 거꾸로</b>'저항 ① 숏 자리', '저항 ② 폐기선 (종가 돌파 시)', '지지 (익절 후보)'라고 나와요.</div>
+</div>
+</div>
+<div class="quiz ask"><div class="q"><h3>바로 맞혀 보기: 정배열이에요. 지금 가격 바로 아래에 '지지 ① −0.9%'가 있어요. 언제 살 자리를 찾을까요?</h3><div class="btns"><button>지금 바로</button><button data-ok>0.9% 내려왔을 때</button></div><p class="say" hidden><b class="mark">답</b> 정류장까지 내려와야 버스가 서요.</p></div></div>
+</div></section>
+<section id="touch" class="tint"><div class="w">
+<h2>첫 닿음 · (약) · 매물대</h2>
+<div class="trio">
+<figure><svg id="sFirst" viewBox="0 0 400 230" role="img" aria-label="한참 위에 있던 가격이 뚝 떨어져 평평한 선에 처음 닿은 그림"></svg><figcaption><p><b>첫 닿음</b> · 20봉 넘게 안 닿던 선에 처음 닿았어요. <b>가격이 선으로</b> 왔어요. 튕기는 힘이 세다고 봐요.</p></figcaption></figure>
+<figure><svg id="sWeak" viewBox="0 0 400 230" role="img" aria-label="가격은 가만히 있는데 선이 올라와서 닿은 그림"></svg><figcaption><p><b>첫 닿음 (약)</b> · 가격은 가만히 있는데 <b>선이 가격으로</b> 왔어요. 튕기는 힘이 약하다고 봐요.</p></figcaption></figure>
+<figure><svg id="sZone" viewBox="0 0 400 230" role="img" aria-label="좁게 뭉친 자리를 큰 봉이 뚫고 올라간 뒤 다시 그 자리로 돌아온 그림"></svg><figcaption><p><b>매물대(자동) · 매물대 리테</b> · 많이 사고판 좁은 자리를 큰 봉이 뚫었어요. 굵은 주황 선이에요. '리테'는 그 자리로 처음 돌아왔다는 뜻이에요.</p></figcaption></figure>
+</div>
+<div class="rest">
+<div><b>근거 3개 겹침</b>선이나 매물대 세 개가 거의 같은 가격에 모여 있어요. 이유가 많은 자리라는 뜻이에요.</div>
+<div><b>7선 이격 +0.8%</b>가격이 7선보다 0.8% 위에 있어요. 이격은 벌어진 거리예요. A 신호는 0.6% 넘게 벌어져야 나와요.</div>
+</div>
+</div></section>
+<section id="ab"><div class="w">
+<h2>A 신호와 B 신호를 나란히 봐요</h2>
+<div class="pair">
+<figure><svg id="sA" viewBox="0 0 400 260" role="img" aria-label="정류장까지 훅 꽂힌 뒤 튕긴 봉에 A 화살표가 뜨고 21선이 익절선인 그림"></svg><figcaption><h3>A · 훅 꽂히고 바로 튕김</h3><p>손절은 방금 찍은 바닥 아래예요. <b>'익절 21선'</b>은 5분봉 21선에 닿으면 판다는 뜻이에요. 가깝고 빨라요.</p></figcaption></figure>
+<figure><svg id="sB" viewBox="0 0 400 260" role="img" aria-label="정류장에서 바닥을 두 번 찍고 21선 위로 올라선 봉에 B 화살표가 뜨는 그림"></svg><figcaption><h3>B · 바닥을 두 번 찍고 올라섬</h3><p><b>'익절 쌍고'</b>는 두 바닥 사이의 꼭대기예요. 숏이면 '익절 쌍저'예요. 두 꼭대기 사이의 바닥이에요. 느리지만 확인하고 들어가요.</p></figcaption></figure>
+</div>
+<div class="rest">
+<div><b>최근: A 롱 (…) · 3봉 전 · 손익비 1.4</b>마지막 신호 이야기예요. A 롱이 3봉 전에 나왔어요. 괄호 안에는 어느 정류장인지 적혀요.</div>
+<div><b>손익비 1.4</b>얻을 돈이 잃을 돈의 1.4배예요. 손절까지 100원이면 익절까지 140원이에요. 1보다 작으면 얻을 게 더 적은 자리예요.</div>
+<div><b>여기서는 자리만 봐요 · 신호는 5분봉에서</b>큰 봉 차트를 보고 있다는 뜻이에요. 화살표는 5분봉으로 바꿔야 나와요.</div>
+</div>
+</div></section>
+<section id="ox" class="tint"><div class="w">
+<h2>○ 와 ✕ 는 무슨 뜻이에요?</h2>
+<p>화살표가 나오면 앱이 선을 그어요. <b>흰 선은 들어간 가격</b>, <b>주황 점선은 손절</b>, <b>나머지 점선은 익절</b>이에요. 그 뒤에 어느 선에 먼저 닿았는지 보고, 끝난 자리에 ○ 나 ✕ 를 찍어요.</p>
+<div class="trio">
+<figure><svg id="oxW" viewBox="0 0 400 230" role="img" aria-label="신호 뒤 가격이 목표 선에 먼저 닿아 동그라미가 찍힌 그림"></svg><figcaption><p><b>○ = 목표에 먼저 닿음</b> · 가격이 초록 점선에 먼저 닿았어요. A 신호는 21선, B 신호는 두 바닥 사이 꼭대기가 목표예요.</p></figcaption></figure>
+<figure><svg id="oxL" viewBox="0 0 400 230" role="img" aria-label="신호 뒤 가격이 손절 선에 먼저 닿아 엑스가 찍힌 그림"></svg><figcaption><p><b>✕ = 손절에 먼저 닿음</b> · 주황 점선에 먼저 닿았어요. 봉 하나가 두 선에 다 닿으면 ✕로 쳐요. 어느 쪽이 먼저였는지 알 수 없어서예요.</p></figcaption></figure>
+<figure><svg id="oxN" viewBox="0 0 400 230" role="img" aria-label="신호 뒤 가격이 아직 어느 선에도 안 닿아 선이 오른쪽 끝까지 이어진 그림"></svg><figcaption><p><b>표시 없음 = 아직 안 끝남</b> · 어느 선에도 안 닿았어요. 선이 오른쪽 끝까지 계속 이어져요.</p></figcaption></figure>
+</div>
+<p style="margin-top:22px">숏은 거울처럼 거꾸로예요. 가격이 <b>아래로</b> 내려가서 목표에 먼저 닿으면 ○, 위로 올라가서 손절에 먼저 닿으면 ✕예요.</p>
+
+<h3 class="sub">왼쪽 위 글자 읽기</h3>
+<div class="board tb"><div><span>비) ▲ 롱 후보</span><b>방금 조건이 맞았어요 · 지난 신호 ○9 ✕6 (표본 적음)</b></div></div>
+<div class="rest">
+<div><b>롱 후보 · 숏 후보</b>화살표가 나온 봉과 그 뒤 3봉 동안만 떠요. 그 뒤에는 '쉼'으로 바뀌어요. 늦게 따라가지 말라는 뜻이에요.</div>
+<div><b>지난 신호 ○9 ✕6</b>이 차트에서 이미 끝난 신호가 15번이에요. 9번은 목표에, 6번은 손절에 먼저 닿았어요. 옛날 봉에 마우스를 올리면 그때까지 센 숫자가 나와요.</div>
+<div><b>(표본 적음)</b>아직 20번이 안 됐다는 뜻이에요. 동전도 10번 던지면 앞면이 7번 나올 때가 있어요. 적게 세면 우연인지 알 수 없어요.</div>
+</div>
+<p class="warn"><b>○ 가 많아도 돈을 번 건 아니에요.</b> 이 숫자에는 수수료가 안 들어 있어요. 한 번에 100원씩 벌고 잃는다면 ○9 ✕6은 300원을 번 거예요. 그런데 수수료가 한 번에 20원이면 15번에 300원이 나가요. 남는 게 없어요.</p>
+<h3 class="sub">'쉼' 옆에는 이런 말이 나와요</h3>
+<div class="rest" style="margin-top:4px">
+<div><b>마지막 신호가 12봉 전이라 늦었어요</b>신호는 있었지만 지나갔어요. 다음 것을 기다려요.</div>
+<div><b>방금 신호는 손절선에 닿았어요</b>나온 지 얼마 안 된 신호가 벌써 틀렸어요. 후보에서 빠져요.</div>
+<div><b>조심: 같은 자리에서 방금 실패했어요</b>최근 60봉 안에 비슷한 가격에서 같은 쪽 신호가 ✕로 끝났어요. 막지는 않고 귀띔만 해요.</div>
+<div><b>조건이 맞는 자리가 없어요</b>화살표가 나올 모양이 아직 없어요. 쉬어요.</div>
+<div><b>가격이 자리에 안 왔어요</b>정류장 사이예요. 버스가 안 서요.</div>
+</div>
+<div class="quiz ask"><div class="q"><h3>바로 맞혀 보기: ○12 ✕3 이에요. 이 지표는 잘 맞는 걸까요?</h3><div class="btns"><button>잘 맞는다</button><button data-ok>아직 모른다</button></div><p class="say" hidden><b class="mark">답</b> 15번밖에 안 돼요. '표본 적음'이에요. 수수료도 아직 안 뺐어요.</p></div></div>
 </div></section>
 <footer class="w" style="padding-block:28px 48px"><a class="home" href="index.html">☰ 목록으로</a><p><small>모의매매 연습용 설명서예요. 사라 · 팔라는 말이 아니에요.</small></p></footer>
 <script type="module">
@@ -102,6 +181,39 @@ both({ lo: 84, hi: 126, n: 32 }, (g, t) => {
   const d = walk([[-14, 112], [0, 115], [5, 118], [10, 113], [15, 95.5], [16, 99.5], [19, 98], [25, 86]], 0.5, 3);
   const g = chart("pStop", { lo: 80, hi: 124, n: 32 });
   g.level(94, { c: C.cyan, dash: false, w: 5, label: "정류장", on: "start", dy: 15 }).bars(d).level(91, { c: C.stop, from: 12, label: "손절", dy: -13 }).text(24, 108, "정류장이 뚫림");
+}
+</script>
+<script type="module">
+import { C, W, chart, walk, txt, mark, ox, sma } from "./more.js";
+ox({ tp: "익절", sig: "A" });
+{
+  const f = (id, a, b, c, d, L) => { const g = chart(id, { lo: 0, hi: 104, n: 24, h: 210 }); g.line(c, { c: W, w: 3 }).line(b, { c: C.cyan, w: 3 }).line(a, { c: C.yel, w: 3 }).bars(d, { o: 0.55 }); L.forEach(([i, p, k]) => g.text(i, p, ["7선", "21선", "60선"][k], { c: [C.yel, C.cyan, W][k], a: "start", size: 15 })); };
+  f("sUp", [[0, 36], [23, 86]], [[0, 26], [23, 66]], [[0, 14], [23, 42]], walk([[0, 42], [6, 58], [9, 52], [15, 78], [18, 72], [21, 90]], 1.2, 3), [[17.5, 87, 0], [19, 48, 1], [19, 26, 2]].map(([i, p, k]) => (k ? [i, p, k] : [0, 58, 0])));
+  f("sDn", [[0, 66], [23, 16]], [[0, 76], [23, 36]], [[0, 90], [23, 60]], walk([[0, 60], [6, 42], [9, 48], [15, 22], [18, 28], [21, 10]], 1.2, 3), [[0, 40, 0], [19, 54, 1], [19, 77, 2]]);
+  f("sBox", [[0, 50], [6, 56], [12, 47], [18, 55], [23, 49]], [[0, 53], [8, 50], [16, 53], [23, 51]], [[0, 48], [23, 52]], walk([[0, 50], [4, 72], [9, 32], [14, 70], [19, 34], [23, 54]], 1.4, 3), []);
+  f("sTurn", [[0, 84], [8, 78], [15, 58], [23, 48]], [[0, 72], [10, 72], [23, 60]], [[0, 34], [23, 42]], walk([[0, 90], [6, 80], [12, 56], [16, 60], [21, 40]], 1.2, 3), [[15.6, 82, 1], [0, 22, 2], [9.4, 52, 0]]);
+}
+{
+  const g = chart("sLev", { lo: 0, hi: 104, n: 24, h: 300, x1: 262 });
+  for (const [p, s, u, c, q, w] of [[88, "저항 ①", "익절 후보 +1.5%", C.good, false, 3], [46, "지지 ①", "매수 자리 −1.2%", C.up, false, 3], [18, "지지 ②", "폐기선 −3.0%", C.stop, true, 3]]) { g.level(p, { c, dash: q, w }); g.raw(txt(268, g.Y(p) - 9, s, { c, a: "start", size: 15 }) + txt(268, g.Y(p) + 10, u, { c, a: "start", size: 14 })); }
+  g.bars(walk([[0, 30], [6, 56], [9, 50], [15, 82], [18, 74], [22, 66]], 1.4, 3)); g.raw(txt(268, g.Y(66), "지금 가격", { a: "start", size: 15 })).ring(22, 66, 12);
+}
+{
+  const g = chart("sFirst", { lo: 0, hi: 104, n: 20, h: 230 });
+  g.line([[0, 24], [19, 30]], { c: C.cyan, w: 3.5 }).bars(walk([[0, 78], [4, 90], [9, 84], [13, 88], [16, 32], [19, 54]], 1.2, 3)).ring(16, 31, 15).text(0, 13, "선은 천천히", { c: C.cyan, a: "start" }).text(13.6, 60, "가격이 훅", { a: "end" });
+  const h = chart("sWeak", { lo: 0, hi: 104, n: 20, h: 230 });
+  h.line([[0, 14], [16, 62], [19, 70]], { c: C.cyan, w: 3.5 }).bars(walk([[0, 70], [4, 73], [8, 68], [12, 72], [16, 65], [19, 68]], 1, 3)).ring(16, 63, 15).text(9.5, 28, "선이 올라옴", { c: C.cyan, a: "start" }).text(0, 88, "가격은 가만히", { a: "start" });
+  const z = chart("sZone", { lo: 0, hi: 112, n: 20, h: 230 });
+  z.box(1, 7, 28, 40, { c: C.stop, o: 0.25 }).level(40, { c: C.stop, from: 7, dash: false, w: 5 });
+  z.bars(walk([[0, 32], [2, 38], [4, 31], [7, 37], [8, 66], [11, 84], [13, 76], [16, 44], [19, 64]], 1, 3)).ring(16, 43, 14).text(16, 24, "리테", { c: C.stop }).text(4, 16, "뭉친 자리", { c: C.stop }).text(8.2, 95, "큰 봉이 뚫음", { a: "end", size: 15 });
+}
+{
+  const g = chart("sA", { lo: 0, hi: 110, n: 22, h: 260 });
+  g.level(26, { c: C.up, dash: false, w: 4 }).line([[0, 92], [9, 82], [14, 70], [17, 66]], { c: C.cyan, w: 3 }).level(14, { c: C.stop, from: 12, to: 18 });
+  g.bars(walk([[0, 90], [5, 82], [8, 74], [11, 24], [12, 38], [15, 54], [17, 67]], 1, 3)).arrow(12, 12, "up", { label: "" }).text(13, 5, "A", { c: C.up, a: "start" }).text(0, 26, "정류장", { c: C.up, a: "start", dy: 15 }).text(18.3, 14, "손절", { c: C.stop, a: "start" }).text(17.8, 78, "익절 21선", { c: C.cyan });
+  const h = chart("sB", { lo: 0, hi: 110, n: 24, h: 260 });
+  h.level(26, { c: C.up, dash: false, w: 4 }).line([[0, 88], [8, 66], [14, 50], [23, 52]], { c: C.cyan, w: 3 }).level(64, { c: C.good, from: 10, to: 21 }).level(14, { c: C.stop, from: 17, to: 21 });
+  h.bars(walk([[0, 90], [6, 28], [10, 64], [14, 28], [17, 56], [20, 65]], 1, 3)).ring(6, 28, 12).ring(14, 28, 12).arrow(17, 12, "up", { label: "" }).text(18, 5, "B", { c: C.up, a: "start" }).text(13.5, 76, "익절 쌍고", { c: C.good, a: "start" }).text(21.3, 14, "손절", { c: C.stop, a: "start" }).text(23.6, 40, "21선", { c: C.cyan, a: "end", size: 15 });
 }
 </script>
 </body>

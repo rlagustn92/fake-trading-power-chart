@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <title>일목균형표 · 쉬운 설명서</title>
 <link rel="stylesheet" href="guide.css">
+<style>.jump{margin-top:30px;max-width:none;line-height:2.5}.jump b{margin-right:8px}.jump a{display:inline-block;line-height:1.5;border:2px solid var(--line);border-radius:999px;padding:4px 14px;margin-right:4px;text-decoration:none;white-space:nowrap}.jump a:hover{border-color:var(--ink)}section h3[id],section[id]{scroll-margin-top:16px}.rest b.in,.board b.in{display:inline;font-size:inherit}.ask{grid-template-columns:minmax(0,1fr);margin-top:36px}.tb{max-width:680px;margin-top:22px}.tb span{flex:none}.ok{color:var(--ok)}</style>
 </head>
 <body>
 <header>
@@ -59,6 +60,7 @@
 <li><span class="row">3 · 선행스팬 A · B와 구름 켜기</span><h3>지금 가격이 구름 위인가?</h3><figure><svg id="s3" viewBox="0 0 400 280" role="img" aria-label="구름만 켠 차트. 가격이 구름 위에 있다"></svg></figure><p><b>지금 봉 바로 아래</b>에 있는 구름과 견줘요. 오른쪽으로 뻗은 미래 구름과 견주는 게 아니에요. <b>네!</b></p></li>
 <li><span class="row">4 · 다 켜기</span><h3>셋 다 '네'인가?</h3><figure><svg id="s4" viewBox="0 0 400 280" role="img" aria-label="선을 다 켠 차트. 셋이 다 맞아서 롱 화살표가 나온다"></svg></figure><p>셋 다 '네'면 롱이에요. 셋 다 거꾸로면 숏이에요. 하나라도 섞이면 쉬어요. 익숙해지면 다 켜고 봐도 헷갈리지 않아요.</p></li>
 </ol>
+<p class="fake">화면에 나오는 말이 어려우면 <a href="#plan">맨 아래 그림 설명</a>에 하나씩 풀어 뒀어요.</p>
 </div></section>
 <section id="words" class="tint"><div class="w">
 <h2>오른쪽 위 표에 나오는 말</h2>
@@ -146,6 +148,51 @@
 <section id="who"><div class="w">
 <h2>누가 만들었어요?</h2>
 <p>일본의 신문 기자 호소다 고이치가 오래 연구해서 1960년대 끝에 세상에 알렸어요. 필명이 '일목산인'이라 일목균형표라고 해요. '한눈에 보는 균형'이라는 뜻도 있어요.</p>
+<p class="jump"><b>더 자세한 그림 설명:</b> <a href="#plan">진입선 · ⅓</a> <a href="#ends">○ 와 ✕</a> <a href="#say">딱지 글자</a> <a href="#nwave">N파 목표</a></p>
+</div></section>
+<section id="plan" class="tint"><div class="w">
+<h2>차트에 찍히는 화살표 · 흰 선 · ⅓</h2>
+<p>신호가 나온 뒤 앱이 규칙대로 끝까지 따라가 본 기록이에요. 왼쪽부터 차례로 봐요.</p>
+<div class="half">
+<figure><svg id="iPlan" viewBox="0 0 400 290" role="img" aria-label="롱 화살표 뒤로 흰 진입선이 이어지고, 두 번에 걸쳐 3분의 1씩 판 뒤 기준선 아래에서 끝난 그림"></svg></figure>
+<div class="rest">
+<div><b>▲ 화살표</b>셋이 처음으로 다 맞은 봉이에요. 그 봉이 끝날 때 나와요.</div>
+<div><b>흰 선 '진입 …'</b>그 봉이 끝난 가격이에요. 판이 끝난 봉에서 선도 끝나요.</div>
+<div><b>초록 점 ⅓</b>3분의 1을 판 자리예요. 나쁜 모양 봉이 나왔거나, 봉이 전환선(하늘색) 아래에서 끝났어요.</div>
+<div><b>마지막 점 ○ 또는 ✕</b>남은 것을 전부 정리한 자리예요. 봉이 기준선(주황색) 아래에서 끝났어요.</div>
+</div>
+</div>
+</div></section>
+<section id="ends"><div class="w">
+<h2>○ 와 ✕ 는 번 돈으로 정해요</h2>
+<div class="pair">
+<figure><svg id="iWin" viewBox="0 0 400 230" role="img" aria-label="진입선보다 한참 위에서 기준선을 깨고 끝나 동그라미가 찍힌 그림"></svg><figcaption><p><b>○ = 이익</b> · 세 번 판 것을 다 합쳐요. 수수료를 빼고도 남았으면 ○예요.</p></figcaption></figure>
+<figure><svg id="iLose" viewBox="0 0 400 230" role="img" aria-label="진입선보다 아래에서 기준선을 깨고 끝나 엑스가 찍힌 그림"></svg><figcaption><p><b>✕ = 손해</b> · 합쳐서 손해면 ✕예요. 아주 조금 벌었어도 수수료를 빼고 손해면 ✕예요.</p></figcaption></figure>
+</div>
+<div class="quiz ask"><div class="q"><h3>바로 맞혀 보기: ⅓을 두 번 팔고 마지막에 ✕가 찍혔어요. 무슨 뜻이에요?</h3><div class="btns"><button>앱이 틀렸다</button><button data-ok>다 합치니 손해였다</button></div><p class="say" hidden><b class="mark">답</b> 중간에 판 것까지 전부 더해서 정해요.</p></div></div>
+</div></section>
+<section id="say" class="tint"><div class="w">
+<h2>왼쪽 위 딱지 글자</h2>
+<div class="board tb"><div><span>일) 쉼</span><b>롱 조건 ✓호전 ✕구름 위 ✓후행 위로 열림 · 지난 신호 ○14 ✕17 · 평균 +0.60% (수수료 뺀 뒤)</b></div></div>
+<div class="rest">
+<div><b>롱 조건 ✓ ✓ ✕</b>세 가지 중에 맞은 것은 ✓, 안 맞은 것은 ✕예요. 여기서는 구름만 안 맞았어요.</div>
+<div><b>지난 신호 ○14 ✕17</b>이 차트에서 끝난 신호 31번이에요. 14번은 벌고 17번은 잃었어요.</div>
+<div><b>평균 +0.60%</b>31번을 다 더해서 나눈 거예요. 진 게 더 많아도, 이길 때 크게 벌면 +가 돼요. 이 방법은 그런 쪽이에요.</div>
+<div><b>(표본 적음)</b>아직 20번이 안 됐어요. 우연일 수 있어요.</div>
+<div><b>흐리게만</b>조건은 맞았지만 이 봉에서는 채점에 합격하지 못한 신호예요. 화살표만 흐리게 보여 주고 선은 안 그려요.</div>
+</div>
+</div></section>
+<section id="nwave"><div class="w">
+<h2>'N파 목표'는 뭐예요? (설정에서 켜기)</h2>
+<div class="half">
+<figure><svg id="iN" viewBox="0 0 400 280" role="img" aria-label="바닥에서 꼭대기까지 오른 높이를 다음 바닥에 그대로 더해 목표선을 그은 그림"></svg></figure>
+<div class="rest">
+<div><b>알파벳 N 모양</b>올라갔다가, 내려왔다가, 다시 올라가는 모양이에요. N처럼 생겼어요.</div>
+<div><b>첫 번째 오른 높이를 재요</b>100원에서 130원까지 올랐다면 30원이에요.</div>
+<div><b>다음 바닥에 더해요</b>115원까지 내려왔다면 115 + 30 = 145원이 N파 목표예요.</div>
+<div><b>어림일 뿐이에요</b>'앞에서 이만큼 갔으니 또 이만큼 갈까?' 하는 생각이에요. 신호를 정하거나 파는 데는 안 써요.</div>
+</div>
+</div>
 </div></section>
 <footer class="w" style="padding-block:28px 48px"><a class="home" href="index.html">☰ 목록으로</a><p><small>모의매매 연습용 설명서예요. 사라 · 팔라는 말이 아니에요.</small></p></footer>
 <script type="module">
@@ -277,6 +324,28 @@ both({ ...F, h: 300, lo: 79, hi: 127 }, (g, t) => {
   g.line(k2.base, { c: P.base, w: 4 }).line(k2.conv, { c: P.conv, w: 3 }).bars(q);
   g.text(top, q[top + 40][1], "나쁜 봉 = 1/3", { dy: 12 }).ring(x1, q[x1 + 40][3], 13).text(x1 + 2, q[x1 + 40][3], "전환선 아래 = 1/3", { a: "start", dy: 16, size: 15 }).ring(x2, q[x2 + 40][3], 13, { c: C.stop }).text(36, 87, "기준선 아래 = 나머지 전부", { a: "end", c: C.stop, size: 15 }).point(x2, 89.5, x2, q[x2 + 40][3] - 4, { c: C.stop });
   g.text(0, 126, "하늘 = 전환선", { a: "start", c: P.conv, size: 15 }).text(0, 121, "주황 = 기준선", { a: "start", c: P.base, size: 15 });
+}
+</script>
+<script type="module">
+import { C, W, chart, walk, txt, mark, ruler } from "./more.js";
+const SKY = "#3fb8ff", ORG = "#ff9f43";
+{
+  const g = chart("iPlan", { lo: 0, hi: 112, n: 30, h: 290 });
+  g.line([[0, 22], [6, 30], [11, 56], [15, 80], [19, 86], [23, 80], [29, 66]], { c: SKY, w: 2.5 }).line([[0, 16], [8, 24], [14, 50], [20, 66], [29, 66]], { c: ORG, w: 3 }).level(40, { c: W, from: 6, to: 26, dash: false });
+  g.bars(walk([[0, 20], [3, 28], [6, 40], [11, 70], [14, 96], [16, 88], [18, 96], [20, 78], [23, 84], [26, 58]], 1, 3)).arrow(6, 34, "up", { label: "롱" });
+  mark(g, 14, 98, "⅓", C.good, true, { size: 18 }); mark(g, 20, 88, "⅓", C.good, true, { size: 18 }); mark(g, 26, 70, "○", C.good, true, { size: 20 });
+  g.text(26.6, 40, "진입", { a: "start" }).text(0, 8, "기준선", { c: ORG, a: "start", size: 15 }).text(4.6, 56, "전환선", { c: SKY, a: "start", size: 15 });
+}
+{
+  const f = (id, d, o, e, win) => { const g = chart(id, { lo: 0, hi: 108, n: 22, h: 230 }); g.line(o, { c: ORG, w: 3 }).level(40, { c: W, from: 4, to: e, dash: false }).bars(d).arrow(4, 32, "up", { label: "롱" }); mark(g, e, win ? 78 : 24, win ? "○" : "✕", win ? C.good : C.stop, win, { size: 21 }); g.text(e + 0.7, 40, "진입", { a: "start", dy: win ? 0 : 5 }); };
+  f("iWin", walk([[0, 24], [4, 40], [9, 70], [12, 88], [15, 82], [17, 64]], 1.1, 3), [[0, 14], [8, 42], [13, 64], [17, 68], [21, 68]], 17, true);
+  f("iLose", walk([[0, 24], [4, 40], [7, 54], [10, 46], [13, 42], [15, 28]], 1.1, 3), [[0, 14], [6, 27], [11, 32], [21, 32]], 15, false);
+}
+{
+  const g = chart("iN", { lo: 92, hi: 152, n: 26, h: 280, x1: 330 });
+  g.bars(walk([[0, 101], [2, 100], [9, 130], [14, 115], [21, 134]], 0.5, 3), { wick: 0.9 }).level(145, { c: C.good, from: 14 });
+  ruler(g, 5, 100, 130, 30, { num: false }); ruler(g, 17.4, 115, 145, 30, { num: false, c: C.good }); g.text(4.4, 119, "30원", { c: C.yel, a: "end" }).text(18.2, 141, "30원", { c: C.good, a: "start" });
+  g.raw(txt(336, g.Y(145), "145원", { c: C.good, a: "start", size: 16 })).text(2, 100, "100", { dy: -16, size: 15 }).text(9, 131, "130", { dy: 16, size: 15 }).text(14, 114, "115", { dy: -16, size: 15 }).text(14, 149, "N파 목표", { c: C.good, a: "start", size: 15 });
 }
 </script>
 </body>

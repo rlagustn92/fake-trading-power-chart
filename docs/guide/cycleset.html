@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <title>순환매 세트 · 쉬운 설명서</title>
 <link rel="stylesheet" href="guide.css">
+<style>.jump{margin-top:30px;max-width:none;line-height:2.5}.jump b{margin-right:8px}.jump a{display:inline-block;line-height:1.5;border:2px solid var(--line);border-radius:999px;padding:4px 14px;margin-right:4px;text-decoration:none;white-space:nowrap}.jump a:hover{border-color:var(--ink)}section h3[id],section[id]{scroll-margin-top:16px}.rest b.in,.board b.in{display:inline;font-size:inherit}.ask{grid-template-columns:minmax(0,1fr);margin-top:36px}.tb{max-width:680px;margin-top:22px}.tb span{flex:none}.ok{color:var(--ok)}</style>
 </head>
 <body>
 <header>
@@ -26,6 +27,7 @@
 <li><span class="row">동그라미 → 화살표</span><h3>신호를 기다린다</h3><p>동그라미가 뜨면 따라가지 말고 기다려요. 6봉 안에 반대색 봉이 나오면 화살표가 나와요.</p></li>
 <li><span class="row">표 '할 일'</span><h3>선대로 해 본다</h3><p>① 지금 · ② 조금 더 불리한 곳 · ③ 더 불리한 곳. 똑같은 크기로 세 번이에요.</p></li>
 </ol>
+<p class="fake">화면에 나오는 말이 어려우면 <a href="#side">맨 아래 그림 설명</a>에 하나씩 풀어 뒀어요.</p>
 </div></section>
 <section id="spots" class="tint"><div class="w">
 <h2>롱 진입과 숏 진입은 거울이에요</h2>
@@ -70,6 +72,76 @@
 <div class="bars"><div><b>롱 진입 (강세장, 비트코인)</b><div><i class="g" style="width:50%">아무 때나보다 +0.25 걸음</i></div></div><div><b>롱 진입 (약세장, 비트코인)</b><div><i style="width:18%">−0.09 걸음</i></div></div><div><b>숏 진입 (약세장, 비트코인)</b><div><i style="width:30%">−0.15 걸음</i></div></div><div class="ref"><b>칸마다 나가는 수수료</b><div><i class="e" style="width:80%">0.1 ~ 0.4 걸음</i></div></div></div>
 <p style="margin-top:20px">한 걸음 = 1 ATR이에요. 걸음으로 셌기 때문에 원으로는 바꾸지 않았어요. 돈 버는 신호가 아니라 <b>나눠 사기 연습판</b>이에요.</p>
 <p><small>바이낸스 BTC · ETH 15분봉, 2024-09 ~ 2026-12.</small></p>
+<p class="jump"><b>더 자세한 그림 설명:</b> <a href="#side">장세 · 구름</a> <a href="#three">3분할 · 평단</a> <a href="#ends">○ ✕ ⏱</a> <a href="#say">표의 다른 줄</a> <a href="#lines">계단 · 📍 목표선</a></p>
+</div></section>
+<section id="side"><div class="w">
+<h2>장세와 구름은 어떻게 정해요?</h2>
+<p>둘 다 <b>평균 가격 선</b>을 봐요. 장세는 일봉으로 큰 편을 정하고, 구름은 지금 차트에서 선들이 줄을 섰는지 봐요.</p>
+<div class="trio">
+<figure><svg id="cBull" viewBox="0 0 400 210" role="img" aria-label="일봉 가격과 50일선이 둘 다 200일선 위에 있는 그림"></svg><figcaption><p><b class="up">강세</b> · 어제 끝난 일봉의 가격과 50일선이 <b>둘 다</b> 200일선 위예요.</p></figcaption></figure>
+<figure><svg id="cBear" viewBox="0 0 400 210" role="img" aria-label="일봉 가격과 50일선이 둘 다 200일선 아래에 있는 그림"></svg><figcaption><p><b class="dn">약세</b> · 둘 다 200일선 아래예요.</p></figcaption></figure>
+<figure><svg id="cTurn" viewBox="0 0 400 210" role="img" aria-label="가격은 200일선 아래로 내려왔는데 50일선은 아직 위에 있는 그림"></svg><figcaption><p><b>전환</b> · 하나는 위, 하나는 아래예요. 편이 바뀌는 중일 수 있어요. 물량을 반만 해요.</p></figcaption></figure>
+</div>
+<p class="fake">'모름 · 일봉 120개뿐'이면 상장한 지 200일이 안 됐다는 뜻이에요. 전환처럼 반만 해요.</p>
+<h3 class="sub">구름: 평균선 다섯 개의 줄</h3>
+<p>7봉 · 20봉 · 60봉 · 100봉 · 200봉의 평균선 다섯 개예요. 색칠한 띠는 20봉 선과 60봉 선 사이예요.</p>
+<div class="trio">
+<figure><svg id="cUp" viewBox="0 0 400 210" role="img" aria-label="빠른 선부터 위에서 차례로 선 평균선 다섯 개"></svg><figcaption><p><b class="up">정배열</b> · 짧은 선이 위, 긴 선이 아래로 차례차례 섰어요. 오르막이에요.</p></figcaption></figure>
+<figure><svg id="cDn" viewBox="0 0 400 210" role="img" aria-label="빠른 선이 맨 아래, 느린 선이 맨 위에 선 평균선 다섯 개"></svg><figcaption><p><b class="dn">역배열</b> · 순서가 거꾸로예요. 내리막이에요.</p></figcaption></figure>
+<figure><svg id="cMix" viewBox="0 0 400 210" role="img" aria-label="평균선 다섯 개가 서로 엉킨 그림"></svg><figcaption><p><b>꼬임</b> · 순서가 섞였어요. 방향이 없어요.</p></figcaption></figure>
+</div>
+<div class="quiz ask"><div class="q"><h3>바로 맞혀 보기: 어제 일봉 가격은 200일선 위인데 50일선은 200일선 아래예요. 장세는요?</h3><div class="btns"><button>강세</button><button>약세</button><button data-ok>전환</button></div><p class="say" hidden><b class="mark">답</b> 둘이 다른 말을 해요. 전환이에요. 물량을 반만 해요.</p></div></div>
+</div></section>
+<section id="three" class="tint"><div class="w">
+<h2>3분할: 세 번에 나눠 사면 이렇게 돼요</h2>
+<p><b>ATR</b>은 봉 하나가 보통 움직이는 크기예요. 보통 걸음 한 번이라고 생각해요. 여기서는 한 걸음이 100원이라고 해 볼게요.</p>
+<div class="half">
+<figure><svg id="cThree" viewBox="0 0 400 300" role="img" aria-label="가격이 한 걸음, 두 걸음 내려갈 때마다 같은 크기로 사고 익절선이 계단처럼 내려오는 그림"></svg></figure>
+<div class="rest">
+<div><b>① 10,000원에 1칸</b>지금 가격이에요. 익절선은 반 걸음(50원) 위인 10,050원이에요.</div>
+<div><b>② 9,900원에 1칸 더</b>평균이 9,950원이 돼요. 익절선은 10,000원으로 내려와요.</div>
+<div><b>③ 9,800원에 1칸 더</b>평균이 9,900원이 돼요. 익절선은 9,950원이에요.</div>
+<div><b>손절은 9,650원</b>①에서 세 걸음 반 아래예요. 닿으면 세 칸을 전부 정리해요.</div>
+</div>
+</div>
+<p class="warn"><b>자주 이기지만 질 때 커요.</b> ①만 사고 이기면 50원을 벌어요. 세 칸을 다 사고 지면 350 + 250 + 150 = 750원을 잃어요. 열다섯 번 이긴 것이 한 번에 사라져요.</p>
+</div></section>
+<section id="ends"><div class="w">
+<h2>차트의 표시: 동그라미, 화살표, ○ ✕ ⏱</h2>
+<div class="trio">
+<figure><svg id="cBig" viewBox="0 0 400 230" role="img" aria-label="작은 준비 동그라미와, 100봉 중 가장 낮은 곳의 큰 준비 동그라미"></svg><figcaption><p><b>준비 · 큰 준비</b> · 작은 동그라미는 '뜨거워요, 기다려요'예요. 큰 동그라미는 100봉 중 가장 낮은(높은) 곳에서 더 세게 뜨거워진 거예요.</p></figcaption></figure>
+<figure><svg id="cDim" viewBox="0 0 400 230" role="img" aria-label="진한 화살표와 흐린 화살표"></svg><figcaption><p><b>진한 화살표 = 켜짐</b> · 오늘 장세와 맞아요. 선도 그려 줘요. <b>흐린 화살표 = 흐리게</b> · 장세와 안 맞아서 구경만 해요.</p></figcaption></figure>
+<figure><svg id="cPull" viewBox="0 0 400 230" role="img" aria-label="오르막에서 20봉 선에 처음 닿은 봉에 눌림 롱 화살표가 뜬 그림"></svg><figcaption><p><b>▲ 눌림 롱</b> · 선들이 정배열일 때 20봉 선에 처음 닿은 봉이에요. 거울은 ▼ 반등 숏이에요.</p></figcaption></figure>
+</div>
+<h3 class="sub">어떻게 끝났나</h3>
+<div class="trio">
+<figure><svg id="cTp" viewBox="0 0 400 210" role="img" aria-label="익절선에 닿아 동그라미가 찍힌 그림"></svg><figcaption><p><b>○ 익절</b> · 평균 가격에서 반 걸음 위에 닿았어요. 전부 팔아요.</p></figcaption></figure>
+<figure><svg id="cSl" viewBox="0 0 400 210" role="img" aria-label="세 칸을 다 산 뒤 손절선에 닿아 엑스가 찍힌 그림"></svg><figcaption><p><b>✕ 손절</b> · ①에서 세 걸음 반 아래에 닿았어요. 전부 정리해요.</p></figcaption></figure>
+<figure><svg id="cTm" viewBox="0 0 400 210" role="img" aria-label="100봉이 지나도록 어느 선에도 안 닿아 시계가 찍힌 그림"></svg><figcaption><p><b>⏱ 시간 정리</b> · 100봉이 지나도 안 끝났어요. 그때 가격에 정리해요.</p></figcaption></figure>
+</div>
+<p class="fake">봉 옆의 작은 점 ② ③은 그 칸을 산 자리예요.</p>
+</div></section>
+<section id="say" class="tint"><div class="w">
+<h2>표의 나머지 줄 읽기</h2>
+<div class="board tb"><div><span>장세</span><b>강세 (일봉 EMA50·200)</b></div><div><span>구름</span><b>정배열</b></div><div><span>마지막 신호</span><b>▲ 롱 진입 · 4봉 전 (켜짐)</b></div><div><span>지금 할 일</span><b>② 참 · ③ 대기 9,800 · 평단 9,950 · 손절 9,650 · 익절 10,000</b></div><div><span>내 기록</span><b>12번 · 이김 75% · 평균 +1,200 · 본전 승률 82%</b></div></div>
+<div class="rest">
+<div><b>EMA50 · 200</b>50일선과 200일선이에요. EMA는 요즘 가격을 더 크게 치는 평균선이에요.</div>
+<div><b>(켜짐) · (흐리게)</b>켜짐은 장세와 맞는 신호예요. 흐리게는 안 맞는 신호예요. 설정에서 '늘 켜기'로 바꿀 수 있어요.</div>
+<div><b>롱 준비 · 2봉 전 · 양봉 기다림 (4봉 남음)</b>동그라미가 뜬 지 2봉이 지났어요. 앞으로 4봉 안에 빨간 봉(양봉)이 나와야 화살표가 나와요. 안 나오면 없던 일이에요.</div>
+<div><b>② 참 · ③ 대기 9,800</b>두 번째 칸까지 샀어요. 9,800원에 닿으면 세 번째 칸을 사요.</div>
+<div><b>평단 9,950</b>지금까지 산 가격의 평균이에요.</div>
+<div><b>내 기록</b>💰 모의매매에서 이 지표의 📝 버튼으로 해 본 거래만 모은 내 성적이에요. 거래에 '순)' 이름표가 붙어요.</div>
+<div><b>본전 승률 82%</b>내가 번 크기와 잃은 크기로 보면 82%는 이겨야 본전이라는 뜻이에요. 위 표에서는 75%를 이겼으니 모자라요.</div>
+<div><b>지난 34번: 이김 88% · 평균 −0.04 ATR</b>왼쪽 위 글자에 나와요. 88%를 이겨도 평균은 조금 손해예요. 수수료는 아직 안 뺐어요.</div>
+</div>
+<div class="quiz ask"><div class="q"><h3>바로 맞혀 보기: '롱 준비 · 5봉 전 · 양봉 기다림 (1봉 남음)'이에요. 다음 봉도 파란 봉이면요?</h3><div class="btns"><button>그래도 산다</button><button data-ok>없던 일이 된다</button></div><p class="say" hidden><b class="mark">답</b> 6봉 안에 빨간 봉이 안 나오면 신호가 사라져요. 새 동그라미를 기다려요.</p></div></div>
+</div></section>
+<section id="lines"><div class="w">
+<h2>계단 목표선과 📍 캔들 찍기</h2>
+<div class="pair">
+<figure><svg id="cStair" viewBox="0 0 400 300" role="img" aria-label="하루의 가운데 선에서 위아래로 계단처럼 떨어진 목표선들"></svg><figcaption><h3>계단 목표선 (설정에서 켜기)</h3><p>매일 아침 9시에 새로 그어요. 가운데는 어제 하루의 최고와 최저의 한가운데예요. 거기서 위아래로 5 · 8 · 13 · 21 · 34칸 떨어진 선이에요. 한 칸은 1시간봉이 보통 움직이는 크기의 5분의 1이에요.</p><p>선 옆의 +5, −8이 그 칸 수예요. 지금 가격 바로 위아래 두 선만 밝아요.</p><p>세어 보니 '아무 때나'와 똑같아서 처음에는 꺼 뒀어요.</p></figcaption></figure>
+<figure><svg id="cPick" viewBox="0 0 400 300" role="img" aria-label="빨간 봉 하나를 찍자 그 봉 길이만큼씩 아래로 목표선 네 개가 그어진 그림"></svg><figcaption><h3>📍 캔들 찍기</h3><p>왼쪽 위 '📍 캔들 찍기'를 누르고 봉 하나를 눌러요. 그 봉의 길이를 자로 삼아 목표선 네 개를 그어요. 빨간 봉이면 1차는 그 봉의 맨 아래예요.</p><p><b>빨간 봉이면 아래로, 파란 봉이면 위로</b> 그어요. 네 번째 칸만 1.6배쯤 길어요.</p><p>'지우기'를 누르면 없어져요. 손으로 고르는 도구라 성적은 안 세어 봤어요.</p></figcaption></figure>
+</div>
 </div></section>
 <footer class="w" style="padding-block:28px 48px"><a class="home" href="index.html">☰ 목록으로</a><p><small>모의매매 연습용 설명서예요. 사라 · 팔라는 말이 아니에요.</small></p></footer>
 <script type="module">
@@ -86,6 +158,67 @@ both({ lo: 80, hi: 130, n: 28 }, (g, t) => {
   g.arrow(18, 95.5, "up", { label: t("롱 진입", "숏 진입") }).text(19.5, 122, t("첫 빨간 봉!", "첫 파란 봉!")).point(19, 118.5, 18.2, 102);
 });
 chart("pRest", { lo: 78, hi: 130, n: 30 }).bars(walk([[0, 124], [6, 122], [14, 104], [20, 96], [29, 84]], 0.4, 5)).ring(14, 104, 13, { c: C.yel }).text(16, 112, "동그라미뿐", { c: C.yel, a: "start" }).text(3, 88, "파란 봉만 계속 = 기다리기", { a: "start" });
+</script>
+<script type="module">
+import { C, W, chart, walk, txt, plan, mark, ema } from "./more.js";
+{
+  const o = { lo: 0, hi: 100, n: 24, h: 210 };
+  const f = (id, price, a, b, l) => { const g = chart(id, o); g.line(a, { c: C.yel }).line(b, { c: W, w: 3 }).bars(price); for (const [i, p, s, c] of l) g.text(i, p, s, { c, a: "start", size: 15 }); return g; };
+  f("cBull", walk([[0, 52], [6, 70], [10, 62], [17, 84], [20, 74], [23, 88]], 1.5, 3), [[0, 40], [12, 54], [23, 68]], [[0, 24], [23, 36]], [[15, 50, "50일선", C.yel], [15, 22, "200일선", W]]);
+  f("cBear", walk([[0, 48], [6, 30], [10, 38], [17, 16], [20, 26], [23, 12]], 1.5, 3), [[0, 60], [12, 46], [23, 32]], [[0, 76], [23, 64]], [[15, 50, "50일선", C.yel], [15, 78, "200일선", W]]);
+  f("cTurn", walk([[0, 84], [6, 70], [10, 76], [15, 42], [18, 48], [23, 30]], 1.5, 3), [[0, 78], [10, 72], [23, 60]], [[0, 50], [23, 53]], [[17, 74, "50일선", C.yel], [0, 40, "200일선", W]]);
+}
+{
+  const cs = [C.up, C.stop, C.yel, C.cyan, W], nm = ["7", "20", "60", "100", "200"];
+  const f = (id, ys, say) => { const g = chart(id, { lo: 0, hi: 100, n: 22, h: 210 }); g.fill(ys[1], ys[2], { c: C.cloud, o: 0.2 }); ys.forEach((p, k) => { g.line(p, { c: cs[k], w: k === 4 ? 3.5 : 2.5 }); g.text(20.2, p.at(-1)[1], nm[k], { c: cs[k], a: "start", size: 14 }); }); g.text(0, say[1], say[0], { a: "start", c: C.gray }); };
+  const u = [92, 76, 60, 44, 26].map((e, k) => [[0, 40 - k * 6], [10, 40 - k * 6 + (e - 40 + k * 6) * 0.45], [19.6, e]]);
+  f("cUp", u, ["오르막", 92]);
+  f("cDn", u.map((l) => l.map(([i, p]) => [i, 100 - p])), ["내리막", 10]);
+  f("cMix", [[[0, 40], [5, 66], [10, 38], [15, 64], [19.6, 46]], [[0, 46], [6, 58], [12, 44], [19.6, 58]], [[0, 56], [10, 50], [19.6, 70]], [[0, 50], [10, 56], [19.6, 34]], [[0, 62], [19.6, 22]]], ["뒤죽박죽", 92]);
+}
+{
+  const g = chart("cThree", { lo: 9600, hi: 10170, n: 24, h: 300, x0: 6, x1: 304 });
+  for (const [p, s, c, a, q] of [[10000, "① 10,000", W, 4, false], [9900, "② 9,900", W, 8, false], [9800, "③ 9,800", W, 13, false], [9650, "손절 9,650", C.stop, 4, true]]) { g.level(p, { c, from: a, to: 23.4, dash: q }); g.raw(txt(310, g.Y(p), s, { c, a: "start", size: 15 })); }
+  g.line([[4, 10050], [8, 10050], [8, 10000], [13, 10000], [13, 9950], [23.4, 9950]], { c: C.good, w: 3, dash: "7 4" }).raw(txt(310, g.Y(9950), "익절 9,950", { c: C.good, a: "start", size: 15 })).text(4.4, 10050, "익절선", { c: C.good, a: "start", dy: 13, size: 15 });
+  g.bars(walk([[0, 10110], [4, 10000], [6, 10020], [8, 9900], [11, 9930], [13, 9800], [16, 9850], [20, 9952]], 8, 3), { wick: 14 });
+  [[4, 10000], [8, 9900], [13, 9800]].forEach(([i, p], k) => mark(g, i, p - 15, "①②③"[k], C.up, false, { size: 17 }));
+  mark(g, 20, 9962, "○", C.good, true, { size: 18 });
+}
+{
+  const g = chart("cBig", { lo: -12, hi: 104, n: 22, h: 230 });
+  g.bars(walk([[0, 84], [3, 90], [7, 56], [10, 70], [13, 60], [17, 22], [21, 40]], 1.4, 3));
+  mark(g, 7, 52, "준비", C.up, false, { size: 16, r: 4.5 }); mark(g, 17, 18, "큰 준비", C.up, false, { size: 16, r: 10 });
+}
+{
+  const g = chart("cDim", { lo: -10, hi: 104, n: 22, h: 230 });
+  g.raw(`<path d="M200 12V218" stroke="#2b3342" stroke-width="2"/>`).bars(walk([[0, 84], [4, 44], [6, 36], [9, 62]], 1.4, 3)).bars(walk([[12, 84], [16, 44], [18, 36], [21, 56]], 1.4, 5));
+  g.arrow(6, 32, "up", { label: "롱 진입" }).arrow(18, 32, "up", { c: "#6e3230" });
+  g.text(4.5, 98, "켜짐").text(16.6, 98, "흐리게", { c: C.gray });
+}
+{
+  const d = walk([[-24, 20], [0, 50], [6, 78], [9, 88], [13, 71], [15, 76], [21, 96]], 1.2, 3), m = ema(d, 14);
+  const g = chart("cPull", { lo: 0, hi: 106, n: 22, h: 230 });
+  g.line(m, { c: C.stop, w: 3 }).bars(d).arrow(13, m[37] - 1, "up", { label: "눌림 롱" }).text(0, m[24] - 8, "20봉 선", { c: C.stop, a: "start", dy: -8 });
+}
+{
+  const o = { at: 4, lo: -14, hi: 100, h: 210 }, S = (n) => [60, 44, 28].map((p, k) => ({ p, label: "①②③"[k], solid: k < n })).concat([{ p: 6, c: C.stop, label: "손절" }]);
+  plan("cTp", { ...o, d: walk([[0, 92], [4, 60], [6, 64], [7, 44], [10, 50], [13, 62]], 1.2, 3), end: 13, lines: S(2), res: { s: "○", p: 64, c: C.good, up: true }, extra: (g) => { g.line([[4, 70], [7, 70], [7, 60.5], [13, 60.5]], { c: C.good, dash: "7 4" }).text(14, 73, "익절", { c: C.good, a: "start" }); mark(g, 7, 40, "②", C.up, false, { size: 15, r: 4 }); } });
+  plan("cSl", { ...o, lo: -24, d: walk([[0, 92], [4, 60], [6, 64], [7, 44], [9, 46], [10, 28], [12, 32], [14, 5]], 1.2, 3), end: 14, lines: S(3), res: { s: "✕", p: 3, c: C.stop, up: false } });
+  plan("cTm", { ...o, d: walk([[0, 92], [4, 60], [6, 56], [9, 64], [11, 55], [14, 63], [17, 58]], 1.4, 3), end: 17, lines: [{ p: 60, label: "①", solid: true }, { p: 74, c: C.good, label: "익절" }, { p: 6, c: C.stop, label: "손절" }], res: { s: "⏱", p: 76, c: C.gray, up: true }, extra: (g) => g.text(10.5, 26, "100봉", { c: C.gray }) });
+}
+{
+  const g = chart("cStair", { lo: -36, hi: 36, n: 22, h: 300, x1: 350 }), K = [5, 8, 13, 21, 34];
+  g.level(0, { c: C.cyan, w: 1.5 }).raw(txt(356, g.Y(0), "가운데", { c: C.cyan, a: "start", size: 12 }));
+  for (const k of K) for (const s of [1, -1]) { const on = (s > 0 && k === 13) || (s > 0 && k === 8); g.raw(`<path d="M10 ${g.Y(k * s)}H350" stroke="${C.cyan}" stroke-width="${on ? 3 : 1.5}" opacity="${on ? 1 : 0.4}"/>` + txt(358, g.Y(k * s) + (k === 5 ? s * 2 : k === 8 ? -s * 2 : 0), (s > 0 ? "+" : "−") + k, { c: C.cyan, a: "start", size: 13 })); }
+  g.bars(walk([[0, -4], [4, 7], [8, -6], [12, 4], [16, 12], [21, 10]], 1, 3));
+}
+{
+  const g = chart("cPick", { lo: -8, hi: 112, n: 22, h: 300 });
+  const top = 100, u = 20;
+  g.bars([[82, 88, 78, 84], [84, 100, 80, 97], [97, 98, 88, 90], [90, 93, 70, 72], [72, 78, 66, 76], [76, 78, 54, 56], [56, 62, 50, 60]], { from: 1 });
+  g.ring(2, 90, 24, { c: C.stop }).text(3.5, 104, "이 봉을 찍음", { c: C.stop, a: "start" });
+  [1, 2, 3, 4.625].forEach((k, j) => g.level(top - k * u, { c: C.stop, from: 2, dash: j < 3, w: j < 3 ? 2 : 3 }).text(21.4, top - k * u, `${j + 1}차`, { c: C.stop, a: "end", dy: 11 }));
+}
 </script>
 </body>
 </html>
